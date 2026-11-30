@@ -76,5 +76,19 @@
     "mapping_memory_budget_MiB": 256,
     "platform_tested": "macOS arm64; Make GCC14 and CMake Homebrew LLVM",
     "inference_status": "mapping layer only; no null statistics, p-values or calibration"
+  },
+  "m4b_null_statistics": {
+    "entry_point": "test_null_cli.py --bin PATH [--report PATH]",
+    "audit_groups": 14,
+    "opt_in": "-permute_test; requires M4a generation or verified replay",
+    "primary": "sum of squared full-spectrum singular values",
+    "secondary": "leading singular value; exploratory",
+    "counting": "inclusive upper tail; identity counted once; count/n_arrangements",
+    "numerical_ties": "64*DBL_EPSILON*max(observed,null); no absolute floor",
+    "monte_carlo_uncertainty": "pointwise 95% Wilson for k/B, excluding identity; exact uncertainty absent",
+    "failed_fits": "abort with arrangement number; no dropout/redraw",
+    "feature_selection": "fixed observed; assert invariant indices after each refit",
+    "calibration_status": "M4d_pending; numerical and exact-reference checks only",
+    "platform_tested": "macOS arm64; Make GCC14 and CMake Homebrew LLVM"
   }
 }

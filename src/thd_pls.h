@@ -81,6 +81,36 @@ THD_pls_model *THD_pls_task_fit(const THD_pls_design *design,
    const float *x, int ninput, double rank_tol, char *err, int nerr);
 void THD_pls_free(THD_pls_model *m);
 
+/* Global permutation results. statistics[nperm][2] holds sum(s^2) over the
+   FULL spectrum and the unrotated leading singular value, in that order.
+   Slot zero is observed identity. count includes identity exactly once;
+   p=count/nperm for exact sets or (1+random_exceedances)/(B+1) for B=nperm-1.
+   Inclusive ties use 64*DBL_EPSILON*max(observed,null), with no absolute floor.
+   mc_tail and mc_low/high describe the underlying exceedance probability from
+   the B random draws: k/B and a pointwise 95% Wilson interval (not an interval
+   for an effect, and not a multiplicity adjustment). They are NaN for exact
+   enumeration. Omnibus is primary; leading LV is secondary/exploratory.
+   Output owns its arrays, free with THD_pls_null_free (NULL-safe). */
+typedef struct {
+   int nperm, is_exact, count[2];
+   double *statistics, p[2], mc_tail[2], mc_low[2], mc_high[2];
+} THD_pls_null;
+
+/* Evaluate verified M4a row mappings on the SAME design/data used to fit m.
+   X[nrow][m->ninput], Y[nrow][m->q] (NULL for task) and zero-based
+   rows[nperm][nrow] are borrowed and unmodified. Refit each relabeling with
+   the original definitions and fixed feature set; display rank_tol does not
+   truncate either statistic. All row restrictions/bijections/identity are
+   validated here; caller must certify random sampling or exact completeness
+   (e.g. M4a generation/verified replay), which restrictions alone cannot prove.
+   Serial, no RNG, no Procrustes, no redraw/drop of failed fits. Return NULL
+   with the failing arrangement number on error; no partial inference result.
+   No calibration, later-LV, voxelwise or fixed-contrast claim is implied. */
+THD_pls_null *THD_pls_permutation_test(const THD_pls_design *d,
+   const THD_pls_model *m, const float *x, const float *y, int nperm,
+   const int *rows, int is_exact, char *err, int nerr);
+void THD_pls_null_free(THD_pls_null *result);
+
 /* Apply stored transforms/weights to new rows, without learning from them.
    X uses the original ninput columns; cell[n] maps each row to a fitted cell.
    Y may be NULL to project X alone. Caller owns output doubles [n][rank].

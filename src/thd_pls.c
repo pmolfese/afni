@@ -3,6 +3,7 @@
    PLSC is a single cross-block SVD; this does not implement PLS regression. */
 #include "thd_pls.h"
 #include <limits.h>
+#include <float.h>
 #include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -417,4 +418,139 @@ int THD_pls_contrast_project(const THD_pls_model *m, const THD_pls_contrasts *ct
       }
    }
    return 1;
+}
+
+/* Upper-tail ties are relative to statistic magnitude, preserving changes of
+   measurement units. No positive absolute floor merges tiny nonzero effects
+   with a zero null statistic. The multiplier covers ordinary SVD roundoff. */
+static int pls_null_exceeds(double value, double observed)
+{
+   return value>=observed || observed-value<=64*DBL_EPSILON*fmax(value,observed);
+}
+
+/* Interval for k/B, the probability of exceeding the fixed observed statistic
+   under uniform random relabeling. Wilson avoids zero-width intervals at k=0
+   and k=B. The add-one reported p-value is a separate quantity. */
+static void pls_mc_interval(int k, int b, double *tail, double *low, double *high)
+{
+   const double z=1.959963984540054; /* standard normal 97.5th percentile */
+   double den=1+z*z/b, center, half;
+   *tail=(double)k/b;
+   center=(*tail+z*z/(2.0*b))/den;
+   half=z*sqrt(*tail*(1-*tail)/b+z*z/(4.0*b*b))/den;
+   *low=k==0?0:fmax(0,center-half);
+   *high=k==b?1:fmin(1,center+half);
+}
+
+/* The full spectrum enters the omnibus norm, regardless of reporting rank.
+   hypot guards the intermediate norm; unrepresentable squared norms fail. */
+static int pls_null_statistics(const THD_pls_model *m, double *stats,
+   char *err, int nerr)
+{
+   double norm=0; int k;
+   for (k=0;k<m->svd->r;k++) norm=hypot(norm,m->svd->s[k]);
+   stats[0]=norm*norm; stats[1]=m->svd->s[0];
+   if (!isfinite(stats[0]) || !isfinite(stats[1]) || stats[1]<0)
+      return pls_error(err,nerr,"nonfinite/unrepresentable null statistic");
+   return 1;
+}
+
+/* Check original-row bijections before indexing any matrix. Behavioral source
+   subjects must be identical across every condition of a destination subject;
+   merely keeping each condition in its cell would break repeated profiles. */
+static int pls_null_rows(const THD_pls_design *d, int mode, const int *rows,
+   int identity, int *seen, char *err, int nerr)
+{
+   int i,src;
+   for (i=0;i<d->nrow;i++) seen[i]=0;
+   for (i=0;i<d->nrow;i++) {
+      src=rows[i];
+      if (src<0 || src>=d->nrow || seen[src] || (identity && src!=i))
+         return pls_error(err,nerr,"invalid/repeated source or nonidentity at row %d",i+1);
+      seen[src]=1;
+   }
+   for (i=0;i<d->nrow;i++) {
+      src=rows[i];
+      if (mode==THD_PLS_TASK) {
+         if (d->row_subject[src]!=d->row_subject[i])
+            return pls_error(err,nerr,"task mapping crosses subjects at row %d",i+1);
+      } else {
+         int first=d->subject_rows[(size_t)d->row_subject[i]*d->ncondition];
+         if (d->row_cell[src]!=d->row_cell[i] || d->row_subject[src]!=d->row_subject[rows[first]])
+            return pls_error(err,nerr,"behavior mapping breaks group/condition/profile at row %d",i+1);
+      }
+   }
+   return 1;
+}
+
+void THD_pls_null_free(THD_pls_null *result)
+{
+   if (!result) return;
+   free(result->statistics); free(result);
+}
+
+THD_pls_null *THD_pls_permutation_test(const THD_pls_design *d,
+   const THD_pls_model *m, const float *x, const float *y, int np,
+   const int *rows, int exact, char *err, int nerr)
+{
+   THD_pls_null *result=NULL;
+   THD_pls_model *fit=NULL;
+   float *work=NULL; int *seen=NULL;
+   int ip=0,i,j,width,task,ok=0; char detail[512]="";
+   if (!d || !m || !m->svd || m->svd->r<1 || !rows || np<1 ||
+       (exact!=0 && exact!=1) || (!exact && np<2) || m->nrow!=d->nrow ||
+       m->ncell!=d->ncell || m->ncondition!=d->ncondition ||
+       (m->mode!=THD_PLS_BEHAVIOR && m->mode!=THD_PLS_TASK) ||
+       (size_t)np>SIZE_MAX/sizeof(int)/(size_t)d->nrow) {
+      pls_error(err,nerr,"invalid permutation-test configuration"); return NULL;
+   }
+   task=m->mode==THD_PLS_TASK; width=task?m->ninput:m->q;
+   if ((task && y) || !pls_finite(x,d->nrow,m->ninput,"X",err,nerr) ||
+       (!task && !pls_finite(y,d->nrow,m->q,"Y",err,nerr))) {
+      if (task && y) pls_error(err,nerr,"task permutation test does not accept Y");
+      return NULL;
+   }
+   result=calloc(1,sizeof(*result));
+   seen=pls_array(d->nrow,1,sizeof(int)); work=pls_array(d->nrow,width,sizeof(float));
+   if (result) result->statistics=pls_array(np,2,sizeof(double));
+   if (!result || !seen || !work || !result->statistics) {
+      pls_error(detail,sizeof(detail),"cannot allocate permutation evaluation"); goto cleanup;
+   }
+   result->nperm=np; result->is_exact=exact;
+   /* Validate the entire supplied set before fitting or returning any counts. */
+   for (ip=0;ip<np;ip++) if (!pls_null_rows(d,m->mode,rows+(size_t)ip*d->nrow,
+         ip==0,seen,detail,sizeof(detail))) goto cleanup;
+   ip=0;
+   if (!pls_null_statistics(m,result->statistics,detail,sizeof(detail))) goto cleanup;
+   for (ip=1;ip<np;ip++) {
+      const float *input=task?x:y;
+      for (i=0;i<d->nrow;i++) for (j=0;j<width;j++)
+         work[(size_t)i*width+j]=input[(size_t)rows[(size_t)ip*d->nrow+i]*width+j];
+      fit=task ? THD_pls_task_fit(d,work,m->ninput,m->rank_tol,detail,sizeof(detail))
+               : THD_pls_behavior_fit(d,x,m->ninput,work,m->q,m->normalization,m->rank_tol,detail,sizeof(detail));
+      if (!fit) goto cleanup;
+      /* X never moves in behavioral mode, so its constant-feature selection
+         is invariant. Task retains every feature. Assert both invariants. */
+      if (fit->p!=m->p) { pls_error(detail,sizeof(detail),"feature set changed"); goto cleanup; }
+      for (j=0;j<m->p;j++) if (fit->feature[j]!=m->feature[j]) {
+         pls_error(detail,sizeof(detail),"feature set changed"); goto cleanup;
+      }
+      if (!pls_null_statistics(fit,result->statistics+(size_t)ip*2,detail,sizeof(detail))) goto cleanup;
+      THD_pls_free(fit); fit=NULL;
+   }
+   for (j=0;j<2;j++) {
+      for (ip=0;ip<np;ip++) if (pls_null_exceeds(result->statistics[(size_t)ip*2+j],result->statistics[j]))
+         result->count[j]++;
+      result->p[j]=(double)result->count[j]/np;
+      result->mc_tail[j]=result->mc_low[j]=result->mc_high[j]=NAN;
+      if (!exact) pls_mc_interval(result->count[j]-1,np-1,&result->mc_tail[j],&result->mc_low[j],&result->mc_high[j]);
+   }
+   ok=1;
+cleanup:
+   THD_pls_free(fit); free(seen); free(work);
+   if (!ok) {
+      pls_error(err,nerr,"permutation arrangement %d: %s",ip+1,detail);
+      THD_pls_null_free(result); result=NULL;
+   }
+   return result;
 }

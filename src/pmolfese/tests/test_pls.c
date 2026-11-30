@@ -56,6 +56,62 @@ static int permutation_contract(void)
    THD_pls_design_free(d); CHECK(!live); return 0;
 }
 
+/* Exact two-subject/two-condition task group: two maps preserve the effect,
+   two cancel it. Identity-inclusive exact p is 2/4, not an add-one variant. */
+static int null_contract(void)
+{
+   char err[512]="";
+   int sub[]={0,0,1,1},grp[]={0,0,0,0},cond[]={0,1,0,1};
+   int rows[]={0,1,2,3, 1,0,2,3, 0,1,3,2, 1,0,3,2},bad[16];
+   float x[]={1,-1,1,-1};
+   THD_pls_design *d=THD_pls_design_create(4,2,1,2,sub,grp,cond,err,sizeof(err));
+   THD_pls_model *m; THD_pls_null *r; int i,calls,baseline;
+   CHECK(d); m=THD_pls_task_fit(d,x,1,0.9,err,sizeof(err)); CHECK(m);
+   r=THD_pls_permutation_test(d,m,x,NULL,4,rows,1,err,sizeof(err)); CHECK(r);
+   CHECK(NEAR(r->statistics[0],2.) && NEAR(r->statistics[1],sqrt(2.)));
+   CHECK(r->statistics[2]==0 && r->statistics[4]==0);
+   CHECK(r->count[0]==2 && r->count[1]==2 && r->p[0]==0.5 && r->p[1]==0.5);
+   CHECK(isnan(r->mc_low[0]) && isnan(r->mc_tail[1])); THD_pls_null_free(r);
+   r=THD_pls_permutation_test(d,m,x,NULL,4,rows,0,err,sizeof(err)); CHECK(r);
+   CHECK(r->count[0]==2 && r->p[0]==0.5 && NEAR(r->mc_tail[0],1./3));
+   CHECK(r->mc_low[0]<r->mc_tail[0] && r->mc_high[0]>r->mc_tail[0]); THD_pls_null_free(r);
+   r=THD_pls_permutation_test(d,m,x,NULL,2,rows,0,err,sizeof(err)); CHECK(r);
+   CHECK(r->p[0]==0.5 && r->mc_tail[0]==0 && r->mc_low[0]==0 && r->mc_high[0]>0.79);
+   THD_pls_null_free(r);
+   memcpy(bad,rows,sizeof(rows)); bad[4]=2; bad[6]=1;
+   CHECK(!THD_pls_permutation_test(d,m,x,NULL,4,bad,1,err,sizeof(err)) && strstr(err,"arrangement 2"));
+   memcpy(bad,rows,sizeof(rows)); bad[0]=1; bad[1]=0;
+   CHECK(!THD_pls_permutation_test(d,m,x,NULL,4,bad,1,err,sizeof(err)));
+   CHECK(!THD_pls_permutation_test(d,m,x,NULL,1,rows,0,err,sizeof(err)));
+   CHECK(!THD_pls_permutation_test(d,m,x,NULL,4,rows,2,err,sizeof(err)));
+   CHECK(!THD_pls_permutation_test(d,m,x,x,4,rows,1,err,sizeof(err)));
+   x[0]=NAN; CHECK(!THD_pls_permutation_test(d,m,x,NULL,4,rows,1,err,sizeof(err))); x[0]=1;
+   baseline=live; alloc_call=0;
+   r=THD_pls_permutation_test(d,m,x,NULL,4,rows,1,err,sizeof(err)); CHECK(r);
+   calls=alloc_call; THD_pls_null_free(r); CHECK(live==baseline);
+   for (i=1;i<=calls;i++) {
+      alloc_call=0; fail_call=i;
+      CHECK(!THD_pls_permutation_test(d,m,x,NULL,4,rows,1,err,sizeof(err)));
+      CHECK(live==baseline);
+   }
+   fail_call=0;
+   CHECK(pls_null_exceeds(nextafter(1.,0.),1.));
+   CHECK(!pls_null_exceeds(1.-128*DBL_EPSILON,1.));
+   CHECK(!pls_null_exceeds(0.,1.e-200) && pls_null_exceeds(0.,0.));
+   { double tail,low,high;
+     pls_mc_interval(0,10,&tail,&low,&high); CHECK(tail==0 && low==0 && NEAR(high,0.2775327998628892));
+     pls_mc_interval(10,10,&tail,&low,&high); CHECK(tail==1 && high==1 && NEAR(low,0.7224672001371107));
+     pls_mc_interval(1,INT_MAX-1,&tail,&low,&high); CHECK(isfinite(low) && isfinite(high) && high>low);
+   }
+   THD_pls_free(m);
+   for (i=0;i<4;i++) x[i]=7;
+   m=THD_pls_task_fit(d,x,1,1e-10,err,sizeof(err)); CHECK(m);
+   r=THD_pls_permutation_test(d,m,x,NULL,4,rows,1,err,sizeof(err)); CHECK(r);
+   CHECK(r->statistics[0]==0 && r->p[0]==1 && r->p[1]==1);
+   THD_pls_null_free(r); THD_pls_free(m); THD_pls_design_free(d); CHECK(!live);
+   return 0;
+}
+
 /* Task effects may be completely constant across subjects within a cell.
    Contrast scores retain the raw pattern amplitude and supplied direction. */
 static int task_contract(void)
@@ -203,6 +259,7 @@ int main(void)
    fail_call=0; THD_pls_design_free(d); CHECK(!live);
    CHECK(!task_contract());
    CHECK(!permutation_contract());
+   CHECK(!null_contract());
    puts("Behavior/task PLS, contrasts, projection, design and allocation contracts passed");
    return 0;
 }

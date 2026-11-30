@@ -14,12 +14,12 @@
 #include <unistd.h>
 
 #define PROGRAM "3dPLS"
-#define PLS_VERSION "M4a"
+#define PLS_VERSION "M4b"
 
 static char *options[]={"-help","-h","-ver","-method","-mode","-behav",
    "-normalization","-rank_tol","-mask","-automask","-prefix",
    "-dataTable","-dataTableFile","-contrasts","-permute","-permute_exact",
-   "-permute_seed","-permute_save","-permute_load",NULL};
+   "-permute_seed","-permute_save","-permute_load","-permute_test",NULL};
 
 static void help(void)
 {
@@ -137,12 +137,12 @@ static void help(void)
 "Voxel indices in JSON are zero-based AFNI flat indices; table IDs are one-based.\n"
 "Fractions describe squared cross-block/centered-mean norm, not X variance/R^2.\n"
 "A zero fitted matrix succeeds with rank=0, NaN fractions and no salience\n"
-"dataset; score rows then contain row IDs only. No inference is performed, and\n"
-"no maps receive statistic codes. Existing outputs are never overwritten.\n"
-"PLS regression, CCA, nuisance adjustment, CV and resampling inference are not\n"
+"dataset; score rows then contain row IDs only. Without -permute_test there is\n"
+"no inference. No maps receive statistic codes; outputs are never overwritten.\n"
+"PLS regression, CCA, nuisance adjustment, CV and bootstrap inference are not\n"
 "implemented here. For predictive PLS regression see 3dMVPA -method pls.\n"
 "\n"
-"Permutation mappings and verified replay (M4a; NO p-values):\n"
+"Permutation mappings and verified replay (p-values require -permute_test):\n"
 "  -permute B         Request B random draws PLUS identity, B >= 1. Small\n"
 "                     groups are enumerated exactly when B+1 covers them\n"
 "                     and they contain at most 200000 arrangements.\n"
@@ -162,8 +162,54 @@ static void help(void)
 "indices. Hand-edited lists are unsupported; no input files are checksummed.\n"
 "Replay identifies a design, not identical images/behavioral measurements.\n"
 "Mapping construction is serial and limited to a 256 MiB storage budget.\n"
-"The current fit remains descriptive; mapping generation/replay does not\n"
-"alter its data or compute null statistics, p-values or contrast significance.\n"
+"Mapping generation/replay alone leaves the fit descriptive. Add:\n"
+"  -permute_test     Compute global null statistics and upper-tail p-values.\n"
+"Requires generated or verified replay mappings. Behavioral null: exchangeable\n"
+"X-Y subject-profile pairing within group. Task null: exchangeable condition\n"
+"labels within subject (equal means alone do not establish exchangeability).\n"
+"The primary omnibus statistic is sum(s^2) over ALL thin singular values,\n"
+"independent of -rank_tol. Leading singular value is secondary/exploratory;\n"
+"its p-value is not an alternative confirmatory endpoint. No null rotation,\n"
+"later-LV conditional tests, voxelwise tests or contrast significance.\n"
+"Upper-tail ties include differences <=64*DBL_EPSILON*max(observed,null),\n"
+"without an absolute tolerance. Identity is counted once: random p=(k+1)/(B+1),\n"
+"exact p=exceedances/group_size. Failed fits abort; no draws are dropped/redrawn.\n"
+"Write PREFIX.perm_null.1D (identity first) and PREFIX.perm_test.1D, plus JSON\n"
+"inference metadata. Random runs report k/B and a pointwise 95% Wilson interval\n"
+"for the random-tail probability, excluding identity; this is not an effect\n"
+"confidence interval or multiplicity correction. Exact runs use NaN/null here.\n"
+"Numerical/exact-reference checks are implemented; M4d calibration is pending.\n"
+"\n"
+"Example 1: behavioral association (save these rows as behavior.txt):\n"
+"  Subj Memory RT InputFile\n"
+"  s01  82  610  beta.s01+tlrc[0]\n"
+"  s02  75  690  beta.s02+tlrc[0]\n"
+"  s03  91  550  beta.s03+tlrc[0]\n"
+"  s04  87  580  beta.s04+tlrc[0]\n"
+"Group/Condition default to All. Supply your own same-grid beta datasets and\n"
+"a group mask. Run (one shell command):\n"
+"  3dPLS -method pls -mode behavior -behav Memory,RT \\\n"
+"        -dataTableFile behavior.txt -mask group_mask.nii.gz \\\n"
+"        -permute 1999 -permute_seed 42 -permute_save behavior.perm.txt \\\n"
+"        -permute_test -prefix behavior_pls.nii.gz\n"
+"This tiny example has only 4!=24 arrangements, so enumeration is exact.\n"
+"To replay, replace the -permute/-permute_seed/-permute_save options with\n"
+"-permute_load behavior.perm.txt, retain -permute_test, and use a new prefix.\n"
+"\n"
+"Example 2: paired task conditions (save as task.txt):\n"
+"  Subj Condition InputFile\n"
+"  s01  faces     faces.s01+tlrc[0]\n"
+"  s01  houses    houses.s01+tlrc[0]\n"
+"  s02  faces     faces.s02+tlrc[0]\n"
+"  s02  houses    houses.s02+tlrc[0]\n"
+"Use the corresponding effect maps on a common grid. Run (one shell command):\n"
+"  3dPLS -method pls -mode task -dataTableFile task.txt \\\n"
+"        -mask group_mask.nii.gz -permute_exact -permute_save task.perm.txt \\\n"
+"        -permute_test -prefix task_pls.nii.gz\n"
+"Each subject's two conditions can swap independently: 2^2=4 arrangements.\n"
+"These tables illustrate syntax, not an adequate sample size for inference.\n"
+"Add a Group column for multiple groups; subject IDs must remain unique,\n"
+"and every subject must have one row for every condition.\n"
 "\n"
 "Implementation version: %s; AFNI: %s\n",PLS_VERSION,AFNI_VERSION_LABEL);
 }
@@ -533,13 +579,46 @@ static void permutation_text(FILE *fp, int verify, const PLS_permutations *p,
    if (verify && (fgetc(fp)!=EOF || ferror(fp))) ERROR_exit(PROGRAM ": trailing/unreadable permutation replay data");
 }
 
+/* Global endpoints only. Monte Carlo intervals concern random-tail probability,
+   not the effect or an individual voxel. Exact sets have no MC interval. */
+static void inference_provenance(FILE *fp, const THD_pls_null *test, int task)
+{
+   int j;
+   const char *names[]={"omnibus_sum_squares","leading_singular_value"};
+   if (!test) { fputs("null",fp); return; }
+   fprintf(fp,"{\"method\":\"unrotated_global_permutation\",\"calibration\":\"M4d_pending\","
+      "\"null\":\"%s\",\"exchangeable_unit\":\"%s\",\"restrictions\":\"%s\","
+      "\"tail\":\"upper\",\"tie_relative_tolerance\":%.17g,\"identity_counted_once\":true,"
+      "\"n_arrangements\":%d,\"is_exact\":%s,\"random_draws\":%d,\"failed_fits\":0,"
+      "\"failure_policy\":\"abort_no_redraw\",\"feature_selection\":\"fixed_observed\","
+      "\"rank_cutoff_applied\":false,\"confirmatory_family\":\"omnibus_only\","
+      "\"contrast_tests\":false,\"voxelwise_tests\":false,"
+      "\"mc_interval\":\"pointwise_95_percent_Wilson_for_random_tail_probability\",\"endpoints\":[",
+      task?"within-subject condition-label exchangeability":"X-Y subject-profile pairing exchangeability within group",
+      task?"condition rows":"complete Y subject profiles",
+      task?"within subject; fixed group":"within group; preserve condition pairing and all Y columns",
+      64*DBL_EPSILON,test->nperm,test->is_exact?"true":"false",test->is_exact?0:test->nperm-1);
+   for (j=0;j<2;j++) {
+      double interval[]={test->mc_low[j],test->mc_high[j]};
+      fprintf(fp,"%s{\"name\":\"%s\",\"role\":\"%s\",\"observed\":%.17g,"
+         "\"exceedances_including_identity\":%d,\"p_value\":%.17g,\"mc_tail_estimate\":",
+         j?",":"",names[j],j?"secondary_exploratory":"primary_confirmatory",
+         test->statistics[j],test->count[j],test->p[j]);
+      if (test->is_exact) fputs("null",fp); else fprintf(fp,"%.17g",test->mc_tail[j]);
+      fputs(",\"mc_tail_interval\":",fp);
+      if (test->is_exact) fputs("null",fp); else json_doubles(fp,interval,2);
+      fputc('}',fp);
+   }
+   fputs("]}",fp);
+}
+
 /* Persist fitted transforms with their feature and cell axes, so the maps and
    scores have unambiguous coordinates. This is provenance, not a model-loader
    format: projection is exposed through thd_pls, not an apply-model CLI. */
 static void provenance(FILE *fp, const THD_sampleset *ss, const THD_pls_design *d,
    const THD_pls_model *m, const intvec *vox, char **groups, char **conditions,
    char **behav, double tol, const char *maskname, int auto_bad, int argc, char **argv,
-   const THD_pls_contrasts *ct, const char *contrast_file, char **contrast_names, const PLS_permutations *perm, const char *perm_load, const char *perm_save)
+   const THD_pls_contrasts *ct, const char *contrast_file, char **contrast_names, const PLS_permutations *perm, const char *perm_load, const char *perm_save, const THD_pls_null *test)
 {
    int i,c,task=m->mode==THD_PLS_TASK; mat44 affine=DSET_CMAT(ss->dset[0],1);
    fprintf(fp,"{\n\"schema_version\":1,\"program\":\"3dPLS\",\"implementation\":\"%s\",\n\"afni_version\":",PLS_VERSION);
@@ -550,10 +629,10 @@ static void provenance(FILE *fp, const THD_sampleset *ss, const THD_pls_design *
            task?"task":"behavior",task?"none":m->normalization==THD_PLS_CORRELATION?"correlation":"covariance");
    if (perm) {
       fprintf(fp,"\"permutation_mappings\":{\"engine\":\"%s\",\"mode\":\"%s\","
-         "\"scope\":\"mappings_only_no_inference\",\"exact_requested\":%s,"
+         "\"scope\":\"%s\",\"exact_requested\":%s,"
          "\"requested_random_draws\":%d,\"total_arrangements\":%d,\"is_exact\":%s,"
          "\"group_size\":%lld,\"seed\":%d,\"identity_slot\":0,\"load\":",
-         PLS_PERM_ENGINE,task?"task":"behavior",perm->exact_requested?"true":"false",
+         PLS_PERM_ENGINE,task?"task":"behavior",test?"global_permutation_test":"mappings_only_no_inference",perm->exact_requested?"true":"false",
          perm->draws,perm->nperm,perm->is_exact?"true":"false",perm->group_size,perm->seed);
       if (perm_load) json_string(fp,perm_load); else fputs("null",fp);
       fputs(",\"save\":",fp); if (perm_save) json_string(fp,perm_save); else fputs("null",fp);
@@ -565,10 +644,11 @@ static void provenance(FILE *fp, const THD_sampleset *ss, const THD_pls_design *
    fprintf(fp,"\"rank\":%d,\"rank_tol\":%.17g,\"rank_cutoff\":%.17g,\"status\":\"%s\",\n",
            m->svd->rank,tol,m->svd->cutoff,m->svd->rank?"ok":task?"zero_centered_means":"zero_cross_covariance");
    fprintf(fp,"\"cell_weighting\":\"equal\",\"input_precision\":\"float32 adapters\",\"fit_precision\":\"float64\",\n"
-      "\"backend\":\"AFNI EISPACK svd_\",\"seed\":null,\"fit_threads\":1,\"inference\":null,\n"
+      "\"backend\":\"AFNI EISPACK svd_\",\"seed\":null,\"fit_threads\":1,\n"
       "\"mask_method\":\"%s\",\"automask_nonfinite_excluded\":%d,\"mask_input\":",
       maskname?"explicit":"mean_absolute_automask",auto_bad);
    if (maskname) json_string(fp,maskname); else fputs("null",fp);
+   fputs(",\n\"inference\":",fp); inference_provenance(fp,test,task);
    fprintf(fp,",\n\"grid_shape\":[%d,%d,%d],\"ijk_to_dicom\":[",DSET_NX(ss->dset[0]),DSET_NY(ss->dset[0]),DSET_NZ(ss->dset[0]));
    for (i=0;i<16;i++) fprintf(fp,"%s%.9g",i?",":"",affine.m[i/4][i%4]);
    fputs("],\n\"argv\":[",fp);
@@ -626,8 +706,9 @@ int main(int argc, char **argv)
    char *norm=NULL,*tolerance=NULL,*stem,*ext="",**behav=NULL,**groups,**conditions;
    char *contrast_file=NULL,**contrast_names=NULL;
    char *perm_count=NULL,*perm_seed=NULL,*perm_save=NULL,*perm_load=NULL;
-   int perm_exact=0; PLS_permutations permutations={0},*perm=NULL;
-   char *names[8], *mapnames[4], err[512], label[64];
+   int perm_exact=0,perm_test=0; PLS_permutations permutations={0},*perm=NULL;
+   THD_pls_null *test=NULL; int test_index=0;
+   char *names[10], *mapnames[4], err[512], label[64];
    const char *suffix[]={".lv.1D",".ysal.1D",".scores.1D",".rows.tsv",".json",
                         ".contrasts.1D",".contrast_scores.1D",".contrast_coefficients.1D"};
    THD_datatable *table=NULL; THD_sampleset *ss; THD_sampleset_columns cols={"Subj",NULL,NULL,NULL,NULL};
@@ -638,13 +719,14 @@ int main(int argc, char **argv)
    int i,j,k,c,nvox,normalization=THD_PLS_CORRELATION,rank,task,ncontrast=0,ntext,nmaps;
    double tol=THD_PLS_RANK_TOL,*xs=NULL,*ys=NULL,*coefficients=NULL,*cscores=NULL;
    float *x,*y=NULL; byte *mask; intvec vox; size_t len;
-   FILE *fp[8];
+   FILE *fp[10];
    mainENTRY("3dPLS main"); machdep();
    if (argc==1) { help(); return 0; }
    for (i=1;i<argc;i++) if (!strcmp(argv[i],"-help") || !strcmp(argv[i],"-h")) { help(); return 0; }
    if (argc==2 && !strcmp(argv[1],"-ver")) { printf("3dPLS %s %s\n",PLS_VERSION,AFNI_VERSION_LABEL); return 0; }
    while (nopt<argc) {
       char *opt=argv[nopt++], **dest=NULL;
+      if (!strcmp(opt,"-permute_test")) { if(perm_test)ERROR_exit(PROGRAM ": duplicate -permute_test"); perm_test=1; continue; }
       if (!strcmp(opt,"-permute_exact")) { if(perm_exact)ERROR_exit(PROGRAM ": duplicate -permute_exact"); perm_exact=1; continue; }
       if (!strcmp(opt,"-automask")) { if(auto_mask)ERROR_exit(PROGRAM ": duplicate -automask"); auto_mask=1; continue; }
       if (nopt>=argc) ERROR_exit(PROGRAM ": missing argument after %s",opt);
@@ -719,10 +801,11 @@ int main(int argc, char **argv)
          permutation_text(input,1,perm,design,ss,groups,conditions);
          if (fclose(input)) ERROR_exit(PROGRAM ": cannot close replay input");
       }
-      INFO_message(PROGRAM ": %s mappings: %d arrangements including identity; %s; NO inference in M4a",
+      INFO_message(PROGRAM ": %s mappings: %d arrangements including identity; %s",
          task?"within-subject condition":"within-group subject-profile",perm->nperm,
          perm->is_exact?"exact":"Monte Carlo");
    }
+   if (perm_test && !perm) ERROR_exit(PROGRAM ": -permute_test requires generated or verified replay mappings");
    if (!task) {
       y=THD_sampleset_numeric_columns(ss,(const char *const *)behav,q,err,sizeof(err));
       if (!y) ERROR_exit(PROGRAM ": %s",err);
@@ -775,6 +858,13 @@ int main(int argc, char **argv)
       if (!THD_pls_contrast_project(model,ct,x,ss->nsample,design->row_cell,cscores,err,sizeof(err)))
          ERROR_exit(PROGRAM ": %s",err);
    }
+   if (perm_test) {
+      INFO_message(PROGRAM ": testing %s; %s; omnibus primary, leading LV exploratory; M4d calibration pending",
+         task?"condition-label exchangeability":"X-Y subject-profile pairing exchangeability",
+         task?"conditions within subjects, groups fixed":"Y profiles within groups, conditions paired");
+      test=THD_pls_permutation_test(design,model,x,y,perm->nperm,perm->rows,perm->is_exact,err,sizeof(err));
+      if (!test) ERROR_exit(PROGRAM ": %s",err);
+   }
    free(x); free(y);
    stem=strdup(prefix); if (!stem) ERROR_exit(PROGRAM ": cannot copy output prefix");
    len=strlen(stem);
@@ -782,6 +872,12 @@ int main(int argc, char **argv)
    else if (len>4 && !strcmp(stem+len-4,".nii")) { stem[len-4]='\0'; ext=".nii"; }
    ntext=ct?8:5; nmaps=ct?4:3;
    for (i=0;i<ntext;i++) { names[i]=path_name(stem,suffix[i],""); if(THD_is_file(names[i]))ERROR_exit(PROGRAM ": output already exists: %s",names[i]); }
+   test_index=ntext;
+   if (test) {
+      names[ntext++]=path_name(stem,".perm_null.1D","");
+      names[ntext++]=path_name(stem,".perm_test.1D","");
+      for (i=test_index;i<ntext;i++) if (THD_is_file(names[i])) ERROR_exit(PROGRAM ": output already exists: %s",names[i]);
+   }
    mapnames[0]=path_name(stem,".mask",ext); mapnames[1]=path_name(stem,".valid",ext); mapnames[2]=path_name(stem,".salience",ext);
    if (ct) mapnames[3]=path_name(stem,".contrast",ext);
    for (i=0;i<nmaps;i++) maps[i]=(i==2 && !rank)?NULL:new_map(ss->dset[0],mapnames[i],i==2?rank:i==3?ncontrast:1,argc,argv);
@@ -852,7 +948,20 @@ int main(int argc, char **argv)
       for (c=0;c<design->ncell;c++) for (k=0;k<ncontrast;k++)
          fprintf(fp[7],"%d %d %.17g\n",c+1,k+1,ct->coefficient[(size_t)c*ncontrast+k]);
    }
-   provenance(fp[4],ss,design,model,&vox,groups,conditions,behav,tol,maskname,auto_bad,argc,argv,ct,contrast_file,contrast_names,perm,perm_load,perm_save);
+   if (test) {
+      FILE *nullfp=fp[test_index],*summaryfp=fp[test_index+1];
+      fputs("# Columns: arrangement omnibus_sum_squares leading_singular_value\n"
+            "# Arrangement 1 is observed identity; all retained and discarded singular values enter omnibus.\n",nullfp);
+      for (i=0;i<test->nperm;i++) fprintf(nullfp,"%d %.17g %.17g\n",i+1,test->statistics[(size_t)i*2],test->statistics[(size_t)i*2+1]);
+      fputs("# Columns: endpoint observed exceedances_including_identity n_arrangements p_value mc_tail_estimate mc_low95 mc_high95\n"
+            "# endpoint 1: omnibus primary; endpoint 2: leading LV secondary/exploratory.\n"
+            "# MC interval: pointwise Wilson for random-tail probability, excluding identity; NaN for exact enumeration.\n"
+            "# No contrast/voxelwise significance; M4d calibration pending.\n",summaryfp);
+      for (j=0;j<2;j++) fprintf(summaryfp,"%d %.17g %d %d %.17g %.17g %.17g %.17g\n",j+1,
+         test->statistics[j],test->count[j],test->nperm,test->p[j],test->mc_tail[j],test->mc_low[j],test->mc_high[j]);
+      INFO_message(PROGRAM ": omnibus p=%.8g; exploratory leading-LV p=%.8g",test->p[0],test->p[1]);
+   }
+   provenance(fp[4],ss,design,model,&vox,groups,conditions,behav,tol,maskname,auto_bad,argc,argv,ct,contrast_file,contrast_names,perm,perm_load,perm_save,test);
    for (i=0;i<ntext;i++) close_text(fp[i],names[i]);
    for (i=0;i<nmaps;i++) if (maps[i]) {
       THD_load_statistics(maps[i]);
@@ -871,6 +980,6 @@ int main(int argc, char **argv)
    for (i=0;i<nmaps;i++) free(mapnames[i]);
    for (i=0;i<ncontrast;i++) free(contrast_names[i]);
    free(contrast_names); free(coefficients); free(cscores); THD_pls_contrasts_free(ct);
-   free(permutations.rows);
+   THD_pls_null_free(test); free(permutations.rows);
    free(stem); free(vox.ar); free(mask); free(xs); free(ys); return 0;
 }
