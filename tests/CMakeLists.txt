@@ -615,6 +615,12 @@ if(ENABLE_TESTS)
             --bin $<TARGET_FILE:3dPLS>)
         set_tests_properties(3dPLS:task-contrast-cli-oracle PROPERTIES
           LABELS "3dPLS;numeric;integration")
+        add_test(NAME 3dPLS:permutation-mapping-replay
+          COMMAND ${Python_EXECUTABLE}
+            ${CMAKE_SOURCE_DIR}/src/pmolfese/tests/pls_audit/test_permutation_cli.py
+            --bin $<TARGET_FILE:3dPLS>)
+        set_tests_properties(3dPLS:permutation-mapping-replay PROPERTIES
+          LABELS "3dPLS;numeric;integration")
       endif()
     else()
       message(STATUS "Skipping 3dPLS design/SVD oracle: NumPy is unavailable")

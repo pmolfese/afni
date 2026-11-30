@@ -27,7 +27,8 @@ static void *pls_array(size_t n, size_t p, size_t size)
 void THD_pls_design_free(THD_pls_design *d)
 {
    if (!d) return;
-   free(d->row_cell); free(d->count); free(d->offset); free(d->rows); free(d);
+   free(d->row_cell); free(d->count); free(d->offset); free(d->rows);
+   free(d->row_subject); free(d->subject_group); free(d->subject_rows); free(d);
 }
 
 /* Build a complete subject-condition index before cell aggregation, so repeated
@@ -50,8 +51,12 @@ THD_pls_design *THD_pls_design_create(int n, int ns, int ng, int nc,
    next=pls_array(d->ncell,1,sizeof(int));
    d->row_cell=pls_array(n,1,sizeof(int)); d->count=pls_array(d->ncell,1,sizeof(int));
    d->offset=pls_array((size_t)d->ncell+1,1,sizeof(int)); d->rows=pls_array(n,1,sizeof(int));
+   d->row_subject=pls_array(n,1,sizeof(int));
+   d->subject_group=pls_array(ns,1,sizeof(int));
+   d->subject_rows=pls_array(ns,nc,sizeof(int));
    if (!sg || !first || !seen || !size || !next || !d->row_cell || !d->count ||
-       !d->offset || !d->rows) { pls_error(err,nerr,"cannot allocate PLS design indices"); goto cleanup; }
+       !d->offset || !d->rows || !d->row_subject || !d->subject_group ||
+       !d->subject_rows) { pls_error(err,nerr,"cannot allocate PLS design indices"); goto cleanup; }
    for (s=0;s<ns;s++) { sg[s]=-1; first[s]=-1; }
    for (i=0;i<n;i++) {
       s=subject[i]; c=condition[i];
@@ -82,11 +87,56 @@ THD_pls_design *THD_pls_design_create(int n, int ns, int ng, int nc,
       d->offset[cell+1]=d->offset[cell]+d->count[cell]; next[cell]=d->offset[cell];
    }
    for (i=0;i<n;i++) d->rows[next[d->row_cell[i]]++]=i;
+   for (i=0;i<n;i++) d->row_subject[i]=subject[i];
+   for (s=0;s<ns;s++) d->subject_group[s]=sg[s];
+   for (i=0;i<n;i++) d->subject_rows[i]=seen[i]-1;
    ok=1;
 cleanup:
    free(sg); free(first); free(seen); free(size); free(next);
    if (!ok) { THD_pls_design_free(d); d=NULL; }
    return d;
+}
+
+/* A subject profile's condition lookup addresses original table rows, rather
+   than assuming adjacent repeated observations or sorted input. */
+int THD_pls_permutation_rows(const THD_pls_design *d, int mode, int np,
+   const int *units, int *rows, char *err, int nerr)
+{
+   int nu,ip,i,src,*seen,ok=0;
+   if (!d || (mode!=THD_PLS_BEHAVIOR && mode!=THD_PLS_TASK) || np<1 ||
+       !units || !rows || units==rows || (mode==THD_PLS_TASK && d->ncondition<2))
+      return pls_error(err,nerr,"invalid permutation dimensions, mode or buffers");
+   nu=mode==THD_PLS_BEHAVIOR ? d->nsubject : d->nrow;
+   if ((size_t)np>SIZE_MAX/sizeof(int)/(size_t)d->nrow)
+      return pls_error(err,nerr,"permutation matrix size overflow");
+   seen=pls_array(nu,1,sizeof(int));
+   if (!seen) return pls_error(err,nerr,"cannot allocate permutation validation");
+   for (ip=0;ip<np;ip++) {
+      for (i=0;i<nu;i++) seen[i]=0;
+      for (i=0;i<nu;i++) {
+         src=units[(size_t)ip*nu+i];
+         if (src<0 || src>=nu || seen[src]) {
+            pls_error(err,nerr,"permutation %d: invalid/repeated source at unit %d",ip+1,i+1); goto cleanup;
+         }
+         seen[src]=1;
+         if ((!ip && src!=i) ||
+             (mode==THD_PLS_BEHAVIOR && d->subject_group[src]!=d->subject_group[i]) ||
+             (mode==THD_PLS_TASK && d->row_subject[src]!=d->row_subject[i])) {
+            pls_error(err,nerr,"permutation %d: identity or exchangeability violation at unit %d",ip+1,i+1); goto cleanup;
+         }
+      }
+      for (i=0;i<d->nrow;i++) {
+         if (mode==THD_PLS_TASK) src=units[(size_t)ip*nu+i];
+         else {
+            int s=units[(size_t)ip*nu+d->row_subject[i]];
+            src=d->subject_rows[(size_t)s*d->ncondition+d->row_cell[i]%d->ncondition];
+         }
+         rows[(size_t)ip*d->nrow+i]=src;
+      }
+   }
+   ok=1;
+cleanup:
+   free(seen); return ok;
 }
 
 void THD_pls_free(THD_pls_model *m)

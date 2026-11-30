@@ -1,0 +1,8 @@
+# Optional external M2 audit environment (Python 3.13 used for validation).
+# Install separately from requirements.txt: upstream pyls uses np.row_stack,
+# removed in NumPy 2.5. No patch to upstream or runtime dependency is required.
+numpy==2.2.6
+scipy==1.18.0
+scikit-learn==1.9.1
+h5py==3.16.0
+tqdm==4.67.1

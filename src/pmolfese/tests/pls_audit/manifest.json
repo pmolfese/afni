@@ -1,0 +1,80 @@
+{
+  "schema_version": 1,
+  "reference_numpy": "2.5.4",
+  "rng": "numpy.default_rng/PCG64",
+  "seed": 20261130,
+  "rank_tolerance": 1e-10,
+  "numerical_rtol": 1e-10,
+  "numerical_atol_scaled": 1e-10,
+  "subspace_tolerance": 1e-09,
+  "analytic_fixtures": [
+    "rank-one behavioral correlation and covariance with excluded constant voxel",
+    "unequal groups with equal cell contributions",
+    "interleaved repeated-condition data and explicit subject permutation/bootstrap",
+    "task condition effect with zero within-cell variance and a fixed contrast",
+    "exact orthogonal brain/behavior cross-block null",
+    "zero and near-degenerate cross-block matrices",
+    "missing/nonfinite behavior, duplicate/incomplete cells and inconsistent group"
+  ],
+  "external_comparisons": {
+    "numpy": "Required independent SVD/reference calculation; pinned validation baseline above",
+    "pyls_rotman": {
+      "pyls_repository": "https://github.com/netneurolab/pypyls",
+      "commit": "e0ff056fe59bbc8d0334d63bbba316708eede75c",
+      "numpy": "2.2.6",
+      "scipy": "1.18.0",
+      "scikit-learn": "1.9.1",
+      "cases": "M2 behavioral correlation/covariance and M3 task mean_centering=0; balanced and unequal repeated groups; no inference",
+      "score_convention": "pyls raw-input scores differ intentionally from 3dPLS fitted-cell transformed scores",
+      "rotman_status": "Not run; no claim of Rotman equivalence"
+    }
+  },
+  "calibration_gate_for_M4": {
+    "alpha": 0.05,
+    "null_datasets_per_scenario": 2000,
+    "random_null_draws_per_dataset": 1999,
+    "tiny_designs": "Exact finite-group enumeration including identity",
+    "acceptance": "Predeclare scenario family; reject calibration if the one-sided 99% binomial lower confidence bound on rejection rate exceeds alpha, with Bonferroni adjustment across that family. Report conservative rates separately; no automatic acceptance from low power.",
+    "status": "Protocol only; not executed in M0/M1"
+  },
+  "m2_cli": {
+    "entry_point": "test_cli.py --bin PATH [--automask-bin PATH] [--pyls-root PATH] [--report PATH]",
+    "audit_groups_with_pyls": 15,
+    "text_factor_tolerance": 1e-10,
+    "float_map_tolerance": 2e-07,
+    "score_rotation_tolerance": 2e-06,
+    "score_rotation_reason": "Comparison aligns double scores using salience maps serialized as float32.",
+    "platform_tested": "macOS arm64; Make GCC14 and CMake Homebrew LLVM",
+    "core_sanitizers": [
+      "AddressSanitizer",
+      "UndefinedBehaviorSanitizer"
+    ],
+    "input_reader": "Standard AFNI dataset/float-brick APIs; existing invalid-value conventions",
+    "known_loader_limitation": "Float32 NIfTI with non-unit nonzero slope and nonzero intercept is scaled in the buffer and again by the retained brick factor; compatibility fixture records current behavior, not correct NIfTI scaling."
+  },
+  "m3_cli": {
+    "entry_point": "test_task_cli.py --bin PATH [--pyls-root PATH] [--report PATH]",
+    "audit_groups_with_pyls": 9,
+    "task_centering": "within-group, equal condition means",
+    "contrast_normalization": "unit L2 columns, zero sum per group",
+    "contrast_pattern": "full centered R transpose times C; no LV truncation",
+    "contrast_scores": "group-centered X times raw pattern",
+    "source_boundary": "Only user-authored or new modules; existing build/test/packaging registration is the exception. Core AFNI files unchanged."
+  },
+  "m4a_mapping": {
+    "entry_point": "test_permutation_cli.py --bin PATH [--compare-bin PATH] [--report PATH]",
+    "audit_groups": 9,
+    "file_version": 1,
+    "generator": "afni-perm-v1",
+    "index_direction": "destination to source; one-based original rows on disk",
+    "identity": "arrangement 1 on disk; slot 0 internally; additional random identities permitted",
+    "replay": "regenerate and compare canonical design records and all indices",
+    "input_file_checksums": false,
+    "design_hashes": false,
+    "monte_carlo_request": "B random draws plus identity; exact enumeration when small group covered",
+    "exact_cap": 200000,
+    "mapping_memory_budget_MiB": 256,
+    "platform_tested": "macOS arm64; Make GCC14 and CMake Homebrew LLVM",
+    "inference_status": "mapping layer only; no null statistics, p-values or calibration"
+  }
+}

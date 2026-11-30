@@ -1,8 +1,9 @@
 # 3dPLS: design recommendations and implementation milestones
 
 Status: M0, the approved minimal M1 SVD extraction, M2 behavioral PLS, and
-M3 task PLS/fixed contrasts are implemented and tested locally. M4 global
-permutation inference is next; its endpoint scope is confirmed in Section 14.
+M3 task PLS/fixed contrasts and M4a permutation mappings/replay are implemented
+and tested locally. M4b global null statistics and p-values are next; the M4
+endpoint scope is confirmed in Section 14.
 `3dFiniteMask` and fixed-contrast significance testing are separate follow-ups.
 Prepared: 2026-11-30.
 Repository inspected: branch `petepls`, commit `61d1828a4`.
@@ -215,8 +216,9 @@ can contain identity in slot zero: audit counting to avoid adding it twice.
 Record draws, distinct arrangements when known, seed, and Monte Carlo uncertainty.
 
 Export/import explicit permutation and bootstrap indices with subject IDs, row
-mapping, and a design fingerprint. Validate imported indices and strata. Derive
-random streams from resample IDs, not worker scheduling, and report failed fits.
+mapping, and explicit design identities. Validate imported indices and strata.
+The user rejected input-file checksums; compare design identities directly,
+without SHA or other hashes. Derive random streams from resample IDs, not worker scheduling, and report failed fits.
 
 ### 4.2 Bootstrap and split-half
 
@@ -338,7 +340,7 @@ Proposed files (freeze exact names and headers at M0):
 | `PREFIX.scores.1D` and row manifest | Scores linked to original row, subject, group, condition, and fold |
 | `PREFIX.cv.1D`, when requested | Fold metrics, candidate settings, ranks, selected settings, failures |
 | `PREFIX.json` | Schema version, command/options, code version, input/design identities, transformations, seed/RNG, ranks, nulls, alignment, thread settings |
-| Optional resample-index files | Reproducible null/bootstrap assignments and design fingerprint |
+| Optional resample-index files | Reproducible null/bootstrap assignments and explicit design identities |
 
 Use AFNI dataset APIs to preserve geometry, masks, labels, history, data type,
 and scaling. Reserve inferential metadata for quantities with a justified
@@ -471,7 +473,8 @@ and fold perturbation tests demonstrate that test data cannot change a fit.
 3. Complete help, examples, interpretation notes, output schema, and benchmark
    report. Add history documentation using the maintainer's convention.
 4. Run one accessible public-data comparison with a pinned preprocessing
-   recipe and checksum. Do not depend on restricted HCP data for basic tests.
+   recipe and recorded dataset release. Do not add input-file checksum checks
+   or depend on restricted HCP data for basic tests.
 5. Review allocation/error paths, OpenMP scratch ownership, metadata, and diff.
 
 **Deliverables:** first release containing M2–M5 capabilities.
@@ -1162,8 +1165,9 @@ are under `/tmp/afni-pls-standard-io`.
    bijectivity, bounds, group/subject restrictions and condition pairing before
    evaluating a draw, including imported mappings and interleaved table rows.
 3. Define a versioned index export/import format with explicit destination-to-
-   source direction, subject/condition identities, original row mapping and a
-   deterministic design fingerprint. Import must validate the design and the
+   source direction, subject/condition identities and original row mapping.
+   Compare these records directly; do not hash input files or the design.
+   Import must validate the design and the
    sampling mode; an arbitrary index list must not masquerade as exact
    enumeration or as randomly sampled inference.
 4. The shared builder already includes identity in slot zero for exact and
@@ -1208,7 +1212,7 @@ results match the oracle for identical explicit indices.
    Existing runs without inference retain their descriptive behavior.
 2. Print/save the null hypothesis, exchangeable unit, restrictions, statistics
    and endpoint roles. Write observed statistics, null distributions and
-   p-value summaries with index provenance and design fingerprint.
+   p-value summaries with index provenance and explicit design identities.
 3. Preserve output collision checks and map metadata. Global p-values belong
    in inference tables/provenance; salience maps do not become voxelwise tests.
    If descriptive contrasts are requested alongside global inference, explicitly
@@ -1240,8 +1244,8 @@ metadata are covered by synthetic integration tests.
    implementation solely to force agreement. Record seeds and versions.
 
 Exit: publish the numerical and calibration results with their supported scope
-and limitations. Smoke tests alone do not complete M4. No M4 inference is
-implemented or calibrated by this planning update.
+and limitations. Smoke tests alone do not complete M4. M4a supplies mappings only; null statistics, p-values and calibration remain
+for M4b onward.
 
 ### Separate follow-up: fixed-contrast significance testing
 
@@ -1252,3 +1256,109 @@ and multiplicity correction across supplied contrasts. A global task-condition
 null cannot automatically be reused as a test of one contrast in the presence
 of other real condition effects. Add exact-reference and calibration tests for
 that chosen contract. Existing M3 contrast estimates do not need to wait for it.
+
+
+## 15. M4a implementation record (2026-11-30)
+
+### Decisions and delivered behavior
+
+- Versioned text files are approved. Accept only verified 3dPLS-generated replay
+  files: regenerate the recorded scheme/seed, then compare every identity and
+  mapping. Hand-authored diagnostic index lists are not supported.
+- No SHA, checksums or other hashes of input files or designs. Files contain
+  explicit Subj/Group/Condition records in original row order. The same design
+  may be reused with different images or behavioral measurements; replay does
+  not certify identical numerical inputs or identical fit statistics.
+- `THD_pls_design` now owns subject membership and subject-by-condition row
+  lookup indices. `THD_pls_permutation_rows()` validates unit bijections,
+  restrictions and identity, then expands mappings to original-row indices.
+  Numerical code remains dataset-independent in `thd_pls.{c,h}`.
+- `3dPLS.c` reuses `thd_permute` for subject-within-group behavioral shuffles and
+  row-within-subject task shuffles. No sign flips or equivalence collapsing.
+  It constructs mappings serially and retains immutable row indices. Existing
+  fitting remains unchanged; no null fits, p-values or contrast tests run yet.
+- Make and CMake link the existing `thd_permute.c`. No shared permutation or
+  core AFNI source was modified. Tests remain under `src/pmolfese/tests`.
+
+### CLI contract
+
+- `-permute B -permute_save FILE`: B random draws **plus identity**, with B >= 1.
+  `-permute_seed S` defaults to 1 and accepts decimal 0..2147483647.
+- When B+1 covers the finite group and that group has at most 200000
+  arrangements, the shared builder enumerates exactly instead. Record both
+  requested random draws and actual mode/count; do not mislabel exact draws.
+- `-permute_exact -permute_save FILE`: require full enumeration. Exceeding the
+  200000-arrangement cap fails explicitly rather than silently sampling.
+- `-permute_load FILE`: regenerate and verify a stored mapping set. Generation
+  and seed options are mutually exclusive with loading. An optional
+  `-permute_save OTHER_FILE` writes the verified set without overwriting.
+- Mapping materialization checks a 256 MiB allocation budget before calling
+  the shared generator. Excessive requests fail with a smaller-draw suggestion.
+- Existing table/mask/prefix options still apply; this stage also writes the
+  ordinary descriptive fit outputs. JSON adds `permutation_mappings`, marked
+  `mappings_only_no_inference`; top-level `inference` stays null.
+
+Example option additions to an existing behavioral/task command:
+
+```text
+-permute 1999 -permute_seed 42 -permute_save draws.perm.txt
+```
+
+Replay against the same ordered design with a new output prefix:
+
+```text
+-permute_load draws.perm.txt
+```
+
+### Version-1 text format
+
+The canonical LF-terminated file contains:
+
+```text
+3dPLS_PERMUTATIONS 1 behavior afni-perm-v1 auto 1999 42
+dimensions NROW NSUBJECT NGROUP NCONDITION
+sampling exact_or_monte_carlo NARRANGEMENTS GROUP_SIZE
+direction destination_to_source
+labels percent_encoded_utf8
+row 1 SUBJECT GROUP CONDITION
+...
+map 1 1 2 3 ...
+map 2 SOURCE_ROW_FOR_DEST_1 SOURCE_ROW_FOR_DEST_2 ...
+...
+end
+```
+
+All file indices are one-based; map 1 is identity. Random draws after it may
+include additional identities or duplicate arrangements. Internal row indices
+and the JSON identity-slot index are zero-based. `GROUP_SIZE=-1` means the
+shared counter exceeded INT_MAX. An explicit exact request records `exact 0 0`
+in the header instead of `auto B SEED`.
+
+Safe label bytes remain readable; spaces, percent signs and other bytes use
+uppercase percent encoding. Full design records and regenerated mappings are
+compared directly, not by checksum. Reordered rows, altered labels, changed
+mapping indices, mismatched modes/versions, extra or truncated content fail.
+Generator identifier `afni-perm-v1` must change if the shared enumeration or RNG
+convention changes; incompatible old files fail explicitly. Formatting edits,
+including line-ending changes, are not accepted as canonical replay files.
+
+### Validation
+
+The C unit tests exercise interleaved behavioral profiles, within-subject task
+maps, invalid sources, bijection/restriction/identity errors and allocation
+failure cleanup. The independent Python audit enumerates tiny groups, checks
+all mappings and multiplicities, verifies exact/Monte Carlo replay, and covers
+changed seeds, corrupted metadata/indices, row order, unsupported headers,
+count overflow, memory limits, no-overwrite and the no-input-checksum contract.
+Validation passed on macOS arm64 with Make/GCC14 and separate CMake/Homebrew
+LLVM builds: the core tests, all seven focused CTest tests, and nine mapping
+CLI audit groups. Cross-build checks produced byte-identical exact and seeded
+Monte Carlo mapping files and successfully replayed exports across builds.
+AddressSanitizer and UndefinedBehaviorSanitizer passed the core unit tests
+(including allocation failures) and the mapping CLI audit with application sources (including the shared permutation generator)
+instrumented; linked AFNI/EISPACK/NIfTI libraries were not instrumented.
+Logs and reports are under `/tmp/afni-pls-m4a`. Linux and concurrent generator
+calls were not tested; construction is intentionally serial. No performance
+claim is made. `git diff --check` passed.
+Full M4 calibration remains outstanding; this is not a significance-testing
+release.

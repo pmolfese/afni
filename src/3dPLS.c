@@ -3,6 +3,7 @@
 #include "mrilib.h"
 #include "thd_datatable.h"
 #include "thd_pls.h"
+#include "thd_permute.h"
 #include "thd_sampleset.h"
 #include <ctype.h>
 #include <errno.h>
@@ -13,11 +14,12 @@
 #include <unistd.h>
 
 #define PROGRAM "3dPLS"
-#define PLS_VERSION "M3.2"
+#define PLS_VERSION "M4a"
 
 static char *options[]={"-help","-h","-ver","-method","-mode","-behav",
    "-normalization","-rank_tol","-mask","-automask","-prefix",
-   "-dataTable","-dataTableFile","-contrasts",NULL};
+   "-dataTable","-dataTableFile","-contrasts","-permute","-permute_exact",
+   "-permute_seed","-permute_save","-permute_load",NULL};
 
 static void help(void)
 {
@@ -137,8 +139,31 @@ static void help(void)
 "A zero fitted matrix succeeds with rank=0, NaN fractions and no salience\n"
 "dataset; score rows then contain row IDs only. No inference is performed, and\n"
 "no maps receive statistic codes. Existing outputs are never overwritten.\n"
-"PLS regression, CCA, nuisance adjustment, CV and resampling are not\n"
+"PLS regression, CCA, nuisance adjustment, CV and resampling inference are not\n"
 "implemented here. For predictive PLS regression see 3dMVPA -method pls.\n"
+"\n"
+"Permutation mappings and verified replay (M4a; NO p-values):\n"
+"  -permute B         Request B random draws PLUS identity, B >= 1. Small\n"
+"                     groups are enumerated exactly when B+1 covers them\n"
+"                     and they contain at most 200000 arrangements.\n"
+"  -permute_seed S    Decimal seed 0..2147483647; default 1. Only with -permute.\n"
+"  -permute_exact     Require complete enumeration (cap 200000); otherwise fail.\n"
+"  -permute_save FILE Write a new version-1 text mapping file. Required for\n"
+"                     generation; optional when replaying. Never overwrite.\n"
+"  -permute_load FILE Regenerate and verify a 3dPLS-written mapping file.\n"
+"                     Mutually exclusive with generation/seed options.\n"
+"Behavior mode moves whole Y subject profiles within group, preserving\n"
+"condition pairing and all Y columns. Task mode relabels conditions within\n"
+"each subject. These require exchangeability under the corresponding null.\n"
+"Files record source rows for each destination, using ONE-BASED indices and\n"
+"identity in arrangement 1. Row identities (Subj, Group, Condition) must match\n"
+"in their original order. Token-unsafe label bytes are percent-encoded.\n"
+"Replay verifies the generator version, request, actual sampling mode and all\n"
+"indices. Hand-edited lists are unsupported; no input files are checksummed.\n"
+"Replay identifies a design, not identical images/behavioral measurements.\n"
+"Mapping construction is serial and limited to a 256 MiB storage budget.\n"
+"The current fit remains descriptive; mapping generation/replay does not\n"
+"alter its data or compute null statistics, p-values or contrast significance.\n"
 "\n"
 "Implementation version: %s; AFNI: %s\n",PLS_VERSION,AFNI_VERSION_LABEL);
 }
@@ -361,13 +386,160 @@ static void json_doubles(FILE *fp, const double *v, size_t n)
    fputc(']',fp);
 }
 
+/* M4a stores only mappings, not inferential statistics. The generator version
+   identifies the current thd_permute enumeration/RNG convention; change it if
+   that convention changes. Replay deliberately compares identities and indices
+   directly, with no hashes of input files or design metadata. */
+#define PLS_PERM_ENGINE "afni-perm-v1"
+#define PLS_PERM_MAX_EXACT 200000
+#define PLS_PERM_MEMORY ((size_t)256*1024*1024)
+typedef struct {
+   int mode, exact_requested, draws, seed, nperm, is_exact;
+   long long group_size;
+   int *rows;
+} PLS_permutations;
+
+/* Parse bounded nonnegative decimal controls without accepting overflow,
+   fractional values, signs or platform-dependent long widths. */
+static int permutation_integer(const char *text, int minimum, const char *name)
+{
+   const unsigned char *p=(const unsigned char *)text;
+   unsigned long value=0;
+   if (!p || !*p) ERROR_exit(PROGRAM ": empty %s",name);
+   for (;*p;p++) {
+      if (*p<'0' || *p>'9' || value>((unsigned long)INT_MAX-(*p-'0'))/10)
+         ERROR_exit(PROGRAM ": %s must be a decimal integer in %d..%d",name,minimum,INT_MAX);
+      value=value*10+(*p-'0');
+   }
+   if (value<(unsigned long)minimum) ERROR_exit(PROGRAM ": %s must be >=%d",name,minimum);
+   return (int)value;
+}
+
+/* Read only the bounded generation header. All remaining bytes, including the
+   header's canonical spelling, are verified against regenerated output below. */
+static void permutation_header(FILE *fp, PLS_permutations *p)
+{
+   char line[256],magic[32],version[32],mode[32],engine[32],kind[32],draws[32],seed[32],extra;
+   if (!fgets(line,sizeof(line),fp) || !strchr(line,'\n') ||
+       sscanf(line,"%31s %31s %31s %31s %31s %31s %31s %c",magic,version,mode,engine,kind,draws,seed,&extra)!=7 ||
+       strcmp(magic,"3dPLS_PERMUTATIONS") || strcmp(version,"1") || strcmp(engine,PLS_PERM_ENGINE) ||
+       (strcmp(mode,"behavior") && strcmp(mode,"task")) || (strcmp(kind,"auto") && strcmp(kind,"exact")))
+      ERROR_exit(PROGRAM ": invalid/unsupported permutation replay header");
+   if ((!strcmp(mode,"task"))!=(p->mode==THD_PLS_TASK))
+      ERROR_exit(PROGRAM ": permutation replay mode differs from current analysis");
+   p->exact_requested=!strcmp(kind,"exact");
+   p->draws=permutation_integer(draws,p->exact_requested?0:1,"recorded draws");
+   p->seed=permutation_integer(seed,0,"recorded seed");
+   if (p->draws==INT_MAX || (p->exact_requested && (p->draws || p->seed)))
+      ERROR_exit(PROGRAM ": invalid permutation replay counts/seed");
+   rewind(fp);
+}
+
+/* Construct the set once, serially, because thd_permute uses process-global
+   drand48 state. Keep row maps immutable for future parallel statistic work.
+   Check peak mapping storage before entering the materializing shared API. */
+static void permutation_build(PLS_permutations *p, const THD_pls_design *d)
+{
+   int nu=p->mode==THD_PLS_BEHAVIOR ? d->nsubject : d->nrow;
+   int *blocks=p->mode==THD_PLS_BEHAVIOR ? d->subject_group : d->row_subject;
+   int count; size_t bytes_per; char err[512];
+   PERM_scheme *scheme=THD_perm_scheme_new(nu);
+   PERM_set *set;
+   if (!scheme || !THD_perm_scheme_set_blocks(scheme,blocks))
+      ERROR_exit(PROGRAM ": cannot construct permutation scheme");
+   scheme->exchange=PERM_EE; scheme->blockmode=PERM_WITHIN_BLOCK;
+   scheme->exact=p->exact_requested; scheme->nperm=p->draws+1; scheme->seed=p->seed;
+   p->group_size=THD_perm_group_size(scheme);
+   if (p->group_size==0 || (p->exact_requested &&
+       (p->group_size<0 || p->group_size>PLS_PERM_MAX_EXACT)))
+      ERROR_exit(PROGRAM ": exact permutation group is invalid or exceeds %d arrangements",PLS_PERM_MAX_EXACT);
+   count=scheme->nperm;
+   if (p->group_size>0 && p->group_size<=PLS_PERM_MAX_EXACT &&
+       (p->exact_requested || count>=p->group_size)) count=(int)p->group_size;
+   /* Bound shared unit indices/signs, expanded rows, and generous per-unit
+      scratch for block lists, validation and the generator. */
+   bytes_per=(size_t)nu*(sizeof(int)+sizeof(signed char))+(size_t)d->nrow*sizeof(int);
+   if ((size_t)nu>PLS_PERM_MEMORY/128 ||
+       (size_t)count>(PLS_PERM_MEMORY-(size_t)nu*128)/bytes_per)
+      ERROR_exit(PROGRAM ": permutation mappings exceed 256 MiB budget; request fewer random draws");
+   set=THD_perm_set_build(scheme); THD_perm_scheme_free(scheme);
+   if (!set || set->nperm!=count) ERROR_exit(PROGRAM ": permutation generator failed/count mismatch");
+   p->nperm=set->nperm; p->is_exact=set->is_exact;
+   if (p->exact_requested && !p->is_exact) ERROR_exit(PROGRAM ": exact permutation request was not fulfilled");
+   p->rows=allocate((size_t)p->nperm*d->nrow,sizeof(int));
+   if (!THD_pls_permutation_rows(d,p->mode,p->nperm,set->perm,p->rows,err,sizeof(err)))
+      ERROR_exit(PROGRAM ": %s",err);
+   THD_perm_set_free(set);
+}
+
+/* One canonical text stream supports both writing and verification. Verification
+   reads bounded chunks and requires byte-for-byte equality, so extra/truncated
+   rows, altered metadata, arbitrary mappings and changed identity order fail. */
+static void permutation_piece(FILE *fp, int verify, const char *text)
+{
+   size_t n=strlen(text); char input[256];
+   if (n>=sizeof(input)) ERROR_exit(PROGRAM ": internal permutation text overflow");
+   if (verify) {
+      if (fread(input,1,n,fp)!=n || memcmp(input,text,n))
+         ERROR_exit(PROGRAM ": replay differs from recorded generation or current subject/group/condition rows");
+   } else if (fwrite(text,1,n,fp)!=n) ERROR_exit(PROGRAM ": cannot write permutation file");
+}
+
+/* Percent-encode only token-unsafe bytes (including percent itself). Plain
+   identifiers remain readable; spaces, quotes and UTF-8 bytes round-trip
+   exactly without trusting a second table parser's quoting conventions. */
+static void permutation_label(FILE *fp, int verify, const char *label)
+{
+   const unsigned char *p=(const unsigned char *)label; char token[4];
+   for (;*p;p++) {
+      if ((*p>='a' && *p<='z') || (*p>='A' && *p<='Z') ||
+          (*p>='0' && *p<='9') || *p=='_' || *p=='-' || *p=='.') {
+         token[0]=(char)*p; token[1]=0;
+      } else snprintf(token,sizeof(token),"%%%02X",*p);
+      permutation_piece(fp,verify,token);
+   }
+}
+
+/* Row descriptors are the full design identity, not a file-content checksum.
+   Original row order is intentional: reorder the table and replay must fail.
+   Source-row indices and arrangement identifiers in the file are one-based. */
+static void permutation_text(FILE *fp, int verify, const PLS_permutations *p,
+   const THD_pls_design *d, const THD_sampleset *ss, char **groups, char **conditions)
+{
+   int i,j; char line[256];
+   snprintf(line,sizeof(line),"3dPLS_PERMUTATIONS 1 %s %s %s %d %d\n",
+            p->mode==THD_PLS_TASK?"task":"behavior",PLS_PERM_ENGINE,
+            p->exact_requested?"exact":"auto",p->draws,p->seed);
+   permutation_piece(fp,verify,line);
+   snprintf(line,sizeof(line),"dimensions %d %d %d %d\nsampling %s %d %lld\n",
+            d->nrow,d->nsubject,d->ngroup,d->ncondition,p->is_exact?"exact":"monte_carlo",p->nperm,p->group_size);
+   permutation_piece(fp,verify,line);
+   permutation_piece(fp,verify,"direction destination_to_source\nlabels percent_encoded_utf8\n");
+   for (i=0;i<d->nrow;i++) {
+      int cell=d->row_cell[i];
+      snprintf(line,sizeof(line),"row %d ",i+1); permutation_piece(fp,verify,line);
+      permutation_label(fp,verify,ss->subject_label[d->row_subject[i]]); permutation_piece(fp,verify," ");
+      permutation_label(fp,verify,groups[cell/d->ncondition]); permutation_piece(fp,verify," ");
+      permutation_label(fp,verify,conditions[cell%d->ncondition]); permutation_piece(fp,verify,"\n");
+   }
+   for (i=0;i<p->nperm;i++) {
+      snprintf(line,sizeof(line),"map %d",i+1); permutation_piece(fp,verify,line);
+      for (j=0;j<d->nrow;j++) {
+         snprintf(line,sizeof(line)," %d",p->rows[(size_t)i*d->nrow+j]+1); permutation_piece(fp,verify,line);
+      }
+      permutation_piece(fp,verify,"\n");
+   }
+   permutation_piece(fp,verify,"end\n");
+   if (verify && (fgetc(fp)!=EOF || ferror(fp))) ERROR_exit(PROGRAM ": trailing/unreadable permutation replay data");
+}
+
 /* Persist fitted transforms with their feature and cell axes, so the maps and
    scores have unambiguous coordinates. This is provenance, not a model-loader
    format: projection is exposed through thd_pls, not an apply-model CLI. */
 static void provenance(FILE *fp, const THD_sampleset *ss, const THD_pls_design *d,
    const THD_pls_model *m, const intvec *vox, char **groups, char **conditions,
    char **behav, double tol, const char *maskname, int auto_bad, int argc, char **argv,
-   const THD_pls_contrasts *ct, const char *contrast_file, char **contrast_names)
+   const THD_pls_contrasts *ct, const char *contrast_file, char **contrast_names, const PLS_permutations *perm, const char *perm_load, const char *perm_save)
 {
    int i,c,task=m->mode==THD_PLS_TASK; mat44 affine=DSET_CMAT(ss->dset[0],1);
    fprintf(fp,"{\n\"schema_version\":1,\"program\":\"3dPLS\",\"implementation\":\"%s\",\n\"afni_version\":",PLS_VERSION);
@@ -376,6 +548,17 @@ static void provenance(FILE *fp, const THD_sampleset *ss, const THD_pls_design *
          "\"invalid_input_policy\":\"AFNI loader conventions\"",fp);
    fprintf(fp,",\n\"method\":\"pls\",\"mode\":\"%s\",\"normalization\":\"%s\",\n",
            task?"task":"behavior",task?"none":m->normalization==THD_PLS_CORRELATION?"correlation":"covariance");
+   if (perm) {
+      fprintf(fp,"\"permutation_mappings\":{\"engine\":\"%s\",\"mode\":\"%s\","
+         "\"scope\":\"mappings_only_no_inference\",\"exact_requested\":%s,"
+         "\"requested_random_draws\":%d,\"total_arrangements\":%d,\"is_exact\":%s,"
+         "\"group_size\":%lld,\"seed\":%d,\"identity_slot\":0,\"load\":",
+         PLS_PERM_ENGINE,task?"task":"behavior",perm->exact_requested?"true":"false",
+         perm->draws,perm->nperm,perm->is_exact?"true":"false",perm->group_size,perm->seed);
+      if (perm_load) json_string(fp,perm_load); else fputs("null",fp);
+      fputs(",\"save\":",fp); if (perm_save) json_string(fp,perm_save); else fputs("null",fp);
+      fputs("},\n",fp);
+   }
    if (task) fputs("\"task_centering\":\"within_group_equal_condition_mean\",\n",fp);
    fprintf(fp,"\"nrow\":%d,\"nsubject\":%d,\"ncell\":%d,\"n_behavior\":%d,\"n_mask\":%d,\"n_features\":%d,\n",
            d->nrow,d->nsubject,d->ncell,m->q,vox->nar,m->p);
@@ -442,6 +625,8 @@ int main(int argc, char **argv)
    char *method=NULL,*mode=NULL,*behavior=NULL,*prefix=NULL,*maskname=NULL;
    char *norm=NULL,*tolerance=NULL,*stem,*ext="",**behav=NULL,**groups,**conditions;
    char *contrast_file=NULL,**contrast_names=NULL;
+   char *perm_count=NULL,*perm_seed=NULL,*perm_save=NULL,*perm_load=NULL;
+   int perm_exact=0; PLS_permutations permutations={0},*perm=NULL;
    char *names[8], *mapnames[4], err[512], label[64];
    const char *suffix[]={".lv.1D",".ysal.1D",".scores.1D",".rows.tsv",".json",
                         ".contrasts.1D",".contrast_scores.1D",".contrast_coefficients.1D"};
@@ -460,6 +645,7 @@ int main(int argc, char **argv)
    if (argc==2 && !strcmp(argv[1],"-ver")) { printf("3dPLS %s %s\n",PLS_VERSION,AFNI_VERSION_LABEL); return 0; }
    while (nopt<argc) {
       char *opt=argv[nopt++], **dest=NULL;
+      if (!strcmp(opt,"-permute_exact")) { if(perm_exact)ERROR_exit(PROGRAM ": duplicate -permute_exact"); perm_exact=1; continue; }
       if (!strcmp(opt,"-automask")) { if(auto_mask)ERROR_exit(PROGRAM ": duplicate -automask"); auto_mask=1; continue; }
       if (nopt>=argc) ERROR_exit(PROGRAM ": missing argument after %s",opt);
       if (!strcmp(opt,"-dataTable") || !strcmp(opt,"-dataTableFile")) {
@@ -477,6 +663,10 @@ int main(int argc, char **argv)
       else if (!strcmp(opt,"-mask")) dest=&maskname;
       else if (!strcmp(opt,"-prefix")) dest=&prefix;
       else if (!strcmp(opt,"-contrasts")) dest=&contrast_file;
+      else if (!strcmp(opt,"-permute")) dest=&perm_count;
+      else if (!strcmp(opt,"-permute_seed")) dest=&perm_seed;
+      else if (!strcmp(opt,"-permute_save")) dest=&perm_save;
+      else if (!strcmp(opt,"-permute_load")) dest=&perm_load;
       else ERROR_exit(PROGRAM ": unknown/unsupported option %s",opt);
       if (*dest) ERROR_exit(PROGRAM ": duplicate option %s",opt);
       *dest=argv[nopt++];
@@ -506,6 +696,33 @@ int main(int argc, char **argv)
    design=THD_pls_design_create(ss->nsample,ss->nsubject,ng,nc,ss->subject,group,condition,err,sizeof(err));
    if (!design) ERROR_exit(PROGRAM ": %s",err);
    if (task && nc<2) ERROR_exit(PROGRAM ": task PLS requires at least two conditions");
+   if (perm_count || perm_exact || perm_seed || perm_save || perm_load) {
+      FILE *input=NULL;
+      if ((perm_count!=NULL)+perm_exact+(perm_load!=NULL)!=1 ||
+          (perm_seed && (perm_load || perm_exact)) || (!perm_load && !perm_save))
+         ERROR_exit(PROGRAM ": choose -permute N or -permute_exact with -permute_save FILE, or -permute_load FILE; seed only with -permute");
+      perm=&permutations; perm->mode=task?THD_PLS_TASK:THD_PLS_BEHAVIOR;
+      perm->exact_requested=perm_exact;
+      if (perm_count) {
+         perm->draws=permutation_integer(perm_count,1,"-permute");
+         if (perm->draws==INT_MAX) ERROR_exit(PROGRAM ": -permute must be below INT_MAX (identity is additional)");
+         perm->seed=perm_seed?permutation_integer(perm_seed,0,"-permute_seed"):1;
+      }
+      if (perm_load) {
+         input=fopen(perm_load,"rb");
+         if (!input) ERROR_exit(PROGRAM ": cannot open permutation replay %s",perm_load);
+         permutation_header(input,perm);
+      }
+      if (perm_save && THD_is_file(perm_save)) ERROR_exit(PROGRAM ": output already exists: %s",perm_save);
+      permutation_build(perm,design);
+      if (input) {
+         permutation_text(input,1,perm,design,ss,groups,conditions);
+         if (fclose(input)) ERROR_exit(PROGRAM ": cannot close replay input");
+      }
+      INFO_message(PROGRAM ": %s mappings: %d arrangements including identity; %s; NO inference in M4a",
+         task?"within-subject condition":"within-group subject-profile",perm->nperm,
+         perm->is_exact?"exact":"Monte Carlo");
+   }
    if (!task) {
       y=THD_sampleset_numeric_columns(ss,(const char *const *)behav,q,err,sizeof(err));
       if (!y) ERROR_exit(PROGRAM ": %s",err);
@@ -584,6 +801,19 @@ int main(int argc, char **argv)
          v[vox.ar[model->feature[j]]]=(float)value;
       }
    }
+   /* Reserve the extra output before standard outputs; exclusive creation
+      also catches aliases of input/existing files, without checksumming them. */
+   if (perm_save) {
+      FILE *output;
+      for (i=0;i<ntext;i++) if (!strcmp(perm_save,names[i])) ERROR_exit(PROGRAM ": permutation output collides with %s",names[i]);
+      for (i=0;i<nmaps;i++) {
+         if (!strcmp(perm_save,mapnames[i]) || (maps[i] &&
+             (!strcmp(perm_save,DSET_HEADNAME(maps[i])) || !strcmp(perm_save,DSET_BRIKNAME(maps[i])))))
+            ERROR_exit(PROGRAM ": permutation output collides with %s",mapnames[i]);
+      }
+      output=new_text(perm_save); permutation_text(output,0,perm,design,ss,groups,conditions);
+      close_text(output,perm_save);
+   }
    for (i=0;i<ntext;i++) fp[i]=new_text(names[i]);
    fputs("# Columns: lv singular_value squared_norm_fraction retained\n",fp[0]);
    for (k=0;k<model->svd->r;k++) fprintf(fp[0],"%d %.17g %.17g %d\n",k+1,model->svd->s[k],model->fraction[k],k<rank);
@@ -622,7 +852,7 @@ int main(int argc, char **argv)
       for (c=0;c<design->ncell;c++) for (k=0;k<ncontrast;k++)
          fprintf(fp[7],"%d %d %.17g\n",c+1,k+1,ct->coefficient[(size_t)c*ncontrast+k]);
    }
-   provenance(fp[4],ss,design,model,&vox,groups,conditions,behav,tol,maskname,auto_bad,argc,argv,ct,contrast_file,contrast_names);
+   provenance(fp[4],ss,design,model,&vox,groups,conditions,behav,tol,maskname,auto_bad,argc,argv,ct,contrast_file,contrast_names,perm,perm_load,perm_save);
    for (i=0;i<ntext;i++) close_text(fp[i],names[i]);
    for (i=0;i<nmaps;i++) if (maps[i]) {
       THD_load_statistics(maps[i]);
@@ -641,5 +871,6 @@ int main(int argc, char **argv)
    for (i=0;i<nmaps;i++) free(mapnames[i]);
    for (i=0;i<ncontrast;i++) free(contrast_names[i]);
    free(contrast_names); free(coefficients); free(cscores); THD_pls_contrasts_free(ct);
+   free(permutations.rows);
    free(stem); free(vox.ar); free(mask); free(xs); free(ys); return 0;
 }

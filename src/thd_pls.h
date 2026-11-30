@@ -19,12 +19,26 @@
 typedef struct {
    int nrow, nsubject, ngroup, ncondition, ncell;
    int *row_cell, *count, *offset, *rows;
+   int *row_subject, *subject_group, *subject_rows; /* [row], [subject], [subject][condition] */
 } THD_pls_design;
 
 THD_pls_design *THD_pls_design_create(int nrow, int nsubject, int ngroup,
    int ncondition, const int *subject, const int *group, const int *condition,
    char *err, int nerr);
 void THD_pls_design_free(THD_pls_design *d);
+
+/* Expand and validate identity-first permutation sets into original-row indices.
+   Borrowed units[nperm][nunit] maps destination to source, zero-based: behavior
+   uses nunit=nsubject and moves complete Y profiles within group; task uses
+   nunit=nrow and moves X rows within subject. No sign flips. Each mapping must
+   be bijective and slot zero must be literal identity. Repeated arrangements
+   after slot zero are permitted (Monte Carlo sampling with replacement).
+   Caller owns output rows[nperm][nrow], which must not alias units. Return 1
+   on success, 0 with diagnostic on failure; discard partial output on failure.
+   This validates restrictions, not randomness or completeness of an exact set.
+   Designs/inputs are unmodified; calls have independent scratch storage. */
+int THD_pls_permutation_rows(const THD_pls_design *d, int mode, int nperm,
+   const int *units, int *rows, char *err, int nerr);
 
 /* PLSC model. Behavioral fits take finite row-major float X[nrow][ninput]
    and Y[nrow][q]; means, sample SDs, cross-products and SVD use doubles.

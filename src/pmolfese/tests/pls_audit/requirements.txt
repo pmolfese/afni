@@ -1,0 +1,2 @@
+# Reproducible numerical-oracle baseline; not an AFNI runtime dependency.
+numpy==2.5.4

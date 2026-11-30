@@ -1824,8 +1824,8 @@ $(MVPA_SHARED_OBJS): %.o: %.c
 	$(CCOMP) -o 3dMVPA $(MVPA_OBJS) $(LFLAGS) $(LLIBS)
 
 # Whole-mask behavioral/task PLSC.
-PLS_OBJS = 3dPLS.o thd_pls.o thd_linalg.o thd_datatable.o thd_sampleset.o
-PLS_HDRS = thd_pls.h thd_linalg.h thd_datatable.h thd_sampleset.h
+PLS_OBJS = 3dPLS.o thd_pls.o thd_linalg.o thd_datatable.o thd_sampleset.o thd_permute.o
+PLS_HDRS = thd_pls.h thd_linalg.h thd_datatable.h thd_sampleset.h thd_permute.h
 
 3dPLS.o: 3dPLS.c $(PLS_HDRS) AFNI_version.h
 	$(CCOMP) -c 3dPLS.c $(INFLAGS)
