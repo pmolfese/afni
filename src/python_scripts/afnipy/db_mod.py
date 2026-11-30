@@ -459,7 +459,7 @@ def tcat_make_blip_in_for(proc, block):
     # populate proc.blip_in_for
     forinput = proc.prefix_form(block, 1, view=1)
     revinput = proc.blip_in_rev.nice_input(sel=1)
-    nt = UTIL.get_3dinfo_nt(revinput)
+    nt = UTIL.get_3dinfo_nt(revinput, qchar='')
     if nt == 0: return 1, ''
 
     if nt == 1:
@@ -1180,6 +1180,10 @@ def db_mod_blip(block, proc, user_opts):
    bopt = block.opts.find_opt('-blip_reverse_dset')
    if bopt:
       proc.blip_in_rev = gen_afni_name(bopt.parlist[0])
+      # allow for $ in selectors
+      if proc.blip_in_rev.selectors() != '':
+          proc.blip_in_rev.selquote = "'"
+
       if proc.verb > 1:
          print('-- will compute blip up/down warp via %s' \
                % proc.blip_in_rev.shortinput(sel=1))
@@ -1189,6 +1193,10 @@ def db_mod_blip(block, proc, user_opts):
    bopt = block.opts.find_opt('-blip_forward_dset')
    if bopt:
       proc.blip_in_for = gen_afni_name(bopt.parlist[0])
+      # allow for $ in selectors
+      if proc.blip_in_for.selectors() != '':
+          proc.blip_in_for.selquote = "'"
+
       if proc.verb > 1:
          print('-- have blip forward dset %s' \
                % proc.blip_in_for.shortinput(sel=1))
@@ -16523,11 +16531,11 @@ OPTIONS:  ~2~
 
     -regress_per_run_ortvec LABEL R1 R2 ... : ortvec files per run
 
-        e.g. -regress_per_run_ortvec                                 \\
-                          physio_vol                                 \\
-                          physio/sub-005_r1_physio_regress_volume.1D \\
-                          physio/sub-005_r2_physio_regress_volume.1D \\
-                          physio/sub-005_r3_physio_regress_volume.1D \\
+        e.g. -regress_per_run_ortvec                                    \\
+                          physio_vol                                    \\
+                          physio/sub-005_run-1_physio_regress_volume.1D \\
+                          physio/sub-005_run-2_physio_regress_volume.1D \\
+                          physio/sub-005_run-3_physio_regress_volume.1D \\
 
         This option is to pass per-run volumetric orthogonalization regressors
         to afni_proc.py.  The number of time points per run should match the

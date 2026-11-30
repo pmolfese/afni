@@ -53,6 +53,44 @@
 
 afni_history_struct rickr_history[] = {
 
+ { 30, Nov, 2026, RCR, "afni_history", MINOR, TYPE_ENHANCE,
+   "add history setup for P Molfese and Other Coders",
+   NULL
+ } ,
+
+ { 27, Nov, 2026, RCR, "timing_tool.py", MINOR, TYPE_BUG_FIX,
+   "minor cleanups and length verification",
+   NULL
+ } ,
+
+ { 23, Nov, 2026, RCR, "afni_proc.py", MINOR, TYPE_BUG_FIX,
+   "fix afni_util.py: need to block extra quote usage",
+   "This restores sub-brick selection in afni_proc.py input dsets.\n"
+   "Also, use single quote selectors in blip dsets.\n"
+   "Thanks to M Hoptman for reporting the problem.\n"
+   "Thanks to P Taylor for reporting the blip quotes."
+ } ,
+
+ { 23, Nov, 2026, RCR, "afni_proc.py", MINOR, TYPE_ENHANCE,
+   "exit gracefully when output stream is closed",
+   NULL
+ } ,
+
+ { 20, Nov, 2026, RCR, "afni_util.py", MINOR, TYPE_BUG_FIX,
+   "compute more reliable variance; minor cleanup",
+   NULL
+ } ,
+
+ { 20, Nov, 2026, RCR, "make_random_timing.py", MICRO, TYPE_BUG_FIX,
+   "fix a couple of warnings and an error return value",
+   NULL
+ } ,
+
+ { 20, Nov, 2026, RCR, "afni-general", MINOR, TYPE_ENHANCE,
+   "have -hview respect vim/nano/VISUAL/EDITOR as well",
+   NULL
+ } ,
+
  { 19, Nov, 2026, RCR, "afni_proc.py", MICRO, TYPE_ENHANCE,
    "add help for -regress_per_run_ortvec",
    NULL
