@@ -157,6 +157,7 @@ track_tools, suma
 3dNwarpXYZ, corebinaries
 3dOverlap, corebinaries
 3dPVmap, corebinaries
+3dPLS, corebinaries
 3dPeriodogram, corebinaries
 3dPolyfit, corebinaries
 3dProbTrackID, suma

@@ -563,6 +563,7 @@ if(ENABLE_TESTS)
 
   add_executable(thd_regression_unit
     ${CMAKE_SOURCE_DIR}/src/thd_regression.c
+    ${CMAKE_SOURCE_DIR}/src/thd_linalg.c
     ${CMAKE_SOURCE_DIR}/src/pmolfese/tests/test_regression.c
   )
   target_include_directories(thd_regression_unit PRIVATE ${CMAKE_SOURCE_DIR}/src)
@@ -570,10 +571,61 @@ if(ENABLE_TESTS)
   add_test(NAME thd_regression:unit COMMAND thd_regression_unit)
   set_tests_properties(thd_regression:unit PROPERTIES LABELS "3dMVPA;numeric;unit")
 
+  # The test includes thd_linalg.c to inject allocation failures.
+  add_executable(thd_linalg_unit
+    ${CMAKE_SOURCE_DIR}/src/pmolfese/tests/test_linalg.c)
+  target_include_directories(thd_linalg_unit PRIVATE ${CMAKE_SOURCE_DIR}/src)
+  target_link_libraries(thd_linalg_unit PRIVATE eispack m)
+  add_test(NAME thd_linalg:unit COMMAND thd_linalg_unit)
+  set_tests_properties(thd_linalg:unit PROPERTIES LABELS "3dPLS;numeric;unit")
+
+  add_executable(thd_pls_unit
+    ${CMAKE_SOURCE_DIR}/src/pmolfese/tests/test_pls.c
+    ${CMAKE_SOURCE_DIR}/src/thd_linalg.c)
+  target_include_directories(thd_pls_unit PRIVATE ${CMAKE_SOURCE_DIR}/src)
+  target_link_libraries(thd_pls_unit PRIVATE eispack m)
+  add_test(NAME thd_pls:unit COMMAND thd_pls_unit)
+  set_tests_properties(thd_pls:unit PROPERTIES LABELS "3dPLS;numeric;unit")
+  # Developer-only binaries stay with pmolfese test artifacts, outside the
+  # installed program output directory and inside the separate build tree.
+  set_target_properties(thd_linalg_unit thd_pls_unit PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/src/pmolfese/tests/bin")
+
+  # NumPy is a reference-test dependency, never an AFNI runtime dependency.
+  if(Python_EXECUTABLE)
+    execute_process(COMMAND ${Python_EXECUTABLE} -c "import numpy"
+      RESULT_VARIABLE PLS_NUMPY_STATUS OUTPUT_QUIET ERROR_QUIET)
+    if(PLS_NUMPY_STATUS EQUAL 0)
+      add_test(NAME 3dPLS:design-and-svd-oracle
+        COMMAND ${Python_EXECUTABLE}
+          ${CMAKE_SOURCE_DIR}/src/pmolfese/tests/pls_audit/run_all.py
+          --svd-bin $<TARGET_FILE:thd_linalg_unit>)
+      set_tests_properties(3dPLS:design-and-svd-oracle PROPERTIES
+        LABELS "3dPLS;numeric;unit")
+      if(TARGET 3dPLS)
+        add_test(NAME 3dPLS:behavior-cli-oracle
+          COMMAND ${Python_EXECUTABLE}
+            ${CMAKE_SOURCE_DIR}/src/pmolfese/tests/pls_audit/test_cli.py
+            --bin $<TARGET_FILE:3dPLS>)
+        set_tests_properties(3dPLS:behavior-cli-oracle PROPERTIES
+          LABELS "3dPLS;numeric;integration")
+        add_test(NAME 3dPLS:task-contrast-cli-oracle
+          COMMAND ${Python_EXECUTABLE}
+            ${CMAKE_SOURCE_DIR}/src/pmolfese/tests/pls_audit/test_task_cli.py
+            --bin $<TARGET_FILE:3dPLS>)
+        set_tests_properties(3dPLS:task-contrast-cli-oracle PROPERTIES
+          LABELS "3dPLS;numeric;integration")
+      endif()
+    else()
+      message(STATUS "Skipping 3dPLS design/SVD oracle: NumPy is unavailable")
+    endif()
+  endif()
+
   add_executable(
     thd_mvpa_unit
     ${CMAKE_SOURCE_DIR}/src/thd_mvpa.c
     ${CMAKE_SOURCE_DIR}/src/thd_regression.c
+    ${CMAKE_SOURCE_DIR}/src/thd_linalg.c
     ${CMAKE_SOURCE_DIR}/src/thd_crossval.c
     ${CMAKE_SOURCE_DIR}/src/thd_sampleset.c
     ${CMAKE_SOURCE_DIR}/src/thd_datatable.c

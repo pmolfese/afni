@@ -1,4 +1,4 @@
-/* Standalone solver contracts: deliberately links only thd_regression and libm.
+/* Standalone solver contracts: links regression, linalg, EISPACK and libm.
    MVPA's existing numerical and integration fixtures remain in place. */
 #include "thd_regression.h"
 #include "thd_regression_internal.h"
@@ -298,6 +298,45 @@ static int prepared_banded_contract(void)
    return 0;
 }
 
+/* Analytic diagonal and rank-deficient designs guard the only current SVD
+   consumer: fractional ridge. Fractions use coefficient norm, not SSE. */
+static int fractional_contract(void)
+{
+   char err[256];
+   double x[]={3,0,0,1}, y[]={6,1}, wide[]={1,1}, wy[]={2};
+   THD_regression_design *d;
+   THD_regression_workspace *w;
+   const THD_fraction_result *r;
+   double penalty;
+   d=THD_regression_design_prepare(x,2,2,1e-10,err,sizeof(err));
+   CHECK(d && THD_regression_design_rank(d)==2,"fractional design rank");
+   w=THD_regression_workspace_alloc(d,1,err,sizeof(err));
+   CHECK(w,err);
+   CHECK(THD_regression_fit_fraction(w,y,1,1,err,sizeof(err)),err);
+   r=THD_regression_fraction_result(w);
+   CHECK(r && CLOSE(r->coef[0],2) && CLOSE(r->coef[1],1),"minimum-norm LS endpoint");
+   CHECK(THD_regression_fit_fraction(w,y,1,.5,err,sizeof(err)),err);
+   r=THD_regression_fraction_result(w);
+   CHECK(r && fabs(hypot(r->coef[0],r->coef[1])/sqrt(5)-.5)<1e-10,"half-norm fraction");
+   penalty=r->diagnostic[0].penalty;
+   CHECK(CLOSE(penalty,2*r->diagnostic[0].lambda),"normalized penalty units");
+   CHECK(CLOSE(r->coef[0],18/(9+penalty)) && CLOSE(r->coef[1],1/(1+penalty)),
+         "analytic ridge solution at selected penalty");
+   CHECK(THD_regression_fit_fraction(w,y,1,0,err,sizeof(err)),err);
+   r=THD_regression_fraction_result(w);
+   CHECK(r && !r->coef[0] && !r->coef[1] && isinf(r->diagnostic[0].lambda),"zero endpoint");
+   THD_regression_workspace_free(w);THD_regression_design_free(d);
+   d=THD_regression_design_prepare(wide,1,2,1e-10,err,sizeof(err));
+   CHECK(d && THD_regression_design_rank(d)==1,"wide rank-one design");
+   w=THD_regression_workspace_alloc(d,1,err,sizeof(err));
+   CHECK(w,err);
+   CHECK(THD_regression_fit_fraction(w,wy,1,1,err,sizeof(err)),err);
+   r=THD_regression_fraction_result(w);
+   CHECK(r && CLOSE(r->coef[0],1) && CLOSE(r->coef[1],1),"wide minimum-norm solution");
+   THD_regression_workspace_free(w);THD_regression_design_free(d);
+   return 0;
+}
+
 int main(void)
 {
    char err[256];int failed=0,method;THD_regression_state s;
@@ -319,6 +358,7 @@ int main(void)
    failed+=spd_contract();
    failed+=prepared_elastic_contract();
    failed+=prepared_banded_contract();
+   failed+=fractional_contract();
    if(failed)return 1;
    puts("PASS standalone regression state, ownership, precision, units, and failure contracts");
    return 0;
