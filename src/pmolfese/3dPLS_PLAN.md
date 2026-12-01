@@ -1,10 +1,29 @@
 # 3dPLS: design recommendations and implementation milestones
 
-Status: M0, the approved minimal M1 SVD extraction, M2 behavioral PLS, and
-M3 task PLS/fixed contrasts and M4a permutation mappings/replay are implemented
-and tested locally. M4b global null statistics and p-values are next; the M4
-endpoint scope is confirmed in Section 14.
-`3dFiniteMask` and fixed-contrast significance testing are separate follow-ups.
+Status: M0, minimal M1 SVD extraction, M2 behavioral PLS, M3 task PLS/fixed
+contrasts, M4a mappings/replay, and M4b global null statistics/p-values are
+implemented. M4c CLI/provenance is implemented and fresh Make/CMake checks pass.
+M4d's frozen Gaussian calibration family is complete (Section 17). M4 is
+complete for that documented scope. M5a bootstrap mappings/paired refits are
+implemented, along with M5b mode matching/signs and streaming BSRs. M5c adds
+bootstrap CLI/index replay, BSR/SD/validity maps and diagnostics (Section 20).
+M5d adds aligned unit-U Y/cell percentile intervals (Section 21). M5e adds
+subject-grouped held-out evaluation and split-half stability (Section 22).
+M5f's original percentile and ordinary-cone coverage audits failed; those
+methods remain exploratory. Section 28's nested-cone research method passes
+its frozen six-scenario gate. Section 29 implements that method in production
+with two-level replay, explicit validity diagnostics, and Make/CMake parity
+against the research construction. M6 release checks have started (Section 30),
+and main-suite PLS test integration is complete (Section 31), but the release
+remains open; M7/M8 have
+not begun. Section 25 makes `-mask` mandatory and removes `-automask`.
+Section 27 records the undercoverage diagnosis; Sections 28–29 record the
+scoped correction and its limitations, not a universal coverage guarantee.
+`3dFiniteMask` and fixed-contrast significance testing remain separate follow-ups.
+Section 32 plans formal group main effects, group-by-condition interactions
+and differences in brain–behavior associations, with proposed factor-wise
+contrast syntax and independent inference/validation gates. This is design
+work only; none of these new group tests or options is implemented.
 Prepared: 2026-11-30.
 Repository inspected: branch `petepls`, commit `61d1828a4`.
 Starting material: the supplied `3dPLS_PLAN.md` design draft.
@@ -336,7 +355,8 @@ Proposed files (freeze exact names and headers at M0):
 | `PREFIX.bsr` AFNI dataset | Bootstrap ratios plus validity information; no automatic z code |
 | `PREFIX.loading` AFNI dataset, when defined | Structure correlations, distinct from weights |
 | `PREFIX.lv.1D` | LV index, singular value, squared-norm fraction, inference fields with named null/family, stability |
-| `PREFIX.ysal.1D` | Y or task-cell labels, saliences/loadings, intervals with their conventions |
+| `PREFIX.ysal.1D` | Observed unit-U saliences indexed by cell/Y/LV |
+| `PREFIX.boot_y.1D` | Pointwise nominal 95% percentile intervals for aligned unit U, validity, counts and flags (M5d) |
 | `PREFIX.scores.1D` and row manifest | Scores linked to original row, subject, group, condition, and fold |
 | `PREFIX.cv.1D`, when requested | Fold metrics, candidate settings, ranks, selected settings, failures |
 | `PREFIX.json` | Schema version, command/options, code version, input/design identities, transformations, seed/RNG, ranks, nulls, alignment, thread settings |
@@ -480,6 +500,16 @@ and fold perturbation tests demonstrate that test data cannot change a fit.
 **Deliverables:** first release containing M2–M5 capabilities.
 **Exit:** documented claims match tested functionality; tests, installation
 registration, scientific calibration, and numerical validation are recorded.
+
+### GC — Formal group comparisons (planned extension; not an M6 prerequisite)
+
+Section 32 defines the proposed estimands, factor-wise syntax, null models,
+multiplicity and validation sequence. Complete GC0's scientific contract and
+GC1's independent research validation before production implementation. Then
+add group means/interactions and association differences in separately gated
+steps. This extension does not renumber M7–M12 or silently expand the current
+M6 release. Its implementation priority relative to M7/M8 remains a separate
+work decision; the current request authorizes planning only.
 
 ### M7 — Add the shared PLS-regression front end
 
@@ -637,12 +667,21 @@ optional AI credits to source comments without the contributor's permission.
 
 ## 9. Immediate next work package
 
-Begin with M0 and the thin-SVD portion of M1. The first implementation review
-should contain the frozen simple behavioral contract, tiny oracle fixtures,
-the minimal shared SVD API, and both build-system changes needed by that API.
-The next review should produce a deterministic whole-mask behavioral PLS fit.
-This gives an early runnable result while inference, repeated designs, and
-additional estimators retain explicit validation gates.
+M4d's frozen calibration family is complete; Section 17 records the results
+and limits. M5 numerical bootstrap refits, alignment and streaming BSRs are
+implemented, with CLI/index replay, BSR outputs and Y/cell percentile intervals
+(Sections 18–23), plus subject-separated evaluation/stability. Sections 25–27
+record the interval failures and diagnosis. Section 28's nested calibration
+passed the unchanged frozen confirmation gate, and Section 29 records its
+production implementation and independent parity validation. That scoped M5
+prerequisite is complete. The current work package is M6 release checking
+(Sections 30–31): focused macOS checks, the synthetic benchmark and main-suite
+integration are complete. Linux validation, final release documentation/review
+and a pinned public-data comparison remain open.
+Broader calibration scenarios remain extensions rather than evidence supplied
+by the current report. M7/M8 do not begin until the M6 exit criteria are met.
+M0 through M4c implementation is present; historical records below describe
+what was available at each stage, rather than the current feature ceiling.
 
 Planning validation performed: inspected relevant headers, implementations,
 build rules, local test conventions, and primary statistical references.
@@ -800,7 +839,8 @@ resampling inference, or a saved-model application command.
 
 ### Decisions confirmed during implementation
 
-- Require exactly one of `-mask DSET` and `-automask`; do not silently use the
+- Historical M2 decision (superseded by Section 26 on 2026-12-01):
+  require exactly one of `-mask DSET` and `-automask`; do not silently use the
   whole grid. `-automask` follows `3dShuffle`: call `mri_automask_image()` on the
   mean absolute value across the selected, loaded input rows. Exclude voxels
   nonfinite in any loaded row or zero in every row, including after morphology.
@@ -894,7 +934,7 @@ ctest --test-dir BUILD_DIR -R 'thd_pls:unit|3dPLS:' --output-on-failure
 
 For the optional pyls audit, install `requirements-pyls.txt` in a separate
 Python environment, check out the pinned commit above, and add
-`--pyls-root CHECKOUT --automask-bin PATH_TO_BUILT_3dAutomask --report REPORT.json`
+`--pyls-root CHECKOUT --report REPORT.json`
 to `test_cli.py`. Upstream pyls currently uses `np.row_stack`, so this external
 reference environment intentionally uses NumPy 2.2.6 instead of the separate
 M0 oracle's NumPy 2.5.4 pin. These packages are test dependencies only.
@@ -906,8 +946,8 @@ src/3dPLS -method pls -mode behavior -behav Memory,RT \
   -dataTable @subjects.txt -mask group_mask.nii.gz -prefix behavior.nii.gz
 ```
 
-Replace `-mask group_mask.nii.gz` with `-automask` when explicitly desired;
-add `-normalization covariance` for the centered covariance estimand. Inspect
+`-mask group_mask.nii.gz` is now required (Section 26); add
+`-normalization covariance` for the centered covariance estimand. Inspect
 both saved masks before interpreting saliences. M3 is recorded below.
 
 ## 12. M3 implementation record (2026-11-30)
@@ -1362,3 +1402,1838 @@ calls were not tested; construction is intentionally serial. No performance
 claim is made. `git diff --check` passed.
 Full M4 calibration remains outstanding; this is not a significance-testing
 release.
+
+## 16. M4b/M4c completion audit (2026-11-30)
+
+Verified on `petepls` at `3c6333d17`. Dataset-independent permutation evaluation
+refits the full cross-block matrix with fixed features. Omnibus sum(s^2) is
+primary; leading singular value is exploratory. Inclusive relative ties,
+identity-inclusive counting, exact denominators, Wilson Monte Carlo intervals,
+and explicit failed-fit errors are implemented. No null rotation or later-LV,
+voxelwise or fixed-contrast significance is claimed.
+
+`-permute_test` opts into inference with generated/verified mappings. Outputs
+include `.perm_null.1D`, `.perm_test.1D`, and JSON null/endpoint provenance with
+`M4d_pending`. Mapping-only runs remain descriptive. Help, no-overwrite checks,
+and Make/CMake test registration are implemented.
+
+Fresh Make/GCC14 validation passed: PLS/SVD unit tests; seven analytic oracle
+checks and 43 C/NumPy SVD comparisons; 14 behavior, eight task/contrast, nine
+mapping/replay and 14 null-statistic audit groups. NumPy was 2.5.5 versus the
+2.5.4 reference pin. External pyls and sanitizers were not rerun. Existing
+CMake regeneration failed because `/tmp/afni-refactor-validation/bin/python`
+no longer existed; this audit did not reconfirm build parity. The compiler
+also found a literal percent in printf help; it is now escaped as `95%%`.
+
+These numerical/exact-reference checks do not satisfy M4d calibration.
+
+## 17. M4d calibration protocol and implementation (2026-11-30)
+
+The frozen `m4d_protocol` in `pls_audit/manifest.json` defines 12 Gaussian
+valid-null scenarios: ten behavioral (correlation/covariance crossed with
+single-group independent, balanced/unequal independent groups, and
+balanced/unequal repeated-condition groups) and two task designs. Each has
+24 independent subjects, six brain features and two behavioral variables;
+repeated designs have three conditions. Unequal groups have 8/16 subjects
+and scale factors 1/3; balanced groups have 12/12. Subject random intercepts
+contribute 60% of variance, and a shared within-block feature factor 25%.
+X and Y are independent under the behavioral null. Task conditions are
+exchangeable, including their covariance, within each subject. Behavioral
+condition means may differ; profile reassignment preserves those conditions.
+
+The budget remains 2,000 independent datasets and 1,999 random draws plus
+identity per scenario. Dataset/seed streams derive from scenario and dataset
+IDs, independent of worker scheduling. The diagnostic family has 24 members
+(12 scenarios x two endpoints); flag inflation if the exact one-sided
+Clopper-Pearson lower bound at 1-0.01/24 exceeds 0.05. This diagnostic family
+does not make the exploratory leading-LV endpoint confirmatory. Report
+pointwise two-sided 95% exact binomial intervals and conservative rates too.
+No absence-of-inflation result is treated as proof of general validity.
+
+`calibration_driver.c` calls the production generator, row-mapping, fit and
+inference APIs; it does not implement a competing estimator. `calibrate.py`
+generates float32 synthetic matrices, retains every failure without redrawing,
+and flushes per-dataset counts/seeds/p-values. It compares all 2,000 explicit
+arrangements in dataset zero of each scenario to the independent NumPy oracle.
+Separate rank-one behavioral/task alternatives use 100 datasets each, with
+no later-mode claims. Deliberate exchangeability violations are not simulated
+and are outside this protocol's scope.
+
+Build the non-installed adapter with `make -C src thd_pls_calibration` or
+`cmake --build BUILD --target thd_pls_calibration`. Execute the full run:
+
+```sh
+python3 src/pmolfese/tests/pls_audit/calibrate.py \
+  --bin "$PWD/src/pmolfese/tests/bin/thd_pls_calibration" \
+  --out /tmp/pls-m4d-full --workers 4
+```
+
+The output directory must not already contain a run. `--smoke` explicitly
+reduces the budget and never satisfies the gate. The new CTest smoke test
+checks closed-form binomial bounds, deterministic data generation, all null
+scenarios and separate alternatives. Long calibration is not part of CTest.
+
+The local CMake Python cache was repaired to the available Homebrew Python;
+no shared toolchain defaults changed. Focused Make and CMake builds pass and
+all nine focused CTest tests pass. Help now follows 3dZipperZapper's uppercase
+`~1~` headings, asterisk separators and spaced options, with the scientific
+contracts preserved. The literal percent sign is escaped correctly.
+
+### Completed calibration results
+
+Full Make/GCC 14.4.0 run on macOS arm64: 24,000 null datasets, each with
+1,999 random draws plus identity, and 200 separate alternative datasets.
+Zero fit or oracle failures. All 24,000 explicit-index reference arrangements
+(2,000 per scenario) match NumPy. CMake/Homebrew Clang 23.1.5 independently
+passed the same 12 full-draw oracle comparisons; their counts and p-values
+match Make. Python/NumPy versions and platform are saved in the run config;
+NumPy is 2.5.5, not the historical 2.5.4 pin. Generation/inference is serial
+per process; the runner used four independent worker processes.
+
+Rates below are rejection percentages at alpha=0.05; brackets are pointwise
+95% Clopper-Pearson intervals, also in percent. Each null row uses n=2,000.
+
+| Null scenario | Omnibus primary | Leading LV exploratory |
+|---|---:|---:|
+| behavior_correlation_single | 5.00 [4.09, 6.05] | 4.85 [3.95, 5.88] |
+| behavior_correlation_independent_balanced | 5.35 [4.40, 6.43] | 5.55 [4.59, 6.65] |
+| behavior_correlation_independent_unequal | 4.75 [3.86, 5.78] | 4.75 [3.86, 5.78] |
+| behavior_correlation_repeated_balanced | 5.25 [4.31, 6.32] | 4.95 [4.04, 5.99] |
+| behavior_correlation_repeated_unequal | 5.60 [4.63, 6.70] | 4.85 [3.95, 5.88] |
+| behavior_covariance_single | 5.20 [4.27, 6.27] | 4.95 [4.04, 5.99] |
+| behavior_covariance_independent_balanced | 4.25 [3.41, 5.23] | 4.30 [3.45, 5.28] |
+| behavior_covariance_independent_unequal | 4.80 [3.91, 5.83] | 4.90 [4.00, 5.94] |
+| behavior_covariance_repeated_balanced | 5.30 [4.36, 6.37] | 5.15 [4.22, 6.21] |
+| behavior_covariance_repeated_unequal | 4.85 [3.95, 5.88] | 5.10 [4.18, 6.16] |
+| task_balanced | 5.10 [4.18, 6.16] | 5.20 [4.27, 6.27] |
+| task_unequal | 4.95 [4.04, 5.99] | 5.15 [4.22, 6.21] |
+
+No endpoint/scenario crosses the predeclared family-adjusted inflation
+criterion; the largest adjusted one-sided lower bound is 0.04031. The lowest
+observed rejection rates are 4.25%/4.30% for independent balanced covariance;
+their intervals include 5%, so these are not evidence of systematic
+conservatism. All pointwise intervals include the nominal rate. Absence of
+flagged inflation is not proof of validity outside the tested family.
+
+Separate rank-one alternatives (n=100 each): behavioral omnibus power 88%
+[79.98%,93.64%], leading 90% [82.38%,95.10%]; task both 100%
+[96.38%,100%]. These are sensitivity checks for these particular effects,
+not general power/sample-size guidance or tests of additional modes.
+
+Raw config, dataset seeds/counts/p-values and full intervals are under
+`/tmp/pls-m4d-full`; CMake reference results are
+`/tmp/pls-m4d-cmake-oracle.json`. These are local generated artifacts, not
+committed test data; rerun the command above to reproduce. Exact tiny-design
+results remain covered by the null-statistic CLI audit. Independent NumPy
+formulas are the inference reference; no rotated pyls/Rotman permutation
+comparison or claim of equivalence is made.
+
+Scope limits: Gaussian six-feature fixtures with 24 subjects; no high-dimensional
+whole-brain simulation, heavy tails, nuisance adjustment, nonexchangeable
+conditions, bootstrap, later-LV, voxelwise or contrast-specific inference.
+Linux, sanitizer reruns and large-data performance remain untested in this
+work package. M4d completes this predeclared family, not the M6 release gate.
+
+## 18. M5a bootstrap foundation and inline contrasts (2026-11-30)
+
+M5 is in progress, not complete. The first increment adds dataset-independent
+`THD_pls_bootstrap_rows` and `THD_pls_bootstrap_fit` in `thd_pls.{c,h}`.
+Sample subjects with replacement within group using the existing stratified
+resample generator, then expand each draw to the subject's full condition
+profile. Destination slots retain their design identities; X and Y move
+together. Draw zero is a bootstrap draw, not an inserted identity. Immutable
+mappings can be evaluated in any order. The developer harness generates sets
+serially before evaluation, so worker scheduling cannot change assignments.
+
+The refit learns means/scales anew in each draw, preserving the observed
+structural feature set. Behavioral retained-X/Y columns becoming constant
+are separate degeneracy statuses in correlation AND covariance mode, following
+the existing observed-fit policy. Task retains constant features. Loss of
+observed retained rank is another explicit degeneracy. Invalid input,
+allocation failure and numerical failure are errors, not sampling degeneracies.
+Every non-success returns no model; there is no redraw or silent exclusion.
+Successful fits are owned and UNALIGNED. There are no bootstrap CLI options,
+BSR maps, percentile intervals or coverage claims in this increment.
+
+C tests cover interleaved repeated rows, repeated sources, group restrictions,
+paired X/Y refits, structural exclusions, constant-X/Y and rank-loss statuses,
+input/model ownership and allocation-failure cleanup. The independent NumPy
+audit covers independent/repeated subjects, single/unequal groups, correlation,
+covariance and task fits. It checks all 250 draws, including degeneracies,
+and reversed evaluation order. Run with:
+
+```sh
+make -C src thd_pls_unit thd_pls_bootstrap_audit
+src/pmolfese/tests/bin/thd_pls_unit
+python3 src/pmolfese/tests/pls_audit/test_bootstrap.py \
+  --bin "$PWD/src/pmolfese/tests/bin/thd_pls_bootstrap_audit"
+```
+
+Next: mode matching with joint signs; explicit handling of near-degenerate
+subspaces; streaming double moments of a documented salience convention;
+aggregate failure/degeneracy policy that does not condition summaries on
+successful fits; then bootstrap index replay/provenance and CLI. Bootstrap
+uncertainty, split-half stability and held-out evaluation retain separate gates.
+
+### User-requested contrast interface revision
+
+The user replaced file-based contrast input with inline expressions; no file
+compatibility is retained. This supersedes the earlier file-table CLI contract:
+
+```text
+-contrast faces_minus_houses 'SYM: +faces -houses'
+-contrast young_faces 'SYM: +young/faces -young/houses'
+-contrast faces_vs_rest 'SYM: +faces -0.5*houses -0.5*objects'
+```
+
+Repeat the option for each named contrast. Use Group/Condition with multiple
+groups; condition-only shorthand is allowed with one group. Terms allow quoted
+labels with spaces inside the shell-quoted expression. Omitted cells are zero;
+duplicate cells/names, unknown/ambiguous labels and nonfinite weights fail.
+Existing unit-L2, per-group zero-sum and rank checks remain unchanged. JSON
+records `input: inline`, expression strings, names and normalized coefficients.
+Contrasts remain descriptive even with global permutation tests. Help and
+synthetic CLI tests now use inline contrasts; obsolete `-contrasts FILE` fails.
+
+### Validation of this increment
+
+Make/GCC14 and CMake/Homebrew LLVM focused builds pass. All ten focused
+CTest tests pass. The Make binary passes eight task/contrast and 14 global
+null-statistic audit groups. Both bootstrap audit builds match NumPy on
+219 successful refits and 31 explicit degeneracies across 250 draws, with
+identical results when evaluation order is reversed. PLS C unit tests,
+including injected allocation failures, pass under ASan/UBSan with
+`thd_pls` and `thd_linalg` instrumented; linked AFNI/EISPACK/f2c libraries
+are not instrumented. No bootstrap coverage or BSR claim is made. Linux and
+concurrent evaluation are not tested. `git diff --check` passes.
+
+## 19. M5b mode matching and streaming bootstrap ratios (2026-11-30)
+
+The numerical API now provides `THD_pls_align` and `THD_pls_bootstrap_run`.
+This is still a developer/API increment: the command has no bootstrap options
+or BSR datasets yet, and M5 is not complete.
+
+### Frozen conventions
+
+- Match the reference's retained modes one-to-one to retained draw modes by
+  maximizing the sum of absolute joint cosines: `(Uref' Udraw + Vref' Vdraw)/2`.
+  Each block has unit columns and equal weight. A rectangular shortest-path
+  assignment solves the global optimum; a greedy nearest-mode rule is not used.
+  Draws may have extra retained modes. Report source-mode indices, the joint
+  sign, absolute similarity, and assignment margin without mutating factors.
+  That sign applies to BOTH U and V and their scores. There is no Procrustes
+  rotation and no change to the permutation-testing path.
+- Saliences for BSR are **unit V columns**, in the same transformed-feature
+  coordinates as ordinary salience maps. The numerator is the observed unit
+  salience. The denominator is the sample standard deviation of aligned
+  bootstrap saliences, with denominator B-1, not the Monte Carlo mean's SE.
+  Means/scales are re-estimated in every paired refit; original feature
+  exclusions remain fixed.
+- Match ambiguity is explicit: flag a mode if its joint similarity is at most
+  `match_tol`, or if forbidding its assigned edge yields a total assignment
+  score within `match_tol` of the optimum. Default `match_tol=1e-8` is an
+  absolute score tolerance. Exact assignment ties break deterministically by
+  index but are not treated as uniquely identifiable modes.
+- Spectral degeneracy is explicit on BOTH fits. A mode is flagged when any
+  other thin singular value differs by at most `gap_tol*s_max`, including
+  discarded modes. Default `gap_tol=1e-6`. These configurable tolerances are
+  numerical/stability conventions, not confidence thresholds or a universal
+  test of mode identifiability.
+- Report retained-subspace overlap separately on U and V: average squared
+  principal-angle cosines, computed from squared cross-basis inner products.
+  Internal rotations of a tied block preserve this quantity. A tied cluster
+  crossing the reference/matched draw selection boundary makes the subspace
+  diagnostic undefined. Equally good assignments selecting different draw
+  spaces also invalidate it; column-exclusion assignment checks detect this.
+
+### Streaming and failure policy
+
+Use double Welford mean/second-moment updates, holding one refit at a time.
+Additional summaries occupy O(p*k+B), plus O(k*draw_rank) matching workspace,
+not B full brain maps. Assignment and ambiguity checking cost O(k^3*draw_rank)
+per draw in the worst case; no performance claim is made.
+
+Individual-mode summaries require EVERY requested draw to be valid for that
+mode. A constant-X/Y or rank-loss draw invalidates all BSR modes. A matching
+or spectral flag invalidates its affected mode across the whole ensemble.
+Invalid modes return NaN mean/SD/BSR and false validity. This intentionally
+strict initial policy does not estimate success-conditioned bootstrap moments.
+There is no redraw. Refit statuses, reason counts, mode flags and usable-draw
+counts remain available. Numeric/allocation/input errors abort with a diagnostic
+and no partial result. Zero SD returns NaN BSR and false validity, never infinity.
+
+Subspace summaries explicitly report how many draws had valid subspaces;
+they are conditional diagnostics when some draws fail, not unconditional
+stability/coverage claims. A tied block can have valid subspace overlap while
+all its individual-mode BSRs are undefined. No statistic code or p-value is
+assigned to BSRs. Sensitivity/coverage validation of this strict policy remains
+a release gate, especially for small or discrete-valued data with frequent
+degenerate draws.
+
+### Validation and remaining M5 work
+
+C tests compare optimal assignments (including forbidden edges) with exhaustive
+solutions on small rectangular cases. They cover joint signs, extra draw modes,
+near ties on both fits, retained-boundary ties, rotated tied subspaces,
+nonfinite factors, rank-zero references, zero SD, rank-loss draws and every
+injected allocation failure. Streaming moments also match a stored two-pass
+reference. Python independently enumerates assignments and compares NumPy
+refits, flags, subspaces, means, sample SDs and BSRs for explicit draws in
+forward and reversed order. The expanded fixtures include sufficiently large
+groups to exercise valid BSRs as well as invalid summaries.
+
+Still outstanding: optional Procrustes reference comparison, Y/cell percentile
+intervals, bootstrap index export/replay and CLI/maps/provenance, split-half
+stability, held-out evaluation and bootstrap coverage/sensitivity studies.
+The M4 permutation calibration does not validate these bootstrap summaries.
+
+Validation result: expanded explicit-index audit passes 468 successful refits,
+32 degenerate refits and 105 valid BSR entries across 500 draws. Invalid modes
+match the independently enumerated NumPy assignment/flag oracle too. The
+subspace diagnostic covers the full retained space, not each tied cluster
+separately. Build/test logs for this increment are under `/tmp/pls-m5b-*`;
+generated audit binaries/results are not source artifacts.
+
+Make/GCC14 and CMake/Homebrew LLVM builds pass, as do all ten focused CTests.
+The Make unit test and expanded bootstrap oracle pass against the rebuilt
+binaries. ASan/UBSan pass the C unit suite, including assignment and streaming
+allocation-failure paths; linked AFNI/EISPACK/f2c libraries were not instrumented.
+No Linux, concurrent-evaluation, performance or bootstrap coverage claim is
+made. `git diff --check` passes.
+
+## 20. M5c bootstrap CLI, replay and output maps (2026-11-30)
+
+This increment exposes the M5a/M5b numerical APIs in `3dPLS`; it does not
+complete M5. Both behavioral normalizations and task mode support:
+
+```
+-bootstrap B                 # B >= 2, evaluate all requested draws
+-bootstrap_seed S            # generation only; default 1, 0..INT_MAX
+-bootstrap_save FILE         # optional export; never overwrite
+-bootstrap_load FILE         # verified replay instead of count/seed
+-bootstrap_gap_tol T         # default 1e-6, finite [0,1)
+-bootstrap_match_tol T       # default 1e-8, finite [0,1)
+```
+
+Bootstrap sampling preserves group sample sizes and complete subject condition
+profiles. Behavioral X and Y move together. Mappings are materialized serially
+using the shared stratified resampling generator before refitting; there is no
+inserted identity. Random identity draws remain valid draws. The observed
+structural feature set stays fixed and cell transforms are refitted each time.
+Bootstrap can run alongside permutation inference and inline fixed contrasts;
+BSRs summarize LVs, not contrast significance.
+
+### Canonical index format and replay contract
+
+Version 1 starts with `3dPLS_BOOTSTRAPS 1 MODE afni-bootstrap-v1 B SEED`.
+Records include dimensions, sampling policy, destination-to-source direction,
+percent-encoded labels, ordered subjects/groups and original table rows with
+subject/group/condition identities. Each draw records both subject assignments
+and expanded original source-row indices, all one-based on disk. An explicit
+end marker terminates the stream.
+
+Replay regenerates the recorded stream and compares every canonical record
+and index, rejecting changed design/order/mode, altered indices, unsupported
+versions, truncation and trailing content. The index format does not certify
+measurements or model settings: changed image/behavior values are allowed and
+the current normalization/rank/alignment settings apply. Tolerances and actual
+fit settings are saved in output provenance. Verified sets may be exported to
+a different, nonexistent file. Mapping storage is limited to 256 MiB before
+allocation. Both index exports are checked against each other and all planned
+output paths, including equivalent parent-directory spellings and AFNI
+HEAD/BRIK names, before any export is created.
+
+### Outputs and explicit degeneracy policy
+
+- `.bsr`: observed unit V salience divided by aligned bootstrap sample SD.
+- `.boot_se`: that sample SD, with B-1 denominator; not the Monte Carlo SE
+  of the mean. Singular values do not scale these saliences.
+- `.bsr_valid`: authoritative per-voxel/LV mask, 1 for defined BSRs.
+- `.bootstrap.1D`: per-LV usable/requested counts, accumulated reason flags,
+  valid-voxel counts and zero-SD counts.
+- `.bootstrap_draws.1D`: every requested draw's refit status.
+- `.json`: generator/seed, replay paths, alignment/tolerances, strict policy,
+  refit and mode counts/flags, and conditional full-subspace overlaps/count.
+
+The three volume outputs follow the existing prefix format, geometry and
+history conventions, with one labeled sub-brick per retained observed LV.
+They carry no statistical distribution tags. Undefined entries and voxels
+outside the retained feature set are zero-filled; `.bsr_valid` distinguishes
+these from valid zero ratios. Finite values outside float-map range stop output
+rather than becoming infinities or underflowing silently.
+
+Every requested draw must identify a mode for its BSR/SD summary to be usable.
+In behavior mode, a resample-constant retained X feature or Y column in any
+cell invalidates all mode summaries. In either mode, loss of retained observed
+rank does the same. Near-tied spectra or ambiguous assignments invalidate the
+affected modes. No failed draw is redrawn or silently omitted. Zero SD leaves
+the BSR undefined even when all mode matches succeed. Numerical/allocation
+errors abort rather than being treated as statistical degeneracies.
+
+Mode flags are bitwise sums: 1 observed spectral gap, 2 draw spectral gap,
+4 ambiguous assignment, 8 degenerate refit. Draw status 0 means a successful
+refit, not necessarily a valid alignment; statuses 1/2/3 mean constant X,
+constant Y and rank loss. Full retained-subspace overlap may remain meaningful
+for internally tied modes and reports its own valid-draw count. This is a
+conditional descriptive diagnostic, not a per-cluster result or coverage
+guarantee. The help documents these distinctions and includes generation and
+replay examples.
+
+### Validation and remaining work
+
+`test_bootstrap_cli.py` compares explicit-row refits, global mode matching,
+flags, two-pass sample SDs and BSR maps against the independent NumPy oracle.
+Cases cover behavioral correlation, repeated behavioral covariance, repeated
+task fits, interleaved labels with spaces, changed measurements on replay,
+strict degenerate refits, tied modes with valid full-subspace overlap, zero SD,
+custom tolerance provenance, rank-zero refusal, malformed files/options,
+reordered designs, path collisions, and combined permutation/bootstrap/inline
+contrast output. Both NIfTI and native AFNI metadata are checked, including
+absence of statistic codes. The test is registered in CMake.
+
+Make/GCC14 and CMake/Homebrew LLVM builds pass on macOS arm64. The CLI audit
+passes against the Make executable and replays its explicit indices against
+the CMake executable. All eleven focused CTests pass (PLS, linear algebra and
+permutation tests). Logs are under `/tmp/pls-m5c-*`; generated outputs are not
+source artifacts. `git diff --check` passes. No new sanitizer or Linux run is
+claimed for this CLI increment; Section 19 records the earlier core sanitizer
+checks.
+
+Remaining M5 work: Y/cell percentile intervals, split-half stability, grouped
+held-out projection and leakage tests, optional Procrustes reference comparison,
+and bootstrap coverage/failure-policy sensitivity studies. The strict policy
+can produce many undefined maps in small or discrete-valued samples; its
+statistical sensitivity remains unvalidated. M4's global permutation calibration
+does not validate these bootstrap ratios.
+
+
+## 21. M5d Y/cell bootstrap percentile intervals (2026-11-30)
+
+Every bootstrap run now also summarizes the matched and jointly sign-aligned
+unit-U saliences. Behavioral rows follow `cell*q + behavior`; task rows are
+cells. These are the same weights as `.ysal.1D`, not structure correlations,
+raw behavioral/cell means, predicted responses or singular-value-scaled patterns.
+No extra CLI option is required: generation and replay both produce intervals.
+
+### Estimator, storage and output contract
+
+Retain `B * U_rows * retained_LVs` double samples while continuing to stream
+brain-side V moments. Use the existing assignment/sign from each refit for
+both factors. For each valid coordinate, sort its B U values and interpolate
+linearly at zero-based indices `(B-1)*.025` and `(B-1)*.975` (type 7). The result
+is a nominal pointwise 95% percentile interval, with no bias correction or
+multiplicity adjustment. Few draws poorly resolve the tails; nominal 95% is
+not a claim of achieved coverage.
+
+Temporary U samples have a separate 256 MiB cap, checked without overflowing
+size arithmetic before allocation/refits, and are released before return.
+The returned API fields `u_rows`, `u_low`, `u_high` and `u_valid` describe
+arrays in `[U_row][retained_LV]` order. Additional summary memory is now
+O(p*k + B*U_rows*k), plus one fit and matching workspace; no B brain maps
+are retained. All new allocations participate in failure cleanup.
+
+The additional text file is `PREFIX.boot_y.1D`:
+
+```
+cell y_column lv observed_U lower95 upper95 valid usable_draws requested_draws flags
+```
+
+Cell/Y/LV identifiers and observed values match `.ysal.1D` exactly; task mode
+uses y_column=0. Existing JSON cell and behavior axes identify the numeric
+columns. Bounds are written in double precision. JSON records the unit-U
+quantity, level, probabilities, interpolation convention, pointwise scope,
+strict policy, undefined/constant conventions, storage cap and unvalidated
+coverage. The new path participates in existing overwrite/collision preflight,
+including coexistence with inline contrasts and permutation inference. Help
+explains these conventions and the difference from BSRs.
+
+### Degeneracy is shared with BSRs
+
+The same all-draw mode flags and usable counts determine interval validity.
+A constant retained X or Y in a behavioral resampled cell, or retained-rank
+loss in either mode, invalidates all mode intervals. Spectral/matching flags
+invalidate only the affected modes. Invalid bounds are NaN with valid=0;
+there are no successful-draw-only intervals and no redraws. The observed U
+estimate and all counts/flags remain available even when bounds are invalid.
+
+An identified constant U coordinate gives a valid zero-width interval, since
+percentiles do not divide by SD. This intentionally differs from a BSR with
+zero denominator. Tied modes remain invalid even when their full retained
+subspace is stable; an identified separated mode can still have valid
+intervals alongside a tied pair. Numerical/allocation errors abort the whole
+bootstrap result, preserving the existing failure contract.
+
+### Validation and remaining M5 work
+
+The explicit-index NumPy audit now compares unit-U bounds against
+`numpy.quantile(..., method='linear')`, using independent exhaustive mode
+matching, in forward and reversed draw order. It still covers 500 draws
+(468 successful refits, 32 explicit degeneracies) and 105 valid BSR entries.
+The CLI oracle checks both behavioral normalizations and task intervals,
+row/column identity, counts, flags, invalid NaNs, valid constant intervals,
+exact replay, changed measurements and Make-to-CMake replay.
+
+C tests cover two-draw interpolation, repeated values, constant identified
+weights, constant-X/Y draws, rank loss, tied modes, a separated mode alongside
+a tied pair, storage-cap refusal, and every injected allocation failure in
+bootstrap summarization. Existing BSR/SD results continue to match their
+oracle. Make/GCC14 and CMake/Homebrew LLVM builds pass on macOS arm64;
+all eleven focused CTests pass. ASan/UBSan pass the expanded C unit suite
+with PLS and linear algebra instrumented; linked MRI/EISPACK/f2c libraries
+are not instrumented. `git diff --check` passes. Logs and generated validation
+artifacts remain under `/tmp/pls-m5d-*`, outside source control.
+
+M5 remains incomplete: split-half stability, grouped held-out evaluation and
+leakage tests, optional Procrustes reference comparison, and bootstrap
+coverage/failure-policy sensitivity remain. No Linux, concurrent-evaluation,
+performance or calibrated-coverage claim is made for this increment.
+
+
+## 22. M5e subject-separated evaluation and split stability (2026-11-30)
+
+Implemented `THD_pls_subject_fit`: select complete subjects from a validated
+design, rebuild compact subject IDs while preserving group/cell axes, and
+learn features/transforms/orientation exclusively on selected rows. Excluded
+rows are not inspected by this API. Each training group requires two subjects.
+`THD_pls_align_features` compares independently selected feature sets by
+zero-padding V onto the original mask axis, preserving unit norms rather than
+refitting on a data-selected intersection. Existing bootstrap alignment is
+unchanged.
+
+The CLI now accepts either `-cv_fold COLUMN` or `-split_half COLUMN`. Labels
+must be predeclared, constant within subject, and are ordered by first
+appearance. Evaluation requires an explicit prespecified mask; whole-sample
+`-automask` is rejected. CV uses each label as held-out subjects, trains on
+its complement, and projects using training-only transformations/weights.
+Behavioral metrics are within-test-cell X/Y score correlations. Task CV
+requires fixed inline contrasts and reports contrast-weighted held-out cell
+mean brain-LV scores within each group. There is no component selection,
+test-driven orientation/alignment, pooled-fold score, aggregate p-value or
+implicit averaging across differently fitted modes.
+
+Split-half mode requires exactly two labels and two subjects per group in
+each half. Both halves fit independently; the first label is the reference.
+Matching/signs use the default bootstrap tolerances. Lower reference-rank
+support in the second half (or zero reference rank) yields explicit invalid
+comparisons with flag 8. Ties/ambiguity invalidate affected mode cosines while
+subspace diagnostics remain separate. This is stability, not prediction
+accuracy. A single explicit split provides no confidence interval.
+
+`PREFIX.eval_folds.1D` saves row/subject membership, roles and fold ranks.
+`PREFIX.eval_scores.1D` saves held-out scores with training spectral flags
+(empty for split-half runs); task Y scores are NaN. `PREFIX.eval_metrics.1D`
+saves per-fold metrics or split U/V cosine/subspace stability. Undefined
+metrics are NaN with false validity; rank-zero CV models have membership
+records but no fabricated LV rows. Tied training modes have undefined CV
+metrics. JSON saves each partition's training transforms, factors, feature
+voxel indices and rank, without borrowing full-data model state. Fold models
+are retained for audit export, so their storage scales with fold count; no
+constant-memory CV claim is made.
+
+Validation: `test_evaluation_cli.py` independently reconstructs training
+cross-matrices, transforms and held-out projections for behavioral correlation,
+covariance and task fits, checks cell correlations/prespecified task effects,
+and checks split stability against exhaustive NumPy matching. Perturbing test
+X or Y cannot change that fold's complete exported model. Tests include
+training-only feature exclusion, cross-partition subjects, invalid labels,
+missing training groups, tied modes, rank-zero folds, rank loss, combined
+bootstrap/permutation/contrast output at maximum output-array occupancy, and
+export collisions. Both Make and CMake executables pass. C tests exercise
+excluded nonfinite rows, different retained feature axes and all injected
+allocation failures in both new APIs. ASan/UBSan pass with PLS and linear
+algebra instrumented; linked libraries are not instrumented. Existing eleven
+focused CTests pass. New standalone tests remain under the user's authored
+PLS audit directory; shared test registration has not been edited this turn.
+
+## 23. M5f coverage/failure-policy audit: failed release gate (2026-11-30)
+
+Frozen protocol `m5_gaussian_v1` is in `calibrate_bootstrap.py`: six scenarios,
+1,000 independently seeded datasets each, 499 subject bootstrap draws per
+dataset, seed 2026113005, three brain features and two behavioral variables.
+Single-group cases have 64 subjects; two-group cases have 32 and 48. Repeated
+cases have three conditions. Gaussian profiles share half their variance
+within subject; two-group noise scales are 1 and 1.5. Behavioral population
+cross-block spectra are .65 and .30 before cell stacking/scaling; task signals
+have two separated population modes with centered cell means. Only the first
+two population modes are coverage targets. Population/sample matching is used
+solely to account for coverage; the production bootstrap remains aligned to
+the observed sample fit.
+
+The predeclared family has 74 coordinate/mode intervals. Flag undercoverage
+when the one-sided 99% exact binomial lower bound on noncoverage exceeds .05,
+with Bonferroni adjustment across the family. Undefined rates above 1% are
+separate flags. Failure or degeneracy is never redrawn. Absence of a flag
+would not establish universal coverage or validate BSR z/p interpretations.
+
+| Scenario | Coordinate coverage range | Undercoverage flags |
+|---|---:|---:|
+| Behavior, correlation, single group | 93.9–95.2% | 0/4 |
+| Behavior, covariance, single group | 92.0–94.2% | 2/4 |
+| Behavior, correlation, repeated/two groups | 90.0–96.4% | 3/24 |
+| Behavior, covariance, repeated/two groups | 89.0–95.8% | 13/24 |
+| Task, single group | 94.1–96.5% | 0/6 |
+| Task, two groups | 93.1–96.5% | 0/12 |
+
+All 6,000 datasets completed: zero computational failures, zero undefined
+intervals in this regular family, **18 undercoverage flags**. Full results,
+protocol and per-dataset seeds/counts are at `/tmp/pls-m5f-full`. Independent
+NumPy checks reproduce all 499 refits and percentile bounds for dataset zero
+in every scenario (2,994 draws); `test_bootstrap_calibration.py` preserves
+this audit with a configurable draw count. This is an empirical limitation
+of these percentile summaries, not an observed discrepancy between the C
+implementation and its oracle. Help and interval provenance now explicitly
+identify the failed coverage gate; nominal 95% remains an exploratory label.
+
+A separate frozen stress protocol (`m5_degeneracy_stress_v1`, seed 2026113006)
+uses 200 datasets and 499 draws per case:
+
+| Stress case | Usable individual-mode summaries | Draw counts: OK / constant X / constant Y / rank loss |
+|---|---:|---:|
+| Four-subject continuous behavior | 0/400 | 65166 / 1551 / 0 / 33083 |
+| Eight-subject discrete behavior | 0/400 | 89936 / 3905 / 3178 / 2781 |
+| Identical tied task profiles | 0/400 | 99800 / 0 / 0 / 0 |
+| Equal population behavior modes, n=32 | 400/400 numerically | 99800 / 0 / 0 / 0 |
+
+The first cases expose the strict policy's loss of usable summaries; none
+was skipped/redrawn. The last case is crucial: empirical spectra can separate
+even when population modes have no unique individual directions. A numerical
+gap flag is not a statistical proof of population-mode identifiability.
+No individual-mode coverage is claimed for that case. Results are at
+`/tmp/pls-m5f-stress`. Bias correction or another interval method requires a
+separate implementation/reference audit and a new frozen validation protocol;
+the failed gate must not be relaxed retrospectively to obtain a pass.
+
+M5's numerical functionality and sensitivity audit are present, but its
+coverage release gate remains unresolved. Do not mark M6 complete or advance
+M7/M8 as if these results validated 95% coverage. Optional Procrustes
+comparison also remains unimplemented; no reference-compatibility claim is made.
+
+## 24. M6 whole-repository baseline and file boundaries (2026-11-30)
+
+The user requested M6–M8 sequentially, then explicitly authorized finishing
+M5 prerequisites first. Edits are restricted to the user's authored `3d*`
+and `thd_*` sources, plus their PLS tests and plan under `src/pmolfese`.
+No shared build/test registration or other authors' analysis code was edited
+in this turn. Existing unrelated working-tree changes were preserved.
+
+The initial CTest baseline attempted all 444 registered tests: 350 passed,
+94 failed/not run. Missing Python dependencies, unavailable NIfTI fixture
+paths and stale binaries accounted for many failures. An isolated Python
+3.13 environment was installed under `/tmp/pls-m6-testenv`, the official
+NIfTI fixture download was enabled in the existing untracked CMake build,
+and the entire configured CMake build was rebuilt successfully. The rebuilt
+baseline passed **438/444**. Six remaining failures were:
+
+- `install_linking`, `gifti_install_linking`: bundled-library tests invoke
+  Ninja in a directory without `build.ninja`.
+- `afni:start`, `do.examples`: configured `xvfb-driver` does not exist.
+- `3dSRM:check-auto`, `3dSRM:check-gram`: two log-format assertions per test;
+  their numerical comparisons pass.
+
+After M5e changes the full suite reproduced these six failures and additionally
+hit an existing NIfTI test's stale `f4.to.clear.nii` output. Moving only that
+identified generated file to `/tmp` and rerunning `nifti_comment_test` passed.
+No test assertion or numerical tolerance was relaxed. Logs are
+`/tmp/pls-m6-rebuilt-ctest.log`, `/tmp/pls-m5e-all-ctest.log` and
+`/tmp/pls-m5e-nifti-rerun.log`.
+
+The separate pytest suite also needs `afni_ci_test_data`, fetched under `/tmp`.
+Its unchanged asynchronous harness is incompatible with Python 3.13; an
+isolated Python 3.9 environment was prepared. All 31 test files were attempted
+separately after a whole-suite invocation aborted in fixture setup. Direct
+prefetching resolved the declared input files, including broken annex symlinks
+missed by the first inventory. On-demand fetching also has a macOS spawn/
+DataLad incompatibility (`Dataset` has no `__call__`), so expected-output
+fixtures were prefetched directly without editing the harness or assertions.
+414 previously missing reference outputs downloaded; ten were reported
+unavailable by the configured public remote. Their exact paths are recorded
+in `/tmp/pls-m6-missing-reference-files.txt`: six are the command logs and
+DAT/MAP NIfTI outputs for `ptaylor/test_3dClusterize` and
+`ptaylor/test_3dClusterize_new`; four are `anat_3mm_no_skull_aligned+orig.BRIK.gz`
+outputs for `dglen` alignment cases. This is missing public reference content,
+not a requirement for a private user dataset.
+
+Initial per-file logs are under `/tmp/pls-m6-pytest-files`; fixture-resolved
+reruns are under `/tmp/pls-m6-pytest-retry`, `/tmp/pls-m6-pytest-fetched`, and
+`/tmp/pls-m6-pytest-final`. Black 20.8b1 and autopep8 were installed only in the
+temporary test environment. The read-only PEP8 check passed; Black's first
+failure is existing formatting in `tests/scripts/check_3dSRM_lss.py`.
+No formatting was applied to other authors' files. The final aggregate of
+latest per-file runs is **64 passed, 47 failed, 10 skipped, 2 xfailed** across
+31 files; `/tmp/pls-m6-pytest-latest.json` maps every result to its log.
+This is an aggregate of targeted reruns, not a single clean suite invocation.
+The last compatibility reruns used NumPy 1.26.4 in the temporary Python 3.9
+environment; this resolved RetroTS's removed `numpy.Inf` import, after which
+its six tests reached output-text comparisons and failed there.
+
+Remaining failures include GUI/Xvfb startup, expected-output text differences,
+Black formatting, missing public reference content, unsupported file-type
+comparisons in the shared test harness, and numerical reference differences
+(including five `3dTstat` cases and several `ptaylor` cases). They were not
+silently skipped or repaired by loosening tolerances. The full pytest suite
+is not clean, and these results do not prove every unrelated program is free
+of regressions. The focused PLS numerical checks, both builds, allocation
+failure coverage, and core ASan/UBSan checks pass independently.
+
+Future M6 work still includes a pinned public-data comparison, benchmark,
+durable suite registration, release documentation/history and Linux validation
+(where an environment is available). M7 will need minimal shared build-list
+changes to link `thd_regression` and grouped/nested-CV dependencies into 3dPLS;
+those changes lie outside the current edit allowance and must be presented
+explicitly before modification. M8 requires its own CCA fitting/inference
+validation, including PermCCA; it has not started. None of these milestones
+is being declared complete by the current implementation or test results.
+
+
+### Files expected for subsequent milestones
+
+- M5 coverage follow-up: `src/3dPLS.c`, `src/thd_pls.c`,
+  `src/thd_pls.h`, and PLS unit/oracle/calibration tests and this plan under
+  `src/pmolfese`. Any replacement interval method needs a fresh frozen
+  validation protocol; the existing failed protocol/results remain recorded.
+- M6: the same source/help and audit files; the originally proposed
+  `tests/scripts/test_3dPLS.py` and registration in `tests/CMakeLists.txt`
+  are outside the present edit allowance. Keep runnable audits under
+  `src/pmolfese/tests/pls_audit/` until that exception is authorized.
+  A history entry would also require an exception for the appropriate
+  `src/afni_history*.c` file, chosen using the maintainer convention.
+- M7: `src/3dPLS.c`, `src/thd_pls.[ch]`, `src/thd_regression.[ch]`
+  (possibly `src/thd_regression_internal.h`), and `src/3dMVPA.c` help.
+  Inspect/reuse `src/thd_crossval.[ch]` before deciding whether its API
+  needs changes. Extend the user's regression/PLS equivalence tests under
+  `src/pmolfese/tests/`. Minimal link/dependency updates are expected in
+  `src/Makefile.INCLUDE` and `src/CMakeLists_binaries.txt`; these require
+  an explicit exception to the present file boundary.
+- M8: start in `src/3dPLS.c`, `src/thd_pls.[ch]` and PLS audit tests;
+  touch `src/thd_linalg.[ch]` or `src/thd_permute.[ch]` only if the
+  whitening/sequential-inference implementation actually needs shared API
+  changes. Each such change requires rerunning affected existing consumers.
+  Pin the external PermCCA reference and public input data in the audit
+  manifest; downloaded reference code/data belong outside the source tree.
+
+No new program is currently proposed, so no further packaging registration
+change is assumed. `src/CMakeLists_mri.txt` is needed only if library ownership
+changes. These are anticipated dependencies, not authorization to edit files
+outside the user's stated boundary. No private dataset or user upload is
+currently needed; the remaining external requirements are public reference
+materials and an available Linux validation environment.
+
+
+## 25. Interval correction investigation and recalibration (2026-12-01)
+
+The user authorized investigating corrections while preserving degeneracy
+handling and the existing test thresholds. The original failed percentile
+study remains unchanged. `investigate_intervals.py` is an independent NumPy
+prototype, checked against scalar SVD/exhaustive matching, SciPy's public BCa
+API for unequal samples, analytic cap geometry, and finite-difference cluster
+and SVD derivatives in `test_interval_investigation.py`.
+
+The exploratory protocol `m5_interval_investigation_v1` uses seed 2026120101,
+1,000 datasets per each of the original six scenarios, and 499 whole-subject
+within-group draws. The old 74-coordinate, one-sided 99% Clopper-Pearson
+noncoverage gate (Bonferroni .01/74, flag lower bound >.05) and >1% undefined
+rate gate are retained. Exploration is explicitly separate from confirmation.
+
+| Candidate | Undercoverage flags / 74 | Undefined-rate flags / 74 |
+|---|---:|---:|
+| Percentile baseline | 13 | 0 |
+| Basic/reflected percentile | 68 | 0 |
+| Bias-corrected and accelerated (BCa) | 30 | 53 |
+
+BCa uses midrank bias probabilities and stratified subject jackknife
+acceleration: d_gi=(n_g-1)/n_g*(mean_jack_g-jack_gi), then
+sum(d^3)/(6*sum(d^2)^(3/2)). Complete repeated profiles are deleted together.
+Invalid jackknives, zero acceleration denominator, singular BCa transform,
+or requested tails beyond empirical order-statistic resolution are undefined;
+there is no clipping to sample extremes or fallback to percentiles. These
+additional BCa requirements do not alter production bootstrap flags/BSRs.
+References: [Efron 1987](https://doi.org/10.1080/01621459.1987.10478410) and
+[SciPy's multi-sample implementation](https://github.com/scipy/scipy/blob/v1.14.1/scipy/stats/_resampling.py).
+
+### Directed angular regions
+
+The cone candidate adapts the confidence-region construction of
+[Fisher et al. 2016](https://doi.org/10.1080/01621459.2015.1062383) to PLS
+unit-U vectors. Let c be the .05 type-7 quantile of aligned bootstrap U
+cosines. The region is {u: ||u||=1, observed_U' u >= c}; the reported bounds
+are its exact coordinate extrema. Joint U/V assignment and signs remain
+unchanged: no absolute cosine, U-only reflection, Procrustes rotation, redraw,
+or partial-draw summary. This is a within-one-mode vector region, not a
+pointwise interval or a simultaneous region across modes. Its coordinate
+projections are often conservative; whole-vector coverage must ALSO pass.
+
+`THD_pls_bootstrap_run_interval` adds the explicit method choice while the
+existing `THD_pls_bootstrap_run` preserves percentile behavior. The optional
+CLI `-bootstrap_interval cone` is **exploratory**, not a calibrated replacement;
+percentile remains the default. Both failed coverage protocols are identified
+in help, JSON and `.boot_y.1D`. JSON records the cone cosine cutoffs. Cone
+storage is B*k doubles instead of B*U_rows*k, with the same 256 MiB budget.
+BSRs, refit statuses, mapping files, flags and validity policy are unchanged.
+Index replay does not select an interval method; specify it again when loading.
+
+The exploratory cone study passed both the 74-coordinate gate and an added
+12-whole-vector gate. That did NOT establish calibration. The frozen production
+confirmation `m5_cone_gaussian_v1` used fresh seed 2026120103, **2,000 datasets
+per scenario (12,000 total), 499 draws**, and the same coordinate thresholds,
+plus a separate .01/12 whole-vector family. Its result was **FAILED**:
+
+| Scenario | Coordinate coverage range | Whole-vector coverage range |
+|---|---:|---:|
+| Behavior correlation, single group | 94.85–95.80% | 94.85–94.90% |
+| Behavior covariance, single group | 92.65–93.95% | 92.65–92.80% |
+| Behavior correlation, repeated/groups | 100–100% | 95.25–97.05% |
+| Behavior covariance, repeated/groups | 99.95–100% | 95.80–95.85% |
+| Task, single group | 97.60–100% | 94.20–94.20% |
+| Task, groups | 99.80–100% | 94.10–96.05% |
+
+There were two coordinate and two whole-vector undercoverage flags, all in
+single-group covariance; zero computational failures and zero undefined
+intervals. The calibration runner exits nonzero on a failed full gate.
+Thresholds and datasets were not changed after seeing these results.
+Artifacts: `/tmp/pls-interval-study-v1`, `/tmp/pls-cone-study-v1`, and
+`/tmp/pls-cone-confirmation-v1`. Protocols and aggregate results are preserved
+in the audit manifest; raw per-dataset records are reproducible from seeds.
+
+### Studentization follow-up
+
+`studentized_cones.py` independently estimates angular SE as the square root
+of the trace of the unit-U differential covariance. Subject influence
+contributions keep conditions together, use independent group weights, and
+differentiate both scales in correlation mode. The SVD derivative includes
+the part orthogonal to thin U. Bootstrap chord errors are divided by their
+own estimated SE, and their .95 quantile is multiplied by the observed SE.
+This prototype is not exposed in the production CLI. Finite-difference tests
+validate the influence weighting and SVD derivative independently.
+The exploratory seed had no gate flags but still only 93.3% whole-vector
+coverage in the difficult covariance case. A separate frozen confirmation
+`m5_studentized_cone_confirmation_v1` uses seed 2026120105 and 2,000 datasets
+per scenario. It also **FAILED**: two coordinate and two whole-vector
+undercoverage flags, all in single-group covariance. Whole-vector coverage
+there was 92.90–93.05%; all other regular scenarios had no gate flags. There
+were zero computational failures and zero undefined intervals. Full records
+are in `/tmp/pls-studentized-cone-confirmation-v1`. This candidate remains
+in the independent research harness, not production. No scientific release
+gate has been relaxed, and M5/M6 remain open.
+
+The negative conclusion is substantive: basic/BCa corrections and this
+first-order studentization did not fix the coverage problem. A calibrated
+double-bootstrap construction or inference by test inversion would be a
+separate methodological investigation, with its own frozen confirmation;
+raising the nominal confidence level or relaxing a gate to clear these failed
+cases is not a correction.
+
+### Implementation and regression checks
+
+Make GCC14 and CMake LLVM builds pass. The existing bootstrap oracle passes
+for both interval methods (468 refits, 32 explicit degeneracies); independent
+NumPy checks reproduce all 499 refits and cone bounds for the first dataset
+of all six confirmation scenarios, with both compiler builds. CLI tests cover
+replay, malformed inputs, metadata, explicit-mask enforcement, and bitwise
+unchanged BSR/SD/validity maps and diagnostic files between interval methods.
+The core allocation-failure tests run both methods, including constant X/Y,
+rank loss, full and partial ties, zero-SD ratios, unchanged unit-U vectors,
+and memory-cap refusal. AddressSanitizer/UndefinedBehaviorSanitizer pass for
+the PLS/linalg core; the linked MRI/EISPACK/f2c libraries are not instrumented.
+
+The 800-dataset/499-draw degeneracy stress audit exactly reproduces the earlier
+refit counts and mode flags with cone intervals. It additionally verifies that
+all invalid intervals/cutoffs are undefined and no failed draw is discarded.
+Equal population modes remain a separate non-identifiability stress case;
+empirical numerical separation does not establish a population estimand.
+
+All 444 registered CTests ran: **438 passed**, with the same six failures
+listed in Section 24. The known stale NIfTI output was preserved under `/tmp`
+before this run. Focused PLS/shared checks pass (12 tests). Logs are
+`/tmp/pls-cone-all-ctest.log`, `/tmp/pls-cone-focused-ctest.log`,
+`/tmp/pls-cone-cli-parity.log`, `/tmp/pls-cone-oracle.log`,
+`/tmp/pls-cone-cmake-oracle.log`, and `/tmp/pls-cone-sanitize.log`.
+The separate whole-repository pytest rerun attempted all 31 files. Latest
+results are **64 passed, 47 failed, 10 skipped, 2 xfailed**, reproducing the
+previous baseline. The first run had one extra system-check failure because
+the sandbox prevented current-shell detection (`None` in `shell_list`);
+rerunning that read-only file with process inspection allowed passed both
+checks. Results and exact logs are mapped in
+`/tmp/pls-cone-pytest-summary.json`. The help test's generated program-list
+change was restored to its exact pre-run contents; no persistent edit outside
+the authorized files was retained. The previously described reference, GUI,
+formatting, text-comparison and numerical baseline failures remain unfixed.
+Linux validation remains unavailable.
+
+The original percentile calibration runner now also exits nonzero when a
+full numerical/coverage/undefined-rate gate fails. Smoke runs still only
+check execution wiring. This strengthens failure reporting without changing
+any nominal level, threshold, scenario, seed or resampling policy. The full
+6,000-dataset percentile rerun exactly reproduces the original per-scenario
+counts, bounds and 18 undercoverage flags and now exits with status 1.
+Artifacts: `/tmp/pls-percentile-regression-v1`.
+
+## 26. Explicit mask requirement (2026-12-01)
+
+At the user's request, every analysis now requires `-mask DSET`. `-automask`
+is removed from accepted options and help. The old `automatic_mask` function
+is retained inside a disabled `#if 0` block; it is not compiled or called.
+Explicit-mask geometry, finite-value, empty-mask and feature-selection checks
+remain intact. Provenance always records `mask_method=explicit` and the mask
+input; the legacy automask exclusion counter is retained at zero for
+schema-1 readers.
+
+The CLI audit now requires a missing-mask error, rejects `-automask` both
+alone and alongside `-mask`, verifies that failures produce no analysis
+outputs, and checks that help documents the required mask without advertising
+the removed option. Earlier automask validation records describe historical
+behavior, not a currently supported workflow.
+
+## 27. Undercoverage diagnosis with fixed acceptance rules (2026-12-01)
+
+After the existing-program regression work, the user requested investigation
+of the interval failures before returning to M6. `diagnose_intervals.py`
+defines exploratory protocol `m5_interval_diagnosis_v1`, seed 2026120107:
+2,000 datasets per arm, the six original scenarios at 499 draws, covariance
+controls with 128/256/512 subjects, and paired 64-subject controls with 4,999
+draws or Gaussian plug-in resampling. This is 22,000 dataset/arm evaluations
+(18,000 distinct datasets) and 19,978,000 refits. The high-draw arm extends
+the same initial 499 draws on the same datasets. The Gaussian control uses
+the full empirical XY covariance and W_5(n-1, Sigma_hat)/(n-1), via
+[SciPy's Wishart sampler](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.wishart.html).
+It is a diagnostic for this Gaussian simulation, not a new assumption or
+resampling option for 3dPLS users.
+
+The coordinate family of 74, separate whole-vector family of 12, one-sided
+99% Clopper-Pearson/Bonferroni noncoverage limits and >1% undefined-rate gate
+are unchanged. All requested draws are retained; there is no redraw, dropped
+failure, rotation, absolute-cosine sign handling, or partial-draw interval.
+Numerical rank loss, ties, ambiguous joint U/V matching and nonfinite draws
+invalidate affected mode summaries. Population alignment remains coverage
+accounting only. No source/help/CLI interval change was made.
+
+### Results and interpretation
+
+The six original scenarios again FAIL: 23 percentile-coordinate flags,
+four cone-coordinate flags and two whole-vector cone flags. All cone flags
+are in the single-group covariance case. There were zero computational
+failures and zero undefined intervals across all 22,000 evaluations.
+The full diagnostic exits 1 for the failed original family and records
+`release_validated: false`; extra exploratory arms cannot clear that gate.
+
+| Covariance control | Whole-vector coverage, modes 1 / 2 |
+|---|---:|
+| n=64, 499 subject draws | 91.10% / 91.15% |
+| Same n=64 datasets, 4,999 subject draws | 91.15% / 91.30% |
+| Same n=64 datasets, 499 Gaussian plug-in draws | 91.35% / 91.50% |
+| n=128, 499 subject draws | 94.25% / 94.35% |
+| n=256, 499 subject draws | 95.25% / 95.25% |
+| n=512, 499 subject draws | 93.90% / 93.90% |
+
+Increasing B by tenfold does not resolve undercoverage. The Gaussian plug-in
+control also fails, so changing only empirical subject draws to this fitted
+Gaussian model is insufficient. Larger samples reduce the problem relative
+to n=64 in these runs, but the results are not monotone and do not establish
+a minimum sample size or a general coverage guarantee.
+
+The estimated squared singular-value gap averages 1.2194 times its population
+value in the n=64 covariance case. Descriptive quartiles of that estimated
+gap have whole-vector coverage 93.4%, 93.6--93.8%, 92.2%, and 85.2%.
+The highest-gap quartile has mean error chord 0.204 and mean bootstrap radius
+0.405; the lowest-gap quartile has mean error chord 0.341 and radius 0.701.
+Thus narrow regions in samples with apparently well-separated modes account
+for many misses. This is an association supporting a finite-sample
+mode-separation/uncertainty problem, not proof that a scalar gap adjustment
+would correct it. These quartiles are diagnostic summaries, never exclusion
+criteria or modified degeneracy thresholds.
+
+Repeated/grouped covariance percentile coverage is 88.95--95.45%, with strongly
+asymmetric coordinate-tail misses. For mode 2, the mean observed vector's
+projection on the population direction is 0.8110; the mean bootstrap vector's
+projection on its observed direction is 0.8163. The bootstrap coordinate bias
+usually has the same sign as the observed coordinate bias. These measurements
+are consistent with finite-angle/unit-vector curvature contributing to the
+percentile problem. They do not rescue basic or BCa intervals, which already
+failed the earlier studies. Cone projections cover those repeated-case
+coordinates conservatively, but the single-cell covariance failure remains.
+
+The next methodological experiment should address the confidence region's
+finite-sample calibration (for example, nested-bootstrap calibration or test
+inversion), rather than increasing B or applying a fixed inflation factor.
+If nested resampling is implemented, preserve joint matching and all-draw
+validity at both levels, validate against independent small examples, then
+freeze a fresh confirmation across all six scenarios. See
+[DiCiccio and Efron, Bootstrap Confidence Intervals](https://statistics.stanford.edu/technical-reports/bootstrap-confidence-intervals-0)
+for calibration as a distinct inferential construction. No proposed method
+is assumed to pass; M5/M6 remain open and M7/M8 have not begun.
+
+### Reproducibility and verification
+
+Artifacts: `/tmp/pls-interval-diagnosis-v1-final/{protocol.json,datasets.jsonl,report.json}`.
+The initial run is retained at `/tmp/pls-interval-diagnosis-v1`; adding bias
+diagnostics and strict full-run exit reporting reproduced every original
+per-dataset diagnostic exactly. The audit manifest stores the protocol,
+aggregate results and validation evidence.
+
+- `test_interval_diagnosis.py` checks the previous coverage oracle for all six
+  cases; scalar/exhaustive matching; rank loss, ties and nonfinite draws;
+  identical directions; paired draw-count extension; and Gaussian covariance
+  scaling against analytic Monte Carlo mean standard errors.
+- The existing BCa/cap/influence/SVD-derivative investigation checks pass.
+- Make GCC14 and CMake LLVM builds pass. Both interval methods pass the
+  468-fit/32-degeneracy bootstrap oracle with both builds; all 499 refits and
+  bounds for dataset zero of each frozen scenario match the NumPy reference
+  (2,994 draws per method/build).
+- All 10 CTests labelled 3dPLS pass. This checks implementation, not coverage.
+- The 800-dataset/499-draw production cone stress audit exactly reproduces
+  every earlier dataset record, including flags, refit counts and usable
+  modes. Invalid endpoints/cutoffs remain undefined. Equal population modes
+  still have no individual-direction coverage claim.
+- No existing scientific threshold, frozen scenario or test tolerance changed.
+  Linux validation remains outstanding.
+
+## 28. Nested-bootstrap cone calibration experiment (2026-12-01)
+
+The user requested nested calibration, independent verification with identical
+degeneracy handling at both levels, and fresh confirmation in all six original
+scenarios. This is implemented as a research prototype in
+`tests/pls_audit/nested_bootstrap.py`, with a separate scalar/C replay oracle
+`test_nested_bootstrap.py` and frozen runner `calibrate_nested.py`. Production
+C, CLI options and interval defaults are unchanged by this experiment.
+
+### Construction and validity contract
+
+For each outer whole-subject resample, match its modes jointly in U/V to the
+observed fit. Independently resample whole subjects from that outer sample
+within each group, including its duplicated subject positions. Match each
+inner fit to its immediate outer parent, using that parent's full retained
+rank, including nuisance modes beyond the two population modes assessed here.
+Groups, group sizes and repeated-condition profiles are preserved throughout.
+
+For an observed mode, let e_b be its squared chord distance from the aligned
+outer mode. Within outer sample b, compute squared chord distances e_bi from
+its own aligned inner modes. Invert the inner type-7 quantile function to find
+the smallest level t_b whose radius covers e_b. Select the ceil(0.95 B)-th
+ordered t_b, which inverts the empirical inner-region coverage step function.
+Use this calibrated level in the original outer error quantiles. Convert the
+squared radius to directed cosine cutoff 1 - radius_squared/2 and project the
+resulting spherical cap exactly onto each U coordinate. No absolute cosine,
+Procrustes rotation, fixed inflation factor or nominal-level floor is used.
+This applies the coverage-calibration principle described in
+[DiCiccio, Martin and Young (1992), Section 2](https://www.math.wustl.edu/~kuffner/AlastairYoung/DiCiccioMartinYoung1992a.pdf)
+to directed PLS cones; their scalar development does not prove this PLS
+construction has the desired coverage.
+
+Both levels use the existing relative rank tolerance 1e-10, singular-gap
+threshold 1e-6, joint-match ambiguity threshold 1e-8 and failure flags.
+Rank loss invalidates every retained parent mode. Ties and ambiguous matches
+invalidate affected modes. Inner mode flags are mapped back through the outer
+assignment, then accumulated across *all* requested fits. A failed inner draw
+invalidates the affected final interval even if it lies below the calibration
+coverage tail. No invalid draws are dropped or redrawn, and no interval uses
+only the remaining draws. Nonfinite input is a hard error. A valid exactly
+constant direction can retain a zero-width region.
+
+An outer error exceeding the largest inner error requires an unattainable
+inner quantile level, represented as infinity. If the selected calibration
+level is infinite, the final interval is undefined. This unresolved-tail
+condition is reported separately from numerical degeneracy; neither is
+clipped, extrapolated or replaced with a fallback. Missing intervals remain
+in the undefined-rate denominator.
+
+### Frozen confirmation and independent checks
+
+Protocol `m5_nested_cone_v1` uses fresh data seed 2026120110, 2,000 datasets
+per original scenario, 499 outer draws and 199 inner draws per outer sample:
+12,000 datasets, 5,988,000 outer refits and 1,191,612,000 inner refits. The
+verification/smoke seed is separate (2026120109). The runner writes its protocol
+and source hashes before generating confirmation data. All datasets are
+recorded, including failures, and completeness/uniqueness is checked. The
+original 74-coordinate and separate 12-whole-vector families, one-sided 99%
+Clopper-Pearson/Bonferroni noncoverage gates and >1% undefined threshold are
+unchanged. Non-smoke failures return exit status 1; the research runner never
+sets `release_validated` true.
+
+The independent oracle uses row-based fits, scalar exhaustive assignment,
+bisection of quantile inclusion, and inversion of the outer coverage step
+function. Explicit subject-index maps are replayed through both Make and CMake
+C audit adapters at both levels. Tests include rank loss, constant X/Y,
+partial/full ties, joint-sign ambiguity, permutations/signs, changing parent
+ranks, batch-size invariance, constant directions, out-of-group indices,
+nonfinite inputs and unresolved calibration tails. Additional small/discrete
+repeated-profile cases compare 2,033 scalar refits and accumulated flags.
+Synthetic report tests verify missing/duplicate cases, >1% undefined rates and
+strong undercoverage cannot pass the inherited gates.
+
+Confirmation artifacts: `/tmp/pls-nested-cone-confirmation-v1/` (protocol,
+source snapshot, environment, per-dataset records and final report).
+
+### Confirmation outcome: research gate passes; production work remains
+
+The completed frozen run exits **0**: all 12,000 datasets are present exactly
+once, with zero computational failures, zero undercoverage flags in the
+74-coordinate family, zero undercoverage flags in the 12-region family, and
+zero >1% undefined-rate flags in either family. All 1,197,600,000 requested
+outer-plus-inner refits were evaluated. Wall time was 2,102.96 seconds with
+8 workers and one BLAS/OpenMP thread per worker; this is a run record, not a
+production performance benchmark.
+
+An independent recount of the saved records agrees with every coverage count
+and gate decision. It uses exact one-sided binomial tests against 5%
+noncoverage instead of the report generator's beta-quantile calculation, and
+checks dataset completeness, all refit counts, validity reasons, cap/coordinate
+coverage consistency and frozen source hashes.
+
+Coverage below is conditional on defined results for the **two predeclared
+nonzero population modes**, using the unchanged population-to-sample matching
+for coverage accounting. Undefined cases are retained in the separate rate
+gate. A descriptive ordinary-cone control uses exactly the same datasets and
+outer subject maps; it cannot rescue or change the nested gate.
+
+| Scenario | Ordinary whole-vector coverage, modes 1 / 2 | Nested whole-vector coverage, modes 1 / 2 | Nested undefined rate, modes 1 / 2 |
+|---|---:|---:|---:|
+| Behavioral correlation, single | 95.95% / 95.95% | 96.59% / 96.59% | 0.20% / 0.25% |
+| Behavioral covariance, single | 93.05% / 93.10% | 94.40% / 94.54% | 0% / 0.10% |
+| Behavioral correlation, repeated/grouped | 97.10% / 95.40% | 96.00% / 95.97% | 0% / 0.70% |
+| Behavioral covariance, repeated/grouped | 95.65% / 95.10% | 95.40% / 95.74% | 0% / 0.30% |
+| Task, single group | 93.45% / 93.45% | 94.30% / 94.30% | 0% / 0% |
+| Task, grouped | 94.70% / 96.60% | 95.20% / 95.65% | 0% / 0% |
+
+The paired ordinary control still fails with two coordinate and two region
+flags in single-group covariance. Nesting improves that case by about
+1.35–1.44 percentage points and clears the fixed research gate. However,
+covariance-single and task-single point estimates remain below 95%: absence
+of a rejection is not proof of exact nominal coverage. Projected coordinate
+coverage ranges from 94.40% to 100%; repeated/grouped coordinate bounds are
+conservative (at least 99.95% in the behavioral repeated cases).
+
+All regular-study refit statuses were successful, but the stricter two-level
+matching audit still detected ambiguous assignments in six datasets when all
+fitted modes are considered. A successful refit is therefore not equivalent
+to a valid mode interval. Unresolved empirical calibration tails are likewise
+kept distinct from numerical failure. For the observed third fitted mode,
+tails were unresolved in 704/2,000 repeated-correlation, 571/2,000
+repeated-covariance and 125/2,000 grouped-task datasets. These designs have
+only two nonzero population modes, so no third-mode coverage claim was part
+of the original gate. These results are reported, not discarded. When a
+population target matches an observed third mode, its undefined result does
+count against the corresponding predeclared target; this is included in the
+rates above. Do not generalize the first-two-mode pass to every fitted mode.
+
+Validation completed:
+
+- Independent scalar nested oracle, 2,033 small/discrete scalar stress refits,
+  analytic finite/zero-width/unresolved region checks, and gate regression
+  cases pass. Partial ties at either level retain a valid leading interval
+  while tied intervals remain undefined.
+- Both Make and CMake C adapters pass 363 explicit-index outer/inner replay
+  refits per build, including failure cases and their cone summary flags.
+- Existing bootstrap oracles pass for both builds and both interval methods:
+  468 successful fits and 32 explicit degeneracies per run. Existing six-case
+  calibration oracles pass all 2,994 refits per build/method. The previous
+  interval/diagnostic oracles also pass.
+- All 10 CTest tests labeled `3dPLS` pass. The existing 800-dataset production
+  stress records exactly match the prior audit. Focused Make and CMake builds
+  pass, and `git diff --check` is clean.
+
+The research prototype is limited to the small matrices in these audits
+(three X features, two Y variables, at most three thin modes). It adds no
+production nested-bootstrap API or CLI. **M5/M6 remain open**: the deployed
+percentile/ordinary-cone paths have not inherited this research result. Next
+production work would require `src/thd_pls.c`, `src/thd_pls.h`, `src/3dPLS.c`
+and the user's PLS tests/plan: implement the calibrated method with explicit
+inner counts/index replay and validity reporting, verify against this frozen
+oracle, and validate the actual C implementation before treating the coverage
+prerequisite as closed. M6's other release requirements remain outstanding;
+M7/M8 have not begun.
+
+## 29. Production nested calibration and prototype parity (2026-12-01)
+
+The user requested implementation in 3dPLS, verification against the research
+prototype, clear undefined-interval help, and existing regression tests before
+M6. The production path is now available through:
+
+```text
+-bootstrap 499 -bootstrap_seed 42 -bootstrap_interval nested \
+-bootstrap_inner 199 -bootstrap_save nested.txt
+
+-bootstrap_load nested.txt -bootstrap_interval nested
+```
+
+The existing default remains `percentile`; `cone` and all v1 outer-only replay
+files retain their behavior. This does not silently substitute a new method
+in an existing analysis. The help retains the failed-coverage qualifications
+for both old methods and states the limited coverage evidence for nesting.
+
+### Implementation and output contract
+
+`THD_pls_bootstrap_run_nested` in `src/thd_pls.c`/`.h` accepts explicit
+outer `[B][subjects]` and inner `[B][I][subjects]` mappings. Inner indices name
+positions in their outer sample, including duplicates. It uses the same
+ordinary refit and joint U/V alignment machinery at both levels, including
+parent-specific full rank, gaps against all thin modes and assignment-margin
+ambiguity checks. It evaluates all requested refits, including after an outer
+failure. No redraw, dropped failure, partial-draw interval or rotation was
+introduced. A private refit path retains rank-deficient parent models only to
+count their inner refits; the existing public refit contract is unchanged.
+
+Scalar error/level samples and diagnostics have an overflow-safe 256 MiB
+budget. Parent data and one inner refit are held at a time; inner voxel maps
+are not accumulated. Calibration matches Section 28's type-7 squared-chord
+inversion and directed cap projection. The generic C implementation has no
+three-mode limit; a separate scalar oracle exercises rank four with six brain
+features and four Y variables.
+
+The CLI adds `-bootstrap_interval nested` and `-bootstrap_inner I` (default
+199, minimum 2). A versioned, deterministically separated inner RNG stream is
+derived from the outer seed; the outer ensemble is unchanged. The combined
+explicit outer/inner mapping budget is 256 MiB. V2 replay files serialize both
+levels and the inner seed/count, preserving destination identities and groups.
+Loading regenerates and verifies all entries; corrupt, truncated, mismatched,
+oversized and cross-method replay requests fail before outputs. Nested replay
+requires a v2 file and the nested method; v1 behavior is preserved.
+
+Output validity deliberately distinguishes different estimators:
+
+- BSR/SD maps, `.bootstrap.1D` and `.bootstrap_draws.1D` retain their existing
+  outer-ensemble definitions and validity rules. Inner-only failures do not
+  change an outer-bootstrap ratio.
+- For nested intervals, `.boot_y.1D` flags combine both levels. Its existing
+  usable/requested columns count **outer** draws. Two appended columns report
+  `calibrated_level` and `tail_unresolved`.
+- `.bootstrap_inner.1D` reports inner valid counts/flags per observed mode and
+  outer parent, plus all four refit-status counts. Status counts repeat across
+  modes within a parent and must not be summed over modes. A failed parent has
+  no usable observed-mode assignment: inner counts are zero and flags are 8,
+  while all inner refits still contribute to status counts.
+- A numerical failure gives NaN interval bounds, `valid=0`, numerical flag
+  bits, and a NaN calibration level; its empirical tail is **not assessed**.
+  For otherwise identified modes, an unattainable selected level remains
+  infinity, with NaN bounds, `valid=0`, and `tail_unresolved=1`. JSON represents
+  nonfinite levels as null and preserves the separate reason fields. There is
+  no clipping, extrapolation, or fallback. Identified constant directions can
+  retain valid zero-width regions.
+
+The latter diagnostic convention is more explicit than the prototype's
+intermediate levels for already-invalid modes. Tests compare numerical flags,
+all final validity/bounds, every assessed level/cutoff, and status counts.
+They do not treat meaningless intermediate levels of unidentified modes as
+valid inferential quantities. The underlying failure rule is unchanged.
+
+### Validation completed
+
+Both local **macOS ARM64 Make (GCC) and CMake (Clang)** builds pass:
+
+- Full 499-by-199 prototype parity for dataset zero in every original scenario,
+  plus small/discrete cases. Comparison covers calibrated levels, cutoffs,
+  coordinate bounds, numerical/tail validity and inner counts/statuses.
+- Archived confirmation parity on **71 datasets per build**, selected from all
+  six scenarios: fixed regular/end cases, every saved numerical-flag case,
+  unresolved-tail cases and population/sample mode swaps. Each build evaluates
+  35,429 outer and **7,050,371 inner refits** on exactly the prototype's maps.
+  Both reports have the same selected cases and all comparisons pass. This is
+  numerical parity validation, **not** a new coverage estimate or a rerun of
+  all 12,000 confirmation datasets through the production executable.
+- Independent rank-four/six-feature scalar nested oracle; forced constant X/Y,
+  rank loss, partial ties at either level, and zero-width regions. A partial
+  tie preserves the leading interval while invalidating the tied modes.
+- Six-scenario CLI/prototype bounds, byte-identical v2 replay, Make/CMake
+  agreement, preservation of excluded behavioral features, exact outer-BSR
+  parity, and rejection of malformed/count/method/budget requests. Existing
+  percentile and cone CLI tests pass with both builds. Held-out/split-half
+  evaluation tests also pass in both builds, including combined nested,
+  contrast, permutation and evaluation output families.
+- All 10 CTest tests labeled `3dPLS` pass, including the expanded C unit test.
+  Existing refit, 499-draw calibration, interval investigation, diagnosis and
+  nested scalar oracles pass. The 800 production stress records are identical
+  to the previous audit.
+- Injected failures at every allocation in the nested unit fixture clean up
+  correctly. Invalid inner indices, nonfinite input and memory/count overflow
+  paths reject cleanly. AddressSanitizer/UndefinedBehaviorSanitizer run the C
+  contracts successfully. Diff whitespace checks pass.
+
+Extended reproducible commands are in `tests/pls_audit/test_nested_production.py`
+(`--confirmation /tmp/pls-nested-cone-confirmation-v1 --report ...`) and
+`test_nested_cli.py` (`--bin ... --compare-bin ...`). Make/CMake archived-case
+reports are `/tmp/pls-nested-prod-archived-{make,cmake}.json`; remaining logs
+use `/tmp/pls-nested-prod-*`. The audit manifest records these checks and source
+hashes. No production coverage threshold or existing test tolerance was loosened.
+
+### M6 handoff and remaining limits
+
+The production nested-calibration work and its scoped validation are complete.
+The evidence remains Section 28's frozen Gaussian confirmation plus the
+production parity checks above. Point estimates below 95%, frequent unresolved
+extra-mode tails, and conservative projected coordinate bounds remain visible;
+passing the stated gate is not proof of exact nominal coverage for arbitrary
+data, every fitted mode or across-mode inference.
+
+M6 is **not complete**. Its remaining release work includes Linux validation
+(not exercised on the current macOS host), durable main-suite test
+registration, release/help/schema review, a reproducible benchmark and a pinned
+public-data comparison. Future source work stays in `3dPLS.c`, `thd_pls.c/.h`
+and the user's PLS tests/plan. Main-suite integration would additionally touch
+`tests/scripts/test_3dPLS.py` and applicable test/build registration; broader
+release/history files need their existing authorship/maintainer constraints
+checked before editing. M7/M8 have not started.
+
+## 30. M6 release checks started (2026-12-01)
+
+The scoped M5 prerequisite in Section 29 is complete. M6 is **in progress,
+not released**. This pass changed only `3dPLS.c`, this plan, and PLS audit
+files. Existing unrelated working-tree changes were preserved. No numerical
+algorithm, degeneracy rule, existing assertion or tolerance was changed.
+
+### Completed release checks
+
+- Rebuilt `3dPLS` and all four numerical/test adapters using the existing
+  local macOS ARM64 Make and separate CMake configurations. Verified the
+  explicit executable paths and recorded binary/source hashes and Python
+  module versions. Make, CMake and packaging registration already exist;
+  their shared files were inspected without modification.
+- Added `release_checks.py`, a durable aggregate runner that preserves every
+  failure, records each command/log and returns failure if any job fails.
+  The final run passed **39/39 jobs**: both builds' C contracts, independent
+  SVD/design oracles, behavioral/task/permutation/null CLI tests, grouped
+  evaluation, percentile/cone bootstrap checks, nested production/prototype
+  agreement and degeneracy checks, plus independent interval investigations
+  and cross-build nested replay. The nested production checks use all six
+  scenarios at 499 outer by 199 inner draws. This is numerical parity, not
+  a rerun of the 12,000-dataset coverage confirmation.
+- Reran the existing registered CTest label `3dPLS`: **10/10 passed**. This
+  does not imply the unrelated whole-repository pytest/CTest suite is clean.
+- Added `test_release_contract.py`: five synthetic cases check text column
+  declarations, strict JSON, finite/no-statistic-intent maps, validity masks,
+  and distinct numerical-failure versus unresolved-tail representations.
+  It initially caught a real bug: nested `.boot_y.1D` had twelve fields but
+  only ten names in its primary `# Columns:` declaration. The header now
+  includes `calibrated_level tail_unresolved`; ordinary-method headers and
+  all numerical values are unchanged. Both builds pass the new test.
+- Fixed the nested help example's missing shell continuation and added
+  explicit nested replay syntax. The new test checks both examples.
+- Reviewed nested allocation bounds, per-parent cleanup, flags, outer-only
+  moments and metadata encoding. Existing allocation-failure contracts ran
+  in both builds. The PLS numerical loops remain serial (`fit_threads=1`);
+  no new OpenMP scratch ownership is introduced. Prior sanitizer results
+  remain in Section 29; sanitizers were not rerun for this text-only C change.
+- `git diff --check` passed, including the pre-existing tracked changes.
+
+The reproducible aggregate invocation is:
+
+```sh
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 \
+  /tmp/pls-m6-testenv/bin/python src/pmolfese/tests/pls_audit/release_checks.py \
+  --make-bin src/3dPLS --make-adapters src/pmolfese/tests/bin \
+  --cmake-bin build/macos-arm64/targets_built/3dPLS \
+  --cmake-adapters build/macos-arm64/src/pmolfese/tests/bin \
+  --out /tmp/pls-m6-release-audit-v2
+```
+
+Choose a fresh output directory when rerunning. Reports/logs are under
+`/tmp/pls-m6-release-audit-v2/`; build logs are
+`/tmp/pls-m6-release-{make,cmake}-build.log` and the final help/schema rebuild
+logs are `/tmp/pls-m6-release-{make,cmake}-final-build.log`. CTest's log is
+`/tmp/pls-m6-release-ctest.log`. The initial failing schema test is retained
+at `/tmp/pls-m6-schema-before.log`.
+
+### Reproducible synthetic benchmark
+
+`benchmark_release.py` records end-to-end process wall time and per-child
+peak RSS using `wait4`, with startup/I/O included and setup, oracle checks
+and warm-up excluded. Seed 2026120111 creates 1,024 retained voxels, either
+64 single-condition behavioral subjects with three Y columns or 32 task
+subjects with three conditions (96 rows). There are three repetitions per
+build for fit-only, 99-draw percentile and 39-by-39 nested bootstrap workloads:
+**36 measured runs**, all passing output agreement. Both builds replay the
+same saved mappings; order alternates between repetitions. The unchanged
+existing fit oracles validate the reference fit before timing.
+
+Local configurations: GCC 14.4.0 Make (`-O1`) and Homebrew Clang 23.1.5 CMake
+(`-O3`); full flags, binary hashes, platform and thread settings are recorded
+with the results. OMP/OpenBLAS/VECLIB thread settings are all one. CPU brand
+lookup was unavailable under the sandbox; architecture is ARM64.
+
+| Workload | Make median seconds / MiB peak RSS | CMake median seconds / MiB peak RSS |
+| --- | ---: | ---: |
+| Behavior fit | 0.097 / 11.48 | 0.088 / 6.92 |
+| Behavior percentile, 99 | 0.197 / 12.22 | 0.172 / 7.70 |
+| Behavior nested, 39 x 39 | 1.463 / 13.03 | 1.206 / 8.38 |
+| Task fit | 0.094 / 11.67 | 0.088 / 7.06 |
+| Task percentile, 99 | 0.128 / 12.69 | 0.114 / 7.94 |
+| Task nested, 39 x 39 | 0.502 / 13.33 | 0.372 / 8.73 |
+
+These are small-workload measurements, **not an optimization speedup claim,
+whole-brain scaling estimate or interval calibration**. At the deliberately
+small timing counts, all three behavioral nested intervals have unresolved
+tails; both task intervals are defined. Those outcomes are retained in the
+report, with no clipping, redraw or fixture replacement. Numerical flags are
+zero in both nested fixtures. Full-count correctness is checked separately
+above; coverage evidence remains Sections 28–29.
+
+Artifacts: `/tmp/pls-m6-benchmark-v1/{protocol.json,report.json}` and
+`/tmp/pls-m6-benchmark-build-info.json`. Reproduce with the benchmark script's
+`--make-bin`, `--cmake-bin`, `--build-info` and a fresh `--out` directory;
+the build-info JSON records the actual compiler versions and flags. Full
+commands, all raw timings and min/max summaries are retained in the report.
+
+### Outstanding at the end of this pass (updated by Section 31)
+
+1. **Linux Make/CMake validation.** No Docker, Podman, Colima or Lima runtime
+   is available on this macOS host. No Linux execution or build parity is
+   claimed. Run the focused builds/aggregate audit on an available Linux host.
+2. **Main-suite integration.** The new synthetic contract and aggregate
+   runner are durable under the user's PLS tests, but integration into
+   `tests/scripts/test_3dPLS.py` and shared registration remains open. Likely
+   future files are that PLS test and `tests/CMakeLists.txt`; inspect the
+   existing pytest fixtures before deciding whether any other file is needed.
+3. **Pinned public-data comparison.** Record an accessible dataset release,
+   preprocessing recipe, comparison implementation and estimator conventions.
+   Synthetic oracle/prototype parity does not satisfy this item.
+4. **Final release documentation/history and review.** Finish the broader
+   help/interpretation review, add the maintainer's history entry in the
+   appropriate authored history file, and review the complete release diff
+   after the remaining checks. The focused schema/help review and synthetic
+   benchmark above are complete, but are not a final release approval.
+
+No shared registration, packaging, other authors' source, or unrelated tests
+were edited in this pass. M7/M8 remain unstarted. The program version remains
+M5f until the M6 release criteria are met.
+
+## 31. M6 main-suite PLS integration (2026-12-01)
+
+The user authorized the main-suite PLS test and its registration. This closes
+Section 30's main-suite integration item. Edits are limited to the new
+`tests/scripts/test_3dPLS.py`, the PLS block in `tests/CMakeLists.txt`, this plan
+and the PLS audit manifest. No program source, existing numerical assertion,
+tolerance, bootstrap count, degeneracy rule or reference output changed.
+
+### Registered coverage
+
+The new pytest entry point has nine individually reported synthetic contracts:
+behavioral fits, task/fixed contrasts, permutation replay, null statistics,
+percentile bootstrap, cone bootstrap, nested bootstrap, grouped evaluation,
+and release schemas/undefined values. It invokes the existing audit scripts
+unchanged in separate interpreters, preserving their independent oracles and
+temporary NIfTI/table helpers without duplicating numerical checks. Per-case
+logs record the executable, version, interpreter, command and audit output.
+`AFNI_PLS_BIN` selects an explicit executable; otherwise it uses `3dPLS` on
+PATH. An invalid explicit path fails rather than falling back. Inherited
+`PYTHONOPTIMIZE` is removed from child environments so it cannot disable the
+audits' assertions. OMP/OpenBLAS/VECLIB thread settings remain one.
+
+CTest keeps all ten existing PLS registrations and adds four using the same
+new entry point: `3dPLS:bootstrap-cone`, `3dPLS:nested`, `3dPLS:evaluation`,
+and `3dPLS:release-schema`. They use `$<TARGET_FILE:3dPLS>` and carry the
+`3dPLS;numeric;integration` labels. Direct execution uses `--bin` and `--case`
+and does not require pytest or the broader AFNI fixture setup. NumPy and
+SciPy remain audit dependencies. The long coverage studies remain under
+`src/pmolfese/tests/pls_audit/` and are not run by these main-suite cases.
+
+### Validation
+
+- Focused Make and CMake builds of `3dPLS` and all four adapters succeeded;
+  CMake regenerated its registration. No Make source/link rule needed changing
+  because this adds Python tests, not a compiled target.
+- **14/14 PLS CTest tests passed**, including all ten existing registrations.
+- **9/9 pytest tests passed against Make and 9/9 against CMake**, with zero
+  failures, errors or skips. Both runs loaded the normal, unchanged AFNI
+  `conftest.py`. They used the existing Python 3.9 environment (pytest 8.4.2,
+  NumPy 1.26.4, SciPy 1.13.1), separate `/tmp` output roots and the already
+  fetched DataLad checkout required by the global harness. The PLS cases
+  themselves use synthetic data and do not fetch or compare stored outputs.
+- CTest used its configured Python 3.13/NumPy/SciPy environment. These checks
+  therefore also exercise the entry point with both local test environments.
+- Verified that an invalid explicit binary fails and that an executable
+  returning success without producing PLS outputs still fails its audit.
+- Black 20.8b1 and the existing autopep8 check passed for the new file;
+  `git diff --check` passed. All source hashes recorded in Section 30's
+  release manifest remain unchanged. No unrelated tests were edited.
+
+Typical main-suite use from the repository root:
+
+```sh
+AFNI_PLS_BIN=/absolute/path/to/rebuilt/3dPLS \
+  python -m pytest -v tests/scripts/test_3dPLS.py
+ctest --test-dir build/macos-arm64 -L 3dPLS --output-on-failure
+# Direct entry point, independent of the global pytest fixture setup:
+python tests/scripts/test_3dPLS.py --bin /absolute/path/to/rebuilt/3dPLS \
+  --case release-schema
+```
+
+Local logs are `/tmp/pls-m6-main-suite-{make,cmake}-build.log`,
+`/tmp/pls-m6-main-suite-ctest.log` and
+`/tmp/pls-m6-main-suite-pytest-{make,cmake}.log`. Pytest XML and per-case logs
+are under `/tmp/pls-m6-main-suite-pytest-{make,cmake}/`. The manifest records
+the exact local commands, binary hashes and results. The unrelated
+whole-repository suite and long coverage confirmation were not rerun.
+
+### Still outstanding for M6
+
+1. Linux Make/CMake validation; no Linux runtime is available on this host.
+2. An accessible public-data comparison with a pinned dataset release,
+   preprocessing recipe and comparator/estimator conventions.
+3. Final help/interpretation documentation, maintainer history entry and
+   review of the complete release diff after the remaining checks.
+
+M6 remains in progress. The scoped M5 calibration, focused macOS audit,
+synthetic benchmark and main-suite integration are complete. M7/M8 have not
+started, and the program version remains M5f.
+
+## 32. Planned formal group comparisons (2026-12-01)
+
+**Status: proposed design, not implemented or calibrated.** The user requested
+this planning extension and clearer syntax. The existing `Group` column does
+not provide a group-difference test: task fitting removes group means, and
+behavioral fitting stacks within-cell associations. Existing `-permute_test`
+tests condition effects or X–Y pairing, not equality between groups. Neither
+significance in one group but not another, overlapping/non-overlapping U
+intervals, nor a difference between separately fitted LVs is a valid substitute
+for the requested comparison.
+
+This section is a separate GC work package after the current M6 scope. It does
+not claim that the M4/M5 calibration transfers to these hypotheses. Freeze the
+contracts and independently validate the research estimator/test before adding
+production inference options. All syntax below is a preferred proposal to be
+reviewed at GC0, not a command supported by the present binary.
+
+### 32.1 Estimands: three distinct questions
+
+Let `M[g,c,v]` be the group/condition mean at voxel `v`; `a[g]` a prespecified
+group contrast with sum zero; `w[c]=1/C` equal condition-averaging weights; and
+`b[c]` a prespecified condition contrast with sum zero. Subjects are independent
+between groups; all repeated observations of one subject stay together.
+
+| Comparison | Effect to estimate | Null hypothesis |
+| --- | --- | --- |
+| Group main effect | `D[v] = sum_g a[g] sum_c w[c] M[g,c,v]` | `D[v]=0` jointly across the fixed analysis mask |
+| Group x condition | `D[v] = sum_g a[g] sum_c b[c] M[g,c,v]` | The specified within-subject condition effect is equal across the contrasted groups: `D=0` |
+| Brain–behavior association difference | `D[c,j,v] = sum_g a[g] R[g,c,j,v]`, with `R` the within-cell correlation or covariance between behavior `j` and voxel `v` | `D=0` jointly across the selected conditions, behaviors and mask |
+
+For means, first form each subject's condition average or condition contrast;
+then compare group means of those subject vectors. This preserves within-subject
+covariance and makes clear that repeated rows are not additional subjects.
+A group main effect is a marginal effect with equal condition weights, even
+when group sizes differ. It is not a condition-specific/simple group effect.
+Group-by-condition differences may be present while that marginal effect is
+zero; label this explicitly. Initial support requires complete condition
+profiles. Missing cells, unequal within-subject schedules, covariates and
+alternative averaging weights need separate estimands/validation.
+
+For association differences, compute `R` separately within every group/cell
+using the selected `-normalization correlation|covariance`. Preserve the
+condition axis; do not average correlations across conditions or pool rows.
+Correlation equality and covariance equality are different nulls, especially
+when groups have different marginal scales. This is not regression-slope
+equality, a comparison of unit-U weights, or a test of whether two groups
+share the same strongest LV. Initial confirmatory targets are the complete
+specified effect vectors/matrices. Named simple effects, association-by-condition
+contrasts, all-group omnibus models and tests of individual ordered LVs are
+separate additions, not implied by these three targets.
+
+### 32.2 Preferred syntax: factor-wise inline comparisons
+
+Use explicit comparison options with a name and one expression per factor,
+retaining the familiar `SYM:` grammar. A group name and a condition name are
+resolved against their own table columns; the user need not expand a Cartesian
+product of group/condition labels.
+
+```sh
+# Proposed new mean-comparison mode; common input/mask/prefix options omitted.
+# Patients minus controls, averaged equally across all conditions:
+-mode group \
+  -compare_group patients_vs_controls 'SYM: +patients -controls'
+
+# (Patients A-B) minus (controls A-B):
+-mode group \
+  -compare_interaction group_by_task \
+    'SYM: +patients -controls' 'SYM: +A -B'
+
+# Difference in within-cell brain–behavior correlations, across the chosen Y
+# columns and every condition jointly (not a pooled correlation):
+-mode behavior -behav Memory,RT -normalization correlation \
+  -compare_association association_difference 'SYM: +patients -controls'
+
+# Weighted multi-group contrasts, once the robust method is validated:
+-mode group \
+  -compare_group patients_vs_controls \
+    'SYM: +patients -0.5*control1 -0.5*control2'
+
+# Proposed explicit inference request; estimates alone remain descriptive:
+-compare_test robust -compare_draws 9999 -compare_seed 42 \
+  -compare_save group_null.txt
+```
+
+The preferred new `-mode group` keeps mean-comparison semantics separate from
+the current within-group task decomposition. It permits one condition for a
+group main effect; interactions require at least two. It requires a `Group`
+column with at least two participating groups, and rejects `-behav` and
+behavioral normalization options. Group/interaction comparisons may coexist
+in this mode. Association comparisons require `-mode behavior` and `-behav`.
+The original behavioral fit can still be reported descriptively, but its
+global p-value is never relabeled as a group-comparison p-value. No SVD across
+a collection of user contrasts may rotate or redefine their hypotheses.
+
+Parser/reporting contract to freeze before implementation:
+
+- Comparison options are repeatable with unique names. Parse two separate
+  arguments for an interaction; the resulting cell coefficients are
+  `a[g]*b[c]`. For a main effect they are `a[g]/C`. Quoted labels, e.g.
+  `"SYM: +'patient group' -'control group'"`, follow the existing token rules.
+- Preserve supplied coefficient scale in raw effect maps: `+patients -controls`
+  yields the actual difference, and the interaction yields the actual
+  difference of differences. Do not silently apply the existing `-contrast`
+  unit-L2 normalization to these new effect estimates. Export original and
+  expanded coefficients; any internally scaled statistic must be equivalent
+  and record its transformation. Uniform scaling changes raw effects, not a
+  two-sided studentized p-value; reversing all signs reverses the effect map.
+- Require finite coefficients, nonzero expressions, zero sum per contrast
+  factor and at least two nonzero levels. Unmentioned levels have zero weight.
+  Unknown/ambiguous/repeated terms and duplicate names are errors. Allow
+  linearly dependent *distinct* named hypotheses (e.g. three pairwise group
+  comparisons); Holm correction counts every requested hypothesis. Do not
+  impose a fictitious full-rank multi-contrast model or silently drop tests.
+- Before fitting, print each comparison as a readable sentence, participating
+  group sizes, condition averaging/contrast, expanded cell coefficients,
+  normalization, null method and correction family. Save that same design in
+  JSON. A dry-run/design-only route should expose this expansion for review.
+- Keep `-mode task -contrast NAME 'SYM: ...'`, its normalization and all current
+  outputs unchanged. The equivalent four-cell descriptive interaction remains
+  available there. Do not infer new group tests from old contrast expressions.
+- New inference uses `-compare_test exchangeable|robust`, explicit draw/seed
+  options and `-compare_save`/`-compare_load`; plan a separate exact-enumeration
+  option for eligible exchangeable cases. No inference-method default. Initial
+  comparison runs reject simultaneous old `-permute_test` inference, so the
+  two nulls cannot be confused. Descriptive legacy fits remain supported.
+
+### 32.3 Inference contracts to establish before production
+
+**Exchangeable route: narrow, explicitly declared scope.** For a two-group
+mean comparison, exchange group labels of the subject-level averages; for an
+interaction, labels of the subject-level condition-contrast vectors. Retain
+group sizes and complete subject identities. This requires exchangeability
+of those vectors (or a justified randomization design), not merely equality
+of their means. In particular, arbitrary interaction-null data can have real
+group and condition main effects: the resampling must target the transformed
+condition effect, not shuffle raw repeated rows. For association differences,
+an exact raw-label route requires exchangeable *paired* X/Y subject profiles;
+move X and Y together, recompute cell means/scales and correlations/covariances,
+and never shuffle Y against X. Equal correlations alone do not imply that
+exchangeability condition. Initial exchangeable support should be pairwise;
+general weighted group contrasts under a partial null require the robust route
+or another separately justified method.
+
+The statistical distinction between identical distributions and equality of
+selected parameters is essential here; a naive permutation test need not test
+the latter correctly. Studentization can support asymptotically robust tests
+under additional conditions, which must be established for our estimator and
+dimension regime. [Chung and Romano, 2013](https://arxiv.org/abs/1304.5939).
+
+**Robust route: the research priority for unequal groups/distributions.** Derive
+a null-centered, studentized subject-level multiplier/wild bootstrap or an
+appropriately studentized permutation test for each estimand. The preferred
+prototype is a group-wise influence-function multiplier construction: estimate
+each subject's joint contribution to the mean/covariance/correlation estimator,
+center contributions within group, use the same multiplier for all that
+subject's conditions, voxels and behaviors, and construct null-centered
+contrast replicates. Derive the correlation influence function with estimated
+means and variances; it is not just the covariance formula on fixed z-scores.
+Validate that derivation independently (analytic cases, numerical perturbations,
+and a second implementation). Freeze the multiplier distribution, finite-sample
+variance correction and whether studentization is fixed or recomputed before
+confirmation. An ordinary uncentered bootstrap of the observed group difference
+is not a null test. This paragraph is a candidate algorithm, not a validity
+claim; do not implement a `robust` production switch until GC1 passes.
+
+A useful scalar benchmark for the research is the diagonal-studentized energy
+`T = sum_l (D[l]/SE(D[l]))^2` over the declared coordinates, with covariance
+across coordinates represented by joint resampling. For means/interactions,
+check `Var(D[l]) = sum_g a[g]^2 S_g[l,l]/n_g` using subject-level summaries.
+It avoids inverting a voxel-by-voxel covariance when `p >> n`. It still needs
+theory/simulation for the proposed dimensionality and moments; avoiding an
+inverse does not establish high-dimensional validity. Compare candidate raw
+norm and studentized statistics in development, then freeze one for each
+enabled method. Record their units/scale sensitivity. Do not pick whichever
+statistic has the smallest p-value for the user's data. Full Mahalanobis or
+regularized alternatives require independent tuning/inference contracts.
+
+**Nuisance and dependence are separate gates.** Initially support independent
+subjects with complete profiles and no nuisance adjustment. Site, family,
+matched-pair and longitudinal-between-subject dependence require declared
+exchangeability/cluster restrictions and adequate independent clusters; neither
+the `Group` column nor CV folds supply those restrictions. Reject requests for
+unsupported adjustments/blocks. Later residual-based GLM methods must preserve
+the other effects under the tested null, refit appropriate nuisance terms,
+handle variance groups and be validated for each contrast. Residualization
+alone does not justify a shuffle. The GLM framework provides design guidance,
+not automatic validation of this multivariate PLS extension.
+[Winkler et al., 2014](https://pmc.ncbi.nlm.nih.gov/articles/PMC4010955/).
+
+### 32.4 Endpoints, multiplicity, degeneracy and output contract
+
+- One primary whole-mask p-value per named comparison, testing `D=0` jointly
+  across its declared coordinates. For associations this includes the selected
+  behavior and condition axes. Report unadjusted and **Holm-adjusted** p-values
+  across all requested comparison names in the run, including mixed main
+  effects/interactions. This avoids assuming subset pivotality for a max-T
+  shortcut. Separate runs are not automatically one corrected family; help
+  must say so. Per-voxel, per-behavior, per-condition, ordered-LV and post hoc
+  selected-score p-values are outside the first scope.
+- Exact eligible tests include every distinct label assignment once and count
+  ties conservatively. Random permutation p-values use the established
+  plus-one convention; robust-bootstrap p-values also record finite-draw tail
+  counts/Monte Carlo uncertainty, but must not be advertised as finite-sample
+  exact merely because a plus-one correction is used. Calibrate the selected
+  tie rule and draw counts. Store method, null, independent unit, support,
+  statistic, correction family and assumptions beside every result.
+- Fix the input mask/feature eligibility policy in advance and reproduce all
+  label-dependent fitting/selection in the null when required. Derive which
+  screening operations are invariant under the exact scheme. Current
+  within-group constant-feature exclusion cannot simply be assumed invariant
+  to new group relabeling. Avoid zero-filling a resample's undefined association
+  or allowing resamples to test different voxel sets. GC0 must settle this
+  before exactness claims; the initial conservative route is to make the
+  comparison undefined if any required statistic cannot be evaluated.
+- Zero variance/SE, constant Y, nonfinite values, singular variance estimates
+  and unsupported sample sizes have named invalidity reasons. No epsilon SE,
+  clipped statistic, dropped failed draws or redraw-until-valid. If any required
+  null draw is undefined, return no p-value for that comparison and retain
+  diagnostic counts. Keep undefined hypotheses in the declared multiplicity
+  family; internally using p=1 for Holm bookkeeping must not turn their
+  reported p-value into a valid result. Test this behavior under partial nulls.
+- Raw fixed effects do not require LV matching. If an optional SVD summarizes
+  an association-difference matrix, repeated/near-tied LVs identify only a
+  subspace: retain the existing explicit gap/rank/matching flags for any
+  mode-specific stability output. A defined basis-invariant global effect
+  statistic may coexist with undefined individual LV directions. Never rotate
+  a permutation fit toward the observed fit to manufacture a test statistic.
+- Existing BSRs and nested U intervals remain uncertainty for their original
+  fit, not tests/intervals for these group effects. New effect intervals require
+  a separate coverage gate; bootstrap independent subjects within group,
+  preserve complete profiles and apply the same no-drop/undefined policy.
+  Tied-mode intervals remain undefined. Publish no new group-effect interval
+  until its own target and pointwise/simultaneous family are calibrated.
+- Add separate named comparison effect maps, design/coefficients, statistics,
+  p-value/correction tables, validity/reason fields and resampling diagnostics.
+  Preserve raw units and label each condition/Y axis. Use JSON null for
+  unavailable numbers, explicit text NaN plus validity, and finite map storage
+  with companion validity masks. Raw effects, LV summaries and BSRs receive no
+  unjustified statistic codes. Freeze exact suffixes/schema at GC0; existing
+  file names/schema and inference fields must retain their current meaning.
+- Resampling export/replay needs a versioned, method-specific contract: label
+  assignments for exact/permutation routes or subject multipliers for robust
+  routes, participating subjects/levels, counts, seeds, method and hypothesis
+  ordering. Reuse old index machinery only where its semantics match. Do not
+  reinterpret v1/v2 within-group bootstrap files as between-group null plans.
+
+### 32.5 Independent validation required
+
+**Deterministic/parser oracles.** Use hand-computable two-group/two-condition
+means, unequal group sizes, three-group weighted contrasts and correlation/
+covariance matrices with known targets. Verify factor expansion against an
+explicit cell vector, label/row-order invariance, quoted labels, zero sums,
+coefficient scale and sign, single-condition group tests, rejection paths and
+all map/metadata identities. Test all-pairwise contrasts without imposing
+linear independence. In low dimensions, check mean/interactions against the
+corresponding univariate Welch/GLM contrast calculations under matched design
+and variance assumptions. Validate association effects against independently
+computed cell correlations/covariances, not only another PLS decomposition.
+
+**Exact and explicit-draw references.** Exhaust all assignments in tiny eligible
+two-group designs, preserving sizes and subject profiles; compare statistics,
+tail counts, ties, identity handling and p-values to a separate enumerator.
+For robust tests, replay identical multipliers in independent scalar and
+vectorized research implementations, then in C. Test that changing group
+means alone does not create an interaction, that genuine condition effects
+can coexist with a null interaction, and that equal nonzero associations are
+not mistaken for a null of no association. Verify failure propagation,
+allocation/error paths, deterministic replay and independent-unit accounting.
+
+**Freeze a new calibration manifest before production.** Include:
+
+1. All three estimands; correlation and covariance separately; one and several
+   behaviors; one/two/multiple conditions; two and three groups; balanced and
+   1:2/1:4 sample-size ratios; small, moderate and large independent group sizes.
+2. Complete null and partial null: nonzero group main effects under null
+   interactions, real condition effects with equal group responses, equal
+   nonzero associations with different means/scales, and mixtures of true and
+   false named hypotheses for strong familywise-error checks.
+3. Unequal group variances/covariance structures and within-subject correlations,
+   skewed and heavy-tailed distributions with the method's required moments,
+   high voxel correlation, `p<n`, `p≈n`, `p>>n`, weak and strong planted effects.
+   Finite-moment assumptions and the permitted dimension/sample-size regime
+   must be explicit. Include outside-assumption stress cases as such, not as
+   claimed supported cases. Verify exact-route limitations rather than silently
+   labeling heteroscedastic parameter-null examples exchangeable.
+4. Constant/near-constant variables, zero effect, zero SE, rank loss, repeated
+   singular values, ambiguous matching and invalid null draws. Report both
+   the error rate among defined tests and the unconditional rejection rate,
+   plus the undefined rate. A procedure that avoids false positives by making
+   ordinary datasets undefined has not passed a usability gate.
+
+Proposed new-test acceptance protocol to freeze at GC0: independent development
+and confirmation seeds; at least 10,000 datasets per regular null scenario,
+with the final count determined prospectively for the number of endpoints.
+At alpha .01/.05/.10, require family-adjusted one-sided 99% Clopper–Pearson
+upper bounds on rejection/FWER no greater than alpha plus .005/.01/.015,
+respectively; also flag inflation when the corresponding lower bound exceeds
+alpha. Report complete intervals and conservatism. Require at most 1% undefined
+tests in the predeclared regular family; intentionally degenerate fixtures
+must meet their exact expected failure behavior instead. Demonstrate increasing
+power with increasing prespecified effect/sample size and nontrivial power
+in a frozen strong-effect positive control. If intervals are added, preregister
+their separate coverage/width/undefined gates before confirmation.
+
+These are prospective gates for a **new** inference family, not changes to
+the existing M4/M5 thresholds. Freeze numeric settings, scenario inclusion,
+statistic, multiplicity, failure policy and analysis code before confirmation.
+If a candidate fails, diagnose it and run fresh confirmation after a justified
+method change; do not loosen the gate, drop failing scenarios or treat a
+successful small smoke test as calibration. Restrictions learned during
+development must be explicit before confirmation, not chosen after seeing
+which confirmation datasets fail.
+
+**Production regression/release checks.** After research passes, compare C
+and independent references on identical explicit assignments/multipliers,
+including every invalidity case; run Make/CMake on macOS and Linux, sanitizer
+and allocation-failure checks, and the existing PLS tests without weakened
+assertions. Add small synthetic main-suite contracts plus extended calibration
+scripts. Validate joint inference over the requested hypotheses, not just each
+test in isolation. Use a pinned accessible public-data illustration with a
+matched model/reference, never as a replacement for null calibration.
+
+### 32.6 Implementation order and expected files
+
+- **GC0: freeze design.** Review the proposed CLI, matrices/effect units, null
+  assumptions, feature policy, output schema, correction family and calibration
+  manifest. Audit reusable resampling APIs. No production inference yet.
+- **GC1: independent research.** Derive/test the subject-level mean and
+  association influence calculations; compare exact and robust candidates;
+  complete the frozen null/FWER/undefined/power confirmation. Each method and
+  estimand needs its own passing evidence. This stage precedes C implementation.
+- **GC2: group means and interactions.** Implement parsing, effect estimates,
+  separately validated null routes, replay and corrected reporting. Run the
+  independent parity and existing regressions before enabling inference.
+- **GC3: association differences.** Add separately gated correlation/covariance
+  comparisons with joint condition/Y axes and correct refitting/studentization.
+  Do not infer their validity from GC2's mean tests.
+- **GC4: uncertainty and release.** Add effect intervals only after their own
+  confirmation; complete documentation and cross-platform release checks.
+  Optional LV-specific inference, nuisance models and dependent-subject designs
+  remain separately gated extensions.
+
+Expected authored files: `src/3dPLS.c`, `src/thd_pls.c/.h`, the PLS unit/audit
+tests and manifest, `tests/scripts/test_3dPLS.py`, this plan, and the maintainer's
+history file. Shared registration may require `tests/CMakeLists.txt`; change
+Make/CMake source lists only if actual new compiled files require it. Inspect
+`thd_permute` and other shared helpers read-only first. Broader helper changes
+need an explicit ownership/scope check and regressions for their existing
+callers; do not duplicate their code merely to avoid that decision.
+
+Methodological references for the contract review include the two papers
+linked above and the primary report
+[DiCiccio and Romano, Robust Permutation Tests for Correlation and Regression
+Coefficients](https://statistics.stanford.edu/technical-reports/robust-permutation-tests-correlation-and-regression-coefficients).
+These motivate required assumptions and further derivation; they are not
+evidence that our proposed high-dimensional/repeated-condition implementation
+already satisfies them.
+
+Planning validation for this update: reviewed the current task/behavior help,
+contrast and permutation contracts, M4/M5 failure policies and release checklist;
+checked the methodological sources; reviewed the plan diff. No executable,
+test, inference threshold or existing release status changed. M6's outstanding
+Linux validation, public-data comparison and final release documentation/review
+remain as listed in Section 31.

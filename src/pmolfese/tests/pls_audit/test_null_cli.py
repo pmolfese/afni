@@ -16,7 +16,7 @@ def verify(stem, maps, x, y, subjects, groups, conditions, mode, norm, exact):
     """Independent full-spectrum null statistics and identity-inclusive counts."""
     meta=json.loads(Path(str(stem)+".json").read_text())
     info=meta["inference"]
-    assert info["calibration"]=="M4d_pending" and info["confirmatory_family"]=="omnibus_only"
+    assert info["calibration"]=="M4d_gaussian_v1" and info["confirmatory_family"]=="omnibus_only"
     assert not info["contrast_tests"] and not info["voxelwise_tests"] and not info["rank_cutoff_applied"]
     assert info["is_exact"]==exact and info["n_arrangements"]==len(maps)
     assert info["failed_fits"]==0 and info["identity_counted_once"]
@@ -120,8 +120,7 @@ def audit(args,root):
     _,_,meta=verify(stem,read_indices(pf,subjects,groups,conditions),x,y,subjects,groups,conditions,"task",None,True)
     assert [v["p_value"] for v in meta["inference"]["endpoints"]]==[0.5,0.5]
     passed("analytic tiny task: exact denominator, positive/negative pattern ties")
-    contrast=root/"contrast.txt";contrast.write_text("Group Condition difference\nAll a 1\nAll b -1\n")
-    stem=invoke("task",None,["-permute_load",pf,"-permute_test","-contrasts",contrast])
+    stem=invoke("task",None,["-permute_load",pf,"-permute_test","-contrast","difference","SYM: +a -b"])
     _,_,meta=verify(stem,read_indices(pf,subjects,groups,conditions),x,y,subjects,groups,conditions,"task",None,True)
     assert Path(str(stem)+".contrasts.1D").exists() and not meta["inference"]["contrast_tests"]
     passed("descriptive contrasts coexist with global tests without contrast p-values")
@@ -159,7 +158,7 @@ def audit(args,root):
     passed("explicit opt-in, mapping-only compatibility and inference-output protection")
     help_text=run(exe,["-help"]).stdout
     assert "Subj Memory RT InputFile" in help_text and "Subj Condition InputFile" in help_text
-    assert "Example 1" in help_text and "Example 2" in help_text and "M4d calibration is pending" in help_text
+    assert "Example 1" in help_text and "Example 2" in help_text and "M4d calibration: 12 Gaussian null scenarios" in help_text
     passed("help includes behavioral/task data tables and replay instructions")
     return dict(binary=str(exe),checks=checks,calibration="not performed")
 

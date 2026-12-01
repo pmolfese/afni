@@ -179,7 +179,8 @@ def audit(args, root):
         passed("retained-only maps/scores with full spectrum")
     # Invalid command/design/data errors must not produce partial analyses.
     original=tf.read_text()
-    failures = [([], [], "exactly one"), (["-mask",str(maskfile),"-automask"],[],"exactly one"),
+    failures = [([], [], "-mask DSET is required"), (["-mask",str(maskfile),"-automask"],[],"unsupported"),
+                (["-automask"],[],"unsupported"),
                 (None,["-rank_tol","nan"],"rank_tol"), (None,["-nperm","5"],"unsupported")]
     for k,(ma,extra,message) in enumerate(failures):
         stem=root/f"bad_options{k}"; invoke(stem,extra=extra,maskargs=ma,good=False,contains=message)
@@ -303,24 +304,9 @@ def audit(args, root):
     stem=root/"tied"; invoke(stem); check_fit(stem,fit,ids,["All"]*4,["All"]*4,mask)
     passed("zero cross-covariance and tied-subspace behavior")
 
-    # Automask uses only selected rows and excludes all-zero features.
-    shape=(20,20,20); coords=np.indices(shape); dist=((coords-9.5)**2).sum(axis=0)
-    blob=np.where(dist<49,100.,0.).reshape(-1,order="F")
-    x=np.array([blob*(1+0.02*i) for i in range(6)],dtype=np.float32)
-    x[:,4210]=0; y=np.column_stack((np.arange(6),np.arange(6)**2)).astype(np.float32)
-    write_matrix(xf,np.vstack((x,np.full(len(blob),10000.))),shape)
-    table(tf,xf,y); stem=root/"auto"; invoke(stem,maskargs=["-automask"])
-    meta=json.loads(Path(str(stem)+".json").read_text()); am,_=read_map(str(stem)+".mask.nii.gz")
-    assert 0<meta["n_mask"]<len(blob) and meta["automask_nonfinite_excluded"]==0
-    assert am[4210,0]==0 and not am[blob==0].any()
-    if args.automask_bin:
-        mean=np.abs(x).mean(axis=0)
-        meanfile=root/"mean.nii"; write_matrix(meanfile,mean[None,:],shape)
-        ref=root/"refmask.nii"
-        run(Path(args.automask_bin).resolve(strict=True),["-prefix",ref,meanfile])
-        expected,_=read_map(ref); expected[4210,0]=0; expected[blob==0]=0
-        assert np.array_equal(am,expected)
-    passed("selected-row mean-absolute automask and all-zero exclusion")
+    help_text=run(exe,["-help"]).stdout
+    assert "-automask" not in help_text and "Required analysis mask" in help_text
+    passed("required explicit mask, rejected removed option, and help")
 
     if args.pyls_root:
         sys.path.insert(0,str(Path(args.pyls_root).resolve(strict=True)))
@@ -350,7 +336,6 @@ def audit(args, root):
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bin",required=True)
-    parser.add_argument("--automask-bin")
     parser.add_argument("--pyls-root")
     parser.add_argument("--report")
     args=parser.parse_args()

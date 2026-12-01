@@ -383,6 +383,19 @@ SurfClust: SUMA_SurfClust.c
 	${CC} -DSUMA_COMPILED ${CCOPT} ${SUMA_MDEFS} ${WARNOPT} -o $@ ${AFNI_OBJS} ${AFNI_3dOBJS} \
          SUMA_SurfClust.c ${SUMA_INPATH} ${SUMA_LINK_PATH} ${SUMA_SHARED_LOPTS} ${SUMALIBLIST} ${AFNILIB} ${ZLIB} ${SUMA_LINK_LIB}
 
+# Invoked by the parent 3dMVPA target with its common objects and compiler.
+# Surface variants must not replace the non-SUMA objects used by other tools.
+../3dMVPA_suma.o: ../3dMVPA.c $(addprefix ../,$(MVPA_HDRS)) $(wildcard SUMA_*.h) ../Makefile.INCLUDE SUMA_Makefile_NoDev
+	$(MVPA_CCOMP) -DUSE_SUMA -DSUMA_COMPILED $(SUMA_MDEFS) -c -o $@ $< $(SUMA_INPATH)
+
+../thd_patterns_suma.o: ../thd_patterns.c $(addprefix ../,$(MVPA_HDRS)) $(wildcard SUMA_*.h) ../Makefile.INCLUDE SUMA_Makefile_NoDev
+	$(MVPA_CCOMP) -DUSE_SUMA -DSUMA_COMPILED $(SUMA_MDEFS) -c -o $@ $< $(SUMA_INPATH)
+
+../3dMVPA: ../3dMVPA_suma.o ../thd_patterns_suma.o $(addprefix ../,$(MVPA_SUPPORT_OBJS) $(MVPA_LINK_DEPS)) $(SUMALIBLIST) $(AFNI_OBJS) $(AFNI_3dOBJS)
+	$(MVPA_CCOMP) -o $@ ../3dMVPA_suma.o ../thd_patterns_suma.o \
+	  $(addprefix ../,$(MVPA_SUPPORT_OBJS)) $(AFNI_OBJS) $(AFNI_3dOBJS) \
+	  $(SUMA_LINK_PATH) $(SUMA_SHARED_LOPTS) $(SUMALIBLIST) $(AFNILIB) $(ZLIB) $(SUMA_LINK_LIB)
+
 SurfClustSim: SUMA_SurfClustSim.c SUMA_SurfACF.h
 	$(RM) $@
 	${CC} -DSUMA_COMPILED ${CCOPT} ${OMPFLAG} ${SUMA_MDEFS} ${WARNOPT} -o $@ ${AFNI_OBJS} ${AFNI_3dOBJS} \

@@ -586,6 +586,24 @@ if(ENABLE_TESTS)
   target_link_libraries(thd_pls_unit PRIVATE eispack m)
   add_test(NAME thd_pls:unit COMMAND thd_pls_unit)
   set_tests_properties(thd_pls:unit PROPERTIES LABELS "3dPLS;numeric;unit")
+  add_executable(thd_pls_calibration
+    ${CMAKE_SOURCE_DIR}/src/pmolfese/tests/pls_audit/calibration_driver.c
+    ${CMAKE_SOURCE_DIR}/src/thd_pls.c
+    ${CMAKE_SOURCE_DIR}/src/thd_linalg.c
+    ${CMAKE_SOURCE_DIR}/src/thd_permute.c)
+  target_include_directories(thd_pls_calibration PRIVATE ${CMAKE_SOURCE_DIR}/src)
+  target_link_libraries(thd_pls_calibration PRIVATE AFNI::mri eispack m)
+  set_target_properties(thd_pls_calibration PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/src/pmolfese/tests/bin")
+  add_executable(thd_pls_bootstrap_audit
+    ${CMAKE_SOURCE_DIR}/src/pmolfese/tests/pls_audit/bootstrap_driver.c
+    ${CMAKE_SOURCE_DIR}/src/thd_pls.c
+    ${CMAKE_SOURCE_DIR}/src/thd_linalg.c
+    ${CMAKE_SOURCE_DIR}/src/thd_permute.c)
+  target_include_directories(thd_pls_bootstrap_audit PRIVATE ${CMAKE_SOURCE_DIR}/src)
+  target_link_libraries(thd_pls_bootstrap_audit PRIVATE AFNI::mri eispack m)
+  set_target_properties(thd_pls_bootstrap_audit PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/src/pmolfese/tests/bin")
   # Developer-only binaries stay with pmolfese test artifacts, outside the
   # installed program output directory and inside the separate build tree.
   set_target_properties(thd_linalg_unit thd_pls_unit PROPERTIES
@@ -596,6 +614,18 @@ if(ENABLE_TESTS)
     execute_process(COMMAND ${Python_EXECUTABLE} -c "import numpy"
       RESULT_VARIABLE PLS_NUMPY_STATUS OUTPUT_QUIET ERROR_QUIET)
     if(PLS_NUMPY_STATUS EQUAL 0)
+      add_test(NAME 3dPLS:bootstrap-refit-oracle
+        COMMAND ${Python_EXECUTABLE}
+          ${CMAKE_SOURCE_DIR}/src/pmolfese/tests/pls_audit/test_bootstrap.py
+          --bin $<TARGET_FILE:thd_pls_bootstrap_audit>)
+      set_tests_properties(3dPLS:bootstrap-refit-oracle PROPERTIES
+        LABELS "3dPLS;numeric;unit")
+      add_test(NAME 3dPLS:calibration-smoke
+        COMMAND ${Python_EXECUTABLE}
+          ${CMAKE_SOURCE_DIR}/src/pmolfese/tests/pls_audit/test_calibration.py
+          --bin $<TARGET_FILE:thd_pls_calibration>)
+      set_tests_properties(3dPLS:calibration-smoke PROPERTIES
+        LABELS "3dPLS;numeric;unit")
       add_test(NAME 3dPLS:design-and-svd-oracle
         COMMAND ${Python_EXECUTABLE}
           ${CMAKE_SOURCE_DIR}/src/pmolfese/tests/pls_audit/run_all.py
@@ -603,6 +633,12 @@ if(ENABLE_TESTS)
       set_tests_properties(3dPLS:design-and-svd-oracle PROPERTIES
         LABELS "3dPLS;numeric;unit")
       if(TARGET 3dPLS)
+        add_test(NAME 3dPLS:bootstrap-cli-replay
+          COMMAND ${Python_EXECUTABLE}
+            ${CMAKE_SOURCE_DIR}/src/pmolfese/tests/pls_audit/test_bootstrap_cli.py
+            --bin $<TARGET_FILE:3dPLS>)
+        set_tests_properties(3dPLS:bootstrap-cli-replay PROPERTIES
+          LABELS "3dPLS;numeric;integration")
         add_test(NAME 3dPLS:behavior-cli-oracle
           COMMAND ${Python_EXECUTABLE}
             ${CMAKE_SOURCE_DIR}/src/pmolfese/tests/pls_audit/test_cli.py
@@ -627,6 +663,17 @@ if(ENABLE_TESTS)
             --bin $<TARGET_FILE:3dPLS>)
         set_tests_properties(3dPLS:permutation-null-statistics PROPERTIES
           LABELS "3dPLS;numeric;integration")
+        # Main-suite entry points share the unchanged synthetic PLS audits.
+        # These add M5/M6 coverage without running the long coverage studies.
+        foreach(pls_case bootstrap-cone nested evaluation release-schema)
+          add_test(NAME 3dPLS:${pls_case}
+            COMMAND ${Python_EXECUTABLE}
+              ${CMAKE_SOURCE_DIR}/tests/scripts/test_3dPLS.py
+              --bin $<TARGET_FILE:3dPLS> --case ${pls_case})
+          set_tests_properties(3dPLS:${pls_case} PROPERTIES
+            LABELS "3dPLS;numeric;integration"
+            ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;VECLIB_MAXIMUM_THREADS=1")
+        endforeach()
       endif()
     else()
       message(STATUS "Skipping 3dPLS design/SVD oracle: NumPy is unavailable")

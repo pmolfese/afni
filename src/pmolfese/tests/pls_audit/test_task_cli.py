@@ -20,15 +20,15 @@ import oracle
 from test_cli import read_map, run, table, write_matrix
 
 
-def contrast_table(path, layout, coefficients, names, order=None):
-    """Write arbitrary named row order; numeric coefficient columns stay ordered."""
+def contrast_options(layout, coefficients, names, order=None):
+    """Build named symbolic expressions in arbitrary cell-term order."""
     if order is None:
         order = np.arange(len(layout))[::-1]
-    with path.open("w") as f:
-        out = csv.writer(f, delimiter=" ", lineterminator="\n")
-        out.writerow(["Group", "Condition", *names])
-        for i in order:
-            out.writerow([*layout[i][:2], *[str(v) for v in coefficients[i]]])
+    args=[]
+    for j,name in enumerate(names):
+        terms=[f"{coefficients[i,j]:+.17g}*'{layout[i][0]}/{layout[i][1]}'" for i in order]
+        args += ["-contrast", name, "SYM: " + " ".join(terms)]
+    return args
 
 
 def verify(stem, x, subjects, groups, conditions, mask, coefficient=None, names=None, tol=1e-10):
@@ -97,6 +97,8 @@ def verify(stem, x, subjects, groups, conditions, mask, coefficient=None, names=
     if coefficient is not None:
         ref = oracle.contrasts(fit, coefficient)
         assert meta["contrasts"]["names"] == names
+        assert meta["contrasts"]["input"] == "inline"
+        assert len(meta["contrasts"]["expressions"]) == len(names)
         assert_allclose(meta["contrasts"]["coefficients_cell_by_contrast"], ref["coefficients"], atol=1e-14)
         assert_allclose(meta["contrasts"]["pattern_norm"], ref["norm"], atol=1e-10)
         patterns,header = read_map(str(stem)+".contrast.nii.gz")
@@ -126,12 +128,12 @@ def audit(args, root):
         report["checks"].append(name); print("PASS",name,flush=True)
     rng = np.random.default_rng(20261130)
     mask = np.ones(24,dtype=bool); mask[-2:]=False
-    maskfile,xf,tf,cf = [root/name for name in ("mask.nii","input.nii","rows.txt","contrasts.txt")]
+    maskfile,xf,tf = [root/name for name in ("mask.nii","input.nii","rows.txt")]
     write_matrix(maskfile, mask[None,:].astype(np.int16))
     def invoke(name, contrast=False, extra=(), good=True, contains=None):
         stem=root/name
         opts=["-method","pls","-mode","task","-mask",maskfile,"-prefix",str(stem)+".nii.gz","-dataTable","@"+str(tf)]
-        if contrast: opts += ["-contrasts",cf]
+        if contrast: opts += contrast_args
         run(exe,opts+list(extra),good,contains)
         if not good: assert not list(root.glob(name+".*"))
         return stem
@@ -153,7 +155,7 @@ def audit(args, root):
         write_matrix(xf,x); table(tf,xf,np.empty((len(x),0)),subjects,groups,conditions)
         c=np.zeros((6,3)); c[:3,:2]=[[1,1],[0,-1],[-1,0]]; c[3:,2]=[-1,1,0]
         names=["first minus last","first_minus_second","second_group"]
-        contrast_table(cf,layout,c,names)
+        contrast_args=contrast_options(layout,c,names)
         stem=invoke(case,True); fit,meta,v=verify(stem,x,subjects,groups,conditions,mask,c,names)
         assert not np.any(np.array([cell["centered_mean"] for cell in meta["cells"]])[:,1:3])
         external.append((x[:,mask].astype(float),fit,sizes,v))
@@ -163,34 +165,38 @@ def audit(args, root):
         # Positive rescaling changes nothing; sign reversal must reverse pattern
         # and scores without reorientation, while retaining its norm.
         changed=c*np.array([-13.,1e100,0.01])
-        contrast_table(cf,layout,changed,names,order=rng.permutation(6))
+        contrast_args=contrast_options(layout,changed,names,order=rng.permutation(6))
         flipped=invoke(case+"_flipped",True); verify(flipped,x,subjects,groups,conditions,mask,changed,names)
         before,_=read_map(str(stem)+".contrast.nii.gz"); after,_=read_map(str(flipped)+".contrast.nii.gz")
         assert_allclose(after,before*[-1,1,1],atol=1e-7)
         # Even a heavily truncated task SVD must not truncate fixed patterns.
-        single=c[:,:1]; contrast_table(cf,layout,single,names[:1])
+        single=c[:,:1]; contrast_args=contrast_options(layout,single,names[:1])
         cut=invoke(case+"_cut",True,["-rank_tol","0.9"])
         _,cutmeta,_=verify(cut,x,subjects,groups,conditions,mask,single,names[:1],tol=0.9)
         assert cutmeta["rank"] < meta["rank"]
         after,_=read_map(str(cut)+".contrast.nii.gz"); assert_allclose(after,before[:,:1],atol=1e-7)
         passed(case+": sign/order/scale invariance and contrasts independent of LV truncation")
 
-    # Every invalid contrast table must stop before any scientific output.
-    contrast_table(cf,layout,c,names); original=cf.read_text(); lines=original.splitlines()
-    bad_tables=[("\n".join(lines[:-1])+"\n","missing"),
-                (original+lines[1]+"\n","duplicate"),
-                (original.replace('"group 0"','"unknown group"',1),"unexpected"),
-                (original.replace('"condition 0"','"unknown condition"',1),"unexpected"),
-                (original.replace('"first minus last"','first_minus_second'),"duplicate"),
-                (original.replace("Group Condition","Condition Group"),"Group Condition")]
-    for i,(text,message) in enumerate(bad_tables):
-        cf.write_text(text); invoke(f"bad_table{i}",True,good=False,contains=message)
+    # Invalid symbolic expressions must stop before scientific output.
+    invalid=[(["-contrasts","unused.txt"],"unsupported"),
+             (["-contrast","bad","+A -B"],"SYM:"),
+             (["-contrast","bad","SYM:"],"empty"),
+             (["-contrast","bad","SYM: +unknown -other"],"unknown"),
+             (["-contrast","bad","SYM: condition"],"needs + or -"),
+             (["-contrast","bad","SYM: +nan*cell"],"finite"),
+             (["-contrast","bad","SYM: +'unterminated"],"unmatched")]
+    cell=f"'{layout[0][0]}/{layout[0][1]}'"
+    invalid.append((["-contrast","bad",f"SYM: +{cell} -{cell}"],"repeated"))
+    valid=contrast_options(layout,c[:,:1],["same"])
+    invalid.append((valid+valid,"duplicate contrast name"))
+    for i,(bad_args,message) in enumerate(invalid):
+        invoke(f"bad_inline{i}",extra=bad_args,good=False,contains=message)
     for name,bad,message in [("zero",np.zeros_like(c),"zero"),
          ("dependent",np.column_stack((c[:,0],c[:,0],c[:,2])),"dependent"),
          ("group_main",np.column_stack((np.array([1,1,1,-1,-1,-1]),c[:,1:])),"sum to zero"),
          ("nonfinite",np.full_like(c,np.nan),"finite")]:
-        contrast_table(cf,layout,bad,names); invoke("bad_"+name,True,good=False,contains=message)
-    contrast_table(cf,layout,c,names)
+        contrast_args=contrast_options(layout,bad,names); invoke("bad_"+name,True,good=False,contains=message)
+    contrast_args=contrast_options(layout,c,names)
     for i,extra in enumerate((["-normalization","covariance"],["-behav","y0"],["-centering","grand"])):
         invoke(f"bad_mode{i}",extra=extra,good=False)
     original_rows=tf.read_text(); tf.write_text("\n".join(original_rows.splitlines()[:-1])+"\n")
@@ -205,7 +211,7 @@ def audit(args, root):
     x=np.repeat(np.array([np.arange(24),np.arange(24)+2],dtype=np.float32),3,axis=0)
     layout=oracle.cells(subjects,groups,conditions)
     cc=np.array([[1,1],[0,-1],[-1,0]],dtype=float); nn=["A_C","A_B"]
-    write_matrix(xf,x); table(tf,xf,np.empty((6,0)),subjects,None,conditions); contrast_table(cf,layout,cc,nn)
+    write_matrix(xf,x); table(tf,xf,np.empty((6,0)),subjects,None,conditions); contrast_args=contrast_options(layout,cc,nn)
     zero=invoke("zero",True); verify(zero,x,subjects,groups,conditions,mask,cc,nn)
     assert not np.any(read_map(str(zero)+".contrast.nii.gz")[0])
     # Two orthogonal centered cell patterns yield a tied singular subspace.
@@ -214,16 +220,16 @@ def audit(args, root):
     subjects=[f"s{s}" for s in range(2) for _ in range(4)]; groups=["All"]*8; conditions=list("ABCD")*2
     x=np.zeros((8,24),dtype=np.float32); x[:,0]=[-1,1,-1,1]*2; x[:,1]=[-1,-1,1,1]*2
     layout=oracle.cells(subjects,groups,conditions); cc=np.array([[1,1],[-1,1],[1,-1],[-1,-1]],dtype=float)
-    write_matrix(xf,x); table(tf,xf,np.empty((8,0)),subjects,None,conditions); contrast_table(cf,layout,cc,nn)
+    write_matrix(xf,x); table(tf,xf,np.empty((8,0)),subjects,None,conditions); contrast_args=contrast_options(layout,cc,nn)
     tied=invoke("tied",True); verify(tied,x,subjects,groups,conditions,mask,cc,nn)
     # A valid contrast orthogonal to the task signal has zero response despite
     # nonzero task rank; keep it rather than dropping the requested column.
-    cc=np.array([[1],[-1],[-1],[1]],dtype=float); contrast_table(cf,layout,cc,["no_response"])
+    cc=np.array([[1],[-1],[-1],[1]],dtype=float); contrast_args=contrast_options(layout,cc,["no_response"])
     no_response=invoke("no_response",True); verify(no_response,x,subjects,groups,conditions,mask,cc,["no_response"])
     passed("rank-zero task, tied subspaces and valid zero-response contrasts")
     native=root/"native_task"
     run(exe,["-method","pls","-mode","task","-mask",maskfile,"-dataTableFile",tf,
-             "-contrasts",cf,"-prefix",native])
+             "-prefix",native]+contrast_args)
     for kind,label in (("salience","LV1_salience"),("contrast","C1_pattern")):
         heads=list(root.glob("native_task."+kind+"+*.HEAD")); assert len(heads)==1
         header=heads[0].read_text()

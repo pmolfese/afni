@@ -1819,9 +1819,19 @@ $(MVPA_NEW_OBJS): %.o: %.c $(MVPA_HDRS)
 	$(CCOMP) -c $(@:.o=.c) $(INFLAGS)
 $(MVPA_SHARED_OBJS): %.o: %.c
 
-3dMVPA:$(MVPA_OBJS) $(LIBMRI_OBJ)
-	$(RM) $@
-	$(CCOMP) -o 3dMVPA $(MVPA_OBJS) $(LFLAGS) $(LLIBS)
+# SUMA owns the platform-specific surface headers and link libraries.  Use
+# separate surface-enabled objects, leaving thd_patterns.o available to the
+# other programs without adding SUMA dependencies to their links.  Always
+# let the submake check its header/library dependencies; it only rebuilds
+# objects or relinks the executable when those dependencies have changed.
+.PHONY: 3dMVPA
+3dMVPA: $(filter-out 3dMVPA.o thd_patterns.o,$(MVPA_OBJS)) \
+         $(LIBSUMA_OBJ) libGLws.a libtracktools.a $(LIBMRI_OBJ) \
+         xutil.o LiteClue.o parser.o parser_int.o libmrix.a libcoxplot.a $(LIBF2C_OBJ)
+	$(MAKE) suma_exec 'SUMA_MAKE_LIST=../3dMVPA' \
+	  'MVPA_SUPPORT_OBJS=$(filter-out 3dMVPA.o thd_patterns.o,$(MVPA_OBJS))' \
+	  'MVPA_LINK_DEPS=$(LIBMRI_OBJ) libmrix.a libcoxplot.a libtracktools.a $(LIBF2C_OBJ) lib3DEdge.a' \
+	  'MVPA_HDRS=$(MVPA_HDRS)' 'MVPA_CCOMP=$(CCOMP)'
 
 # Whole-mask behavioral/task PLSC.
 PLS_OBJS = 3dPLS.o thd_pls.o thd_linalg.o thd_datatable.o thd_sampleset.o thd_permute.o
@@ -1854,6 +1864,19 @@ thd_pls_unit: pmolfese/tests/bin/thd_pls_unit
 pmolfese/tests/bin/thd_pls_unit: pmolfese/tests/test_pls.c thd_pls.c thd_pls.h thd_linalg.o $(LIBMRI_OBJ)
 	mkdir -p pmolfese/tests/bin
 	$(CCOMP) -o $@ pmolfese/tests/test_pls.c thd_linalg.o $(INFLAGS) $(LFLAGS) -lmri -lf2c -lm
+
+# Non-installed Monte Carlo audit adapter, using the production PLS stack.
+.PHONY: thd_pls_calibration
+thd_pls_calibration: pmolfese/tests/bin/thd_pls_calibration
+pmolfese/tests/bin/thd_pls_calibration: pmolfese/tests/pls_audit/calibration_driver.c thd_pls.h thd_permute.h thd_pls.o thd_linalg.o thd_permute.o $(LIBMRI_OBJ)
+	mkdir -p pmolfese/tests/bin
+	$(CCOMP) -o $@ pmolfese/tests/pls_audit/calibration_driver.c thd_pls.o thd_linalg.o thd_permute.o $(INFLAGS) $(LFLAGS) $(LLIBS)
+
+.PHONY: thd_pls_bootstrap_audit
+thd_pls_bootstrap_audit: pmolfese/tests/bin/thd_pls_bootstrap_audit
+pmolfese/tests/bin/thd_pls_bootstrap_audit: pmolfese/tests/pls_audit/bootstrap_driver.c thd_pls.h thd_permute.h thd_pls.o thd_linalg.o thd_permute.o $(LIBMRI_OBJ)
+	mkdir -p pmolfese/tests/bin
+	$(CCOMP) -o $@ pmolfese/tests/pls_audit/bootstrap_driver.c thd_pls.o thd_linalg.o thd_permute.o $(INFLAGS) $(LFLAGS) $(LLIBS)
 
 INSYNC_OBJS = 3dInSync.o thd_insync.o thd_insync_stats.o thd_insync_select.o thd_insync_model.o thd_insync_infer.o thd_datatable.o thd_xmat.o thd_simmatrix.o \
               thd_permute.o thd_mapinfer.o thd_phasefft.o thd_patterns.o
@@ -4103,7 +4126,7 @@ SUMA_MAKE_LIST = testGL $(SUMA_PROGS)
 #link executables but check for libraries first and create them if needed
 suma_exec:libGLws.a $(LIBSUMA_OBJ) libtracktools.a $(LIBMRI_OBJ) xutil.o \
           LiteClue.o parser.o parser_int.o libmrix.a libcoxplot.a $(LIBF2C_OBJ)
-	( cd SUMA ;	                                                   \
+	( cd SUMA &&	                                                   \
 	$(MAKE) -f $(SUMA_MAKEFILE_NAME) $(SUMA_MAKE_LIST)             \
 	'INSTALLDIR=$(INSTALLDIR)'                                     \
 	'MRI_SHARED=$(MRI_SHARED)'                                     \
@@ -4119,8 +4142,7 @@ suma_exec:libGLws.a $(LIBSUMA_OBJ) libtracktools.a $(LIBMRI_OBJ) xutil.o \
 	'CC=$(CC)' 'OMPFLAG=$(OMPFLAG)' 'RM=$(RM)' 'CEXTRA=$(CEXTRA)'  \
 	'MV=$(MV)' 'CP=$(CP)'                                         \
     'CPU_TYPE=$(CPU_TYPE)'                                         \
-	'TAR=$(TAR)' 'MKDIR=$(MKDIR)';	                               \
-	cd ../	;)
+	'TAR=$(TAR)' 'MKDIR=$(MKDIR)' )
 
 ###
 #Do the GTS related stuff
