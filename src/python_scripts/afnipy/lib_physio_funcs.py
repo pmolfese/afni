@@ -653,6 +653,61 @@ is_ok : int
                                               pcobj=pcobj,
                                               verb=verb)
 
+
+    if label == 'resp' :
+        # this branch checks for features involving both peaks+troughs,
+        # e.g., non-alternating vertex types
+
+        # --------------
+        count+= 1
+        lab_title = 'Non-alternating vertex filter, 1'
+        lab_short = 'nonalt_filt_vertices'
+        if verb :   ab.IP('({}) {}'.format(label, lab_title))
+        is_fail, peaks, troughs = lpp.filterNonaltVertices(peaks,
+                                                          troughs,
+                                                          tsobj.ts_orig,
+                                                          verb=verb)
+        if is_fail :  return BAD_RETURN
+        if check_empty_list(peaks, count, lab_title, label) :
+            return BAD_RETURN
+        if check_empty_list(troughs, count, lab_title, label) :
+            return BAD_RETURN
+
+        if pcobj.img_verb > 1 :
+            fname, title = make_str_ts_peak_trough(label, count,
+                                                   lab_title, lab_short,
+                                                   prefix=prefix, odir=imdir)
+            lpplt.makefig_tsobj_peaks_troughs(tsobj, peaks=peaks,
+                                              troughs=troughs,
+                                              title=title, fname=fname,
+                                              pcobj=pcobj,
+                                              verb=verb)
+
+        # --------------
+        count+= 1
+        lab_title = 'Non-alternating vertex filter, 2'
+        lab_short = 'nonalt_filt_vertices2'
+        if verb :   ab.IP('({}) {}'.format(label, lab_title))
+        is_fail, peaks, troughs = lpp.filterNonaltVertices2(peaks,
+                                                           troughs,
+                                                           tsobj.ts_orig,
+                                                           verb=verb)
+        if is_fail :  return BAD_RETURN
+        if check_empty_list(peaks, count, lab_title, label) :
+            return BAD_RETURN
+        if check_empty_list(troughs, count, lab_title, label) :
+            return BAD_RETURN
+
+        if pcobj.img_verb > 1 :
+            fname, title = make_str_ts_peak_trough(label, count,
+                                                   lab_title, lab_short,
+                                                   prefix=prefix, odir=imdir)
+            lpplt.makefig_tsobj_peaks_troughs(tsobj, peaks=peaks,
+                                              troughs=troughs,
+                                              title=title, fname=fname,
+                                              pcobj=pcobj,
+                                              verb=verb)
+
 ###### [PT: Nov 22, 2023] Disable this for now.  Too many datasets
 ###### have too many gaps and instances of large variability for doing
 ###### this *without* also checking for a local bump on which a trough
@@ -1552,10 +1607,32 @@ y : np.ndarray
 # ==========================================================================
 
 def calc_regress_rvtrrf(pcobj, label=None, verb=0):
-    """Calculate regressor that is the result of convolving the RVT
+    """Calculate regressor(s) that are the result of convolving the RVT
 regressor with an empirical RRF function, as described in Birn et al.,
-2008.  This (perhaps obviously) depends on having RVT already
+2008, and also of creating a set of shifted copies (see Fig 5 of that Birn
+et al. paper).  This (perhaps obviously) depends on having RVT already
 calculated...
+
+Apply shifts on the original RVT grid before RRF convolution, retaining
+the existing physiological sampling resolution and available pre/post-
+scan data.  Use the unshifted EPI-time RVTRRF to center and scale every
+copy consistently.  RVT must already have been calculated.
+
+Parameters
+----------
+pcobj : pcalc_obj
+    Processing object with RVT samples, volume sampling indices, TR,
+    rvtrrf_shift_list in seconds and the regressor-scaling setting.
+label : str
+    Physiological data label; currently only 'resp' is supported.
+verb : int
+    Verbosity level.
+
+Returns
+-------
+is_fail : int
+    0 for success.  Store one EPI-length regressor per requested shift in
+    tsobj.regress_dict_rvtrrf, with keys rvtrrf00, rvtrrf01, and so on.
 
     """
 
@@ -1572,27 +1649,45 @@ calculated...
     prefix = pcobj.prefix
 
     regress_dict_rvtrrf = {}
+    shift_list = pcobj.rvtrrf_shift_list
+    nshift = len(shift_list)
+
+    if verb :
+        msg = 'The {} RVTRRF shift values are: '.format(nshift)
+        msg+= '{}'.format(shift_list)
+        ab.IP(msg)
 
     # include pre-scan RVT on the same TR grid
     npre = len(tsobj.list_slice_sel_volbase_pre)
+    all_ind = (tsobj.list_slice_sel_volbase_pre +
+               tsobj.list_slice_sel_volbase)
     rvt_regr = get_shifted_rvt(tsobj.rvt_ts,
                                tsobj.samp_freq,
-                               tsobj.list_slice_sel_volbase_pre +
-                               tsobj.list_slice_sel_volbase,
+                               all_ind,
                                0)
 
-    # convolve RVT with RRF
+    # Estimate common factors from the unshifted EPI-time response.
     rvtrrf_reg = lpcon.convolve_with_kernel(rvt_regr, delt=pcobj.vol_tr,
                                             kernel='rrf_birn08')
-    # trim away the pre-scan time from the final regressor
-    rvtrrf_reg = rvtrrf_reg[npre:]
-    # center/scale
     rvtrrf_sca = scale_regressor(tsobj, rvtrrf_reg, 'rvtrrf',
-                                 do_scale=pcobj.do_scale_regress)
-    
-    # add to dict
-    lab = 'rvtrrf'
-    regress_dict_rvtrrf[lab]  = rvtrrf_sca
+                                 do_scale=pcobj.do_scale_regress,
+                                 ref=rvtrrf_reg[npre:])
+
+    for ii in range(nshift):
+        lab = 'rvtrrf{:02d}'.format(ii)
+        shift = shift_list[ii]
+        if shift == 0 :
+            regress_dict_rvtrrf[lab] = rvtrrf_sca[npre:].copy()
+        else:
+            rvt_regr = get_shifted_rvt(tsobj.rvt_ts, tsobj.samp_freq,
+                                       all_ind, shift)
+            rvtrrf_reg = lpcon.convolve_with_kernel(rvt_regr,
+                                                    delt=pcobj.vol_tr,
+                                                    kernel='rrf_birn08')
+            regress_dict_rvtrrf[lab] = \
+                ((rvtrrf_reg[npre:]-tsobj.regress_shift['rvtrrf']) /
+                 tsobj.regress_scale['rvtrrf'])
+
     tsobj.regress_dict_rvtrrf = regress_dict_rvtrrf
 
     # make lineplot image of the RVTRRF regressors

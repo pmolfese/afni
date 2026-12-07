@@ -6,6 +6,7 @@ import json
 from   afnipy  import lib_physio_defs    as DEF
 from   afnipy  import lib_physio_util    as lpu
 from   afnipy  import lib_physio_outliers as lpout
+from   afnipy  import lib_physio_interp   as lpinterp
 from   afnipy  import lib_format_cmd_str as lfcs
 from   afnipy  import afni_base          as ab
 
@@ -264,6 +265,37 @@ opts and info stored there.
 
     D[list(D.keys())[-1]] += '\n'  # insert space, attached to last value
 
+    # Count saved fits only; pending green boxes have not changed the data.
+    intervals = getattr(tsobj, 'saved_user_rect_intervals', [])
+    troughs = tsobj.troughs if label == 'resp' else []
+    is_fail, region_num, region_time, peak_num, trough_num = \
+        lpinterp.interp_review_stats(tsobj.tvalues, intervals, tsobj.peaks,
+                                    troughs, tsobj.duration_vol)
+    if is_fail:
+        ab.WP('could not summarize saved interpolation regions')
+    D['interp region num'] = 'NA' if is_fail else str(region_num)
+    D['interp region time (dset span)'] = \
+        'NA' if is_fail else '{:.6f}'.format(region_time)
+    D['interp peak num'] = 'NA' if is_fail else str(peak_num)
+    if label == 'resp':
+        D['interp trough num'] = 'NA' if is_fail else str(trough_num)
+
+    D[list(D.keys())[-1]] += '\n'  # insert space, attached to last value
+
+    # Time shifts are distinct from the centering offsets reported below.
+    if label == 'resp':
+        for reg, do_out, shifts, nreg in [
+                ('rvt', pcobj.do_out_rvt, pcobj.rvt_shift_list,
+                 tsobj.n_regress_rvt),
+                ('rvtrrf', pcobj.do_out_rvtrrf, pcobj.rvtrrf_shift_list,
+                 tsobj.n_regress_rvtrrf)]:
+            if do_out:
+                D[reg + ' regress num'] = str(nreg)
+                D[reg + ' shift list (s)'] = \
+                    ' '.join('{:g}'.format(val) for val in shifts)
+        if pcobj.do_out_rvt or pcobj.do_out_rvtrrf:
+            D[list(D.keys())[-1]] += '\n'
+
     # info about scaling
     D['do scale regressors'] = "{:d}".format(int(pcobj.do_scale_regress))
     for reg, do_out in [('rvt', pcobj.do_out_rvt),
@@ -466,6 +498,7 @@ def save_cmd_orig(pcobj, verb=1):
     fff.write(aver_str)
     fff.write(comm_str)
     fff.write(cmd_str)
+    fff.write('\n\n')
     fff.close()
     
     if verb :
