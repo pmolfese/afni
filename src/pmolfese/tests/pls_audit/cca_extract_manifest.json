@@ -1,0 +1,746 @@
+{
+  "date": "2026-12-02",
+  "status": "completed extraction; no estimator change",
+  "python": "3.15.2 (main, Oct 25 2026, 16:57:51) [Clang 21.0.0 (clang-2100.3.34.2)]",
+  "numpy": "2.5.5",
+  "scipy": "1.18.1",
+  "baseline": {
+    "path": "/tmp/cca-extract-baseline/3dPLS",
+    "sha256": "12a81f4cb45c0739db7de2df4309305bf5f39b982b8794b15e46b2d0896352a8"
+  },
+  "scope": {
+    "cca_numerics": "thd_cca",
+    "common_io": "thd_multivar_io",
+    "pls_command": "PLSC and PLSR only",
+    "preserved_formats": [
+      "3dPLS_PERMUTATIONS 1",
+      "3dPLS_CCA_RESIDUAL 1"
+    ],
+    "moved_numerical_body_text_identical": true,
+    "thresholds_changed": false
+  },
+  "validation": {
+    "ctest_passed": 53,
+    "pytest_per_build": 14,
+    "plsc_audit_passed": 39,
+    "exact_baseline_cca_cases": 23,
+    "exact_baseline_pls_cases": 8,
+    "legacy_replay": true,
+    "inline_table": true,
+    "prior_whitening_regressions": 22,
+    "sanitizers": [
+      "address",
+      "undefined"
+    ],
+    "allocation_failures": true,
+    "external_plsr": true,
+    "beta_pipeline": true,
+    "surface_equivalence": true
+  },
+  "calibration": {
+    "make": {
+      "config": {
+        "seed": 2026120217,
+        "datasets_per_scenario": 2000,
+        "draws": 1999,
+        "alpha": 0.05,
+        "family": 16,
+        "scenarios": [
+          {
+            "name": "gaussian_null_equal",
+            "p": 3,
+            "q": 3,
+            "rho": []
+          },
+          {
+            "name": "gaussian_null_x_wide",
+            "p": 5,
+            "q": 3,
+            "rho": []
+          },
+          {
+            "name": "gaussian_null_y_wide",
+            "p": 3,
+            "q": 5,
+            "rho": []
+          },
+          {
+            "name": "gaussian_rank_one",
+            "p": 5,
+            "q": 3,
+            "rho": [
+              0.8
+            ]
+          },
+          {
+            "name": "gaussian_rank_two",
+            "p": 5,
+            "q": 3,
+            "rho": [
+              0.85,
+              0.6
+            ]
+          },
+          {
+            "name": "t5_null",
+            "p": 5,
+            "q": 3,
+            "rho": [],
+            "distribution": "t5"
+          },
+          {
+            "name": "pca_null",
+            "p": 10,
+            "q": 8,
+            "rho": [],
+            "px": 5,
+            "py": 3
+          },
+          {
+            "name": "pca_rank_one",
+            "p": 10,
+            "q": 8,
+            "rho": [
+              0.8
+            ],
+            "px": 5,
+            "py": 3
+          }
+        ],
+        "smoke": false,
+        "driver": "/Users/molfesepj/Documents/Programming/afni/src/pmolfese/tests/bin/thd_pls_calibration",
+        "driver_sha256": "c0487822a7547d37924a052b0ba404089104dfc6dfd0373f87c9c7b9499294cf"
+      },
+      "passed": true,
+      "results": [
+        {
+          "scenario": "gaussian_null_equal",
+          "failures": 0,
+          "undefined": 0,
+          "endpoints": [
+            {
+              "name": "fwer",
+              "rejections": 102,
+              "n": 2000,
+              "rate": 0.051,
+              "ci95": [
+                0.041772838490720415,
+                0.061569753431508376
+              ],
+              "family_lower99": 0.0365178132969367,
+              "inflation_flag": false
+            },
+            {
+              "name": "first_true_null_raw",
+              "rejections": 102,
+              "n": 2000,
+              "rate": 0.051,
+              "ci95": [
+                0.041772838490720415,
+                0.061569753431508376
+              ],
+              "family_lower99": 0.0365178132969367,
+              "inflation_flag": false
+            }
+          ],
+          "first_mode_power": null
+        },
+        {
+          "scenario": "gaussian_null_x_wide",
+          "failures": 0,
+          "undefined": 0,
+          "endpoints": [
+            {
+              "name": "fwer",
+              "rejections": 117,
+              "n": 2000,
+              "rate": 0.0585,
+              "ci95": [
+                0.04861814799120349,
+                0.06969935579701363
+              ],
+              "family_lower99": 0.04293380936701587,
+              "inflation_flag": false
+            },
+            {
+              "name": "first_true_null_raw",
+              "rejections": 117,
+              "n": 2000,
+              "rate": 0.0585,
+              "ci95": [
+                0.04861814799120349,
+                0.06969935579701363
+              ],
+              "family_lower99": 0.04293380936701587,
+              "inflation_flag": false
+            }
+          ],
+          "first_mode_power": null
+        },
+        {
+          "scenario": "gaussian_null_y_wide",
+          "failures": 0,
+          "undefined": 0,
+          "endpoints": [
+            {
+              "name": "fwer",
+              "rejections": 102,
+              "n": 2000,
+              "rate": 0.051,
+              "ci95": [
+                0.041772838490720415,
+                0.061569753431508376
+              ],
+              "family_lower99": 0.0365178132969367,
+              "inflation_flag": false
+            },
+            {
+              "name": "first_true_null_raw",
+              "rejections": 102,
+              "n": 2000,
+              "rate": 0.051,
+              "ci95": [
+                0.041772838490720415,
+                0.061569753431508376
+              ],
+              "family_lower99": 0.0365178132969367,
+              "inflation_flag": false
+            }
+          ],
+          "first_mode_power": null
+        },
+        {
+          "scenario": "gaussian_rank_one",
+          "failures": 0,
+          "undefined": 0,
+          "endpoints": [
+            {
+              "name": "fwer",
+              "rejections": 95,
+              "n": 2000,
+              "rate": 0.0475,
+              "ci95": [
+                0.038597546324427,
+                0.057757002650370204
+              ],
+              "family_lower99": 0.03355505582276743,
+              "inflation_flag": false
+            },
+            {
+              "name": "first_true_null_raw",
+              "rejections": 95,
+              "n": 2000,
+              "rate": 0.0475,
+              "ci95": [
+                0.038597546324427,
+                0.057757002650370204
+              ],
+              "family_lower99": 0.03355505582276743,
+              "inflation_flag": false
+            }
+          ],
+          "first_mode_power": 1.0
+        },
+        {
+          "scenario": "gaussian_rank_two",
+          "failures": 0,
+          "undefined": 0,
+          "endpoints": [
+            {
+              "name": "fwer",
+              "rejections": 105,
+              "n": 2000,
+              "rate": 0.0525,
+              "ci95": [
+                0.04313761808461887,
+                0.06319990248328705
+              ],
+              "family_lower99": 0.03779400814680917,
+              "inflation_flag": false
+            },
+            {
+              "name": "first_true_null_raw",
+              "rejections": 105,
+              "n": 2000,
+              "rate": 0.0525,
+              "ci95": [
+                0.04313761808461887,
+                0.06319990248328705
+              ],
+              "family_lower99": 0.03779400814680917,
+              "inflation_flag": false
+            }
+          ],
+          "first_mode_power": 1.0
+        },
+        {
+          "scenario": "t5_null",
+          "failures": 0,
+          "undefined": 0,
+          "endpoints": [
+            {
+              "name": "fwer",
+              "rejections": 106,
+              "n": 2000,
+              "rate": 0.053,
+              "ci95": [
+                0.04359304359257637,
+                0.0637427929987727
+              ],
+              "family_lower99": 0.03822022240894837,
+              "inflation_flag": false
+            },
+            {
+              "name": "first_true_null_raw",
+              "rejections": 106,
+              "n": 2000,
+              "rate": 0.053,
+              "ci95": [
+                0.04359304359257637,
+                0.0637427929987727
+              ],
+              "family_lower99": 0.03822022240894837,
+              "inflation_flag": false
+            }
+          ],
+          "first_mode_power": null
+        },
+        {
+          "scenario": "pca_null",
+          "failures": 0,
+          "undefined": 0,
+          "endpoints": [
+            {
+              "name": "fwer",
+              "rejections": 104,
+              "n": 2000,
+              "rate": 0.052,
+              "ci95": [
+                0.04268243979733735,
+                0.0626567679337087
+              ],
+              "family_lower99": 0.03736819818321561,
+              "inflation_flag": false
+            },
+            {
+              "name": "first_true_null_raw",
+              "rejections": 104,
+              "n": 2000,
+              "rate": 0.052,
+              "ci95": [
+                0.04268243979733735,
+                0.0626567679337087
+              ],
+              "family_lower99": 0.03736819818321561,
+              "inflation_flag": false
+            }
+          ],
+          "first_mode_power": null
+        },
+        {
+          "scenario": "pca_rank_one",
+          "failures": 0,
+          "undefined": 0,
+          "endpoints": [
+            {
+              "name": "fwer",
+              "rejections": 107,
+              "n": 2000,
+              "rate": 0.0535,
+              "ci95": [
+                0.04404871301914271,
+                0.06428544270902883
+              ],
+              "family_lower99": 0.038646835594371494,
+              "inflation_flag": false
+            },
+            {
+              "name": "first_true_null_raw",
+              "rejections": 107,
+              "n": 2000,
+              "rate": 0.0535,
+              "ci95": [
+                0.04404871301914271,
+                0.06428544270902883
+              ],
+              "family_lower99": 0.038646835594371494,
+              "inflation_flag": false
+            }
+          ],
+          "first_mode_power": 1.0
+        }
+      ]
+    },
+    "cmake": {
+      "config": {
+        "seed": 2026120217,
+        "datasets_per_scenario": 2000,
+        "draws": 1999,
+        "alpha": 0.05,
+        "family": 16,
+        "scenarios": [
+          {
+            "name": "gaussian_null_equal",
+            "p": 3,
+            "q": 3,
+            "rho": []
+          },
+          {
+            "name": "gaussian_null_x_wide",
+            "p": 5,
+            "q": 3,
+            "rho": []
+          },
+          {
+            "name": "gaussian_null_y_wide",
+            "p": 3,
+            "q": 5,
+            "rho": []
+          },
+          {
+            "name": "gaussian_rank_one",
+            "p": 5,
+            "q": 3,
+            "rho": [
+              0.8
+            ]
+          },
+          {
+            "name": "gaussian_rank_two",
+            "p": 5,
+            "q": 3,
+            "rho": [
+              0.85,
+              0.6
+            ]
+          },
+          {
+            "name": "t5_null",
+            "p": 5,
+            "q": 3,
+            "rho": [],
+            "distribution": "t5"
+          },
+          {
+            "name": "pca_null",
+            "p": 10,
+            "q": 8,
+            "rho": [],
+            "px": 5,
+            "py": 3
+          },
+          {
+            "name": "pca_rank_one",
+            "p": 10,
+            "q": 8,
+            "rho": [
+              0.8
+            ],
+            "px": 5,
+            "py": 3
+          }
+        ],
+        "smoke": false,
+        "driver": "/Users/molfesepj/Documents/Programming/afni/build/macos-arm64/src/pmolfese/tests/bin/thd_pls_calibration",
+        "driver_sha256": "6df861f434dab9fd4450746944c474a2f084ce2ad4620b634cdb1daa49f66d00"
+      },
+      "passed": true,
+      "results": [
+        {
+          "scenario": "gaussian_null_equal",
+          "failures": 0,
+          "undefined": 0,
+          "endpoints": [
+            {
+              "name": "fwer",
+              "rejections": 102,
+              "n": 2000,
+              "rate": 0.051,
+              "ci95": [
+                0.041772838490720415,
+                0.061569753431508376
+              ],
+              "family_lower99": 0.0365178132969367,
+              "inflation_flag": false
+            },
+            {
+              "name": "first_true_null_raw",
+              "rejections": 102,
+              "n": 2000,
+              "rate": 0.051,
+              "ci95": [
+                0.041772838490720415,
+                0.061569753431508376
+              ],
+              "family_lower99": 0.0365178132969367,
+              "inflation_flag": false
+            }
+          ],
+          "first_mode_power": null
+        },
+        {
+          "scenario": "gaussian_null_x_wide",
+          "failures": 0,
+          "undefined": 0,
+          "endpoints": [
+            {
+              "name": "fwer",
+              "rejections": 117,
+              "n": 2000,
+              "rate": 0.0585,
+              "ci95": [
+                0.04861814799120349,
+                0.06969935579701363
+              ],
+              "family_lower99": 0.04293380936701587,
+              "inflation_flag": false
+            },
+            {
+              "name": "first_true_null_raw",
+              "rejections": 117,
+              "n": 2000,
+              "rate": 0.0585,
+              "ci95": [
+                0.04861814799120349,
+                0.06969935579701363
+              ],
+              "family_lower99": 0.04293380936701587,
+              "inflation_flag": false
+            }
+          ],
+          "first_mode_power": null
+        },
+        {
+          "scenario": "gaussian_null_y_wide",
+          "failures": 0,
+          "undefined": 0,
+          "endpoints": [
+            {
+              "name": "fwer",
+              "rejections": 102,
+              "n": 2000,
+              "rate": 0.051,
+              "ci95": [
+                0.041772838490720415,
+                0.061569753431508376
+              ],
+              "family_lower99": 0.0365178132969367,
+              "inflation_flag": false
+            },
+            {
+              "name": "first_true_null_raw",
+              "rejections": 102,
+              "n": 2000,
+              "rate": 0.051,
+              "ci95": [
+                0.041772838490720415,
+                0.061569753431508376
+              ],
+              "family_lower99": 0.0365178132969367,
+              "inflation_flag": false
+            }
+          ],
+          "first_mode_power": null
+        },
+        {
+          "scenario": "gaussian_rank_one",
+          "failures": 0,
+          "undefined": 0,
+          "endpoints": [
+            {
+              "name": "fwer",
+              "rejections": 95,
+              "n": 2000,
+              "rate": 0.0475,
+              "ci95": [
+                0.038597546324427,
+                0.057757002650370204
+              ],
+              "family_lower99": 0.03355505582276743,
+              "inflation_flag": false
+            },
+            {
+              "name": "first_true_null_raw",
+              "rejections": 95,
+              "n": 2000,
+              "rate": 0.0475,
+              "ci95": [
+                0.038597546324427,
+                0.057757002650370204
+              ],
+              "family_lower99": 0.03355505582276743,
+              "inflation_flag": false
+            }
+          ],
+          "first_mode_power": 1.0
+        },
+        {
+          "scenario": "gaussian_rank_two",
+          "failures": 0,
+          "undefined": 0,
+          "endpoints": [
+            {
+              "name": "fwer",
+              "rejections": 105,
+              "n": 2000,
+              "rate": 0.0525,
+              "ci95": [
+                0.04313761808461887,
+                0.06319990248328705
+              ],
+              "family_lower99": 0.03779400814680917,
+              "inflation_flag": false
+            },
+            {
+              "name": "first_true_null_raw",
+              "rejections": 105,
+              "n": 2000,
+              "rate": 0.0525,
+              "ci95": [
+                0.04313761808461887,
+                0.06319990248328705
+              ],
+              "family_lower99": 0.03779400814680917,
+              "inflation_flag": false
+            }
+          ],
+          "first_mode_power": 1.0
+        },
+        {
+          "scenario": "t5_null",
+          "failures": 0,
+          "undefined": 0,
+          "endpoints": [
+            {
+              "name": "fwer",
+              "rejections": 106,
+              "n": 2000,
+              "rate": 0.053,
+              "ci95": [
+                0.04359304359257637,
+                0.0637427929987727
+              ],
+              "family_lower99": 0.03822022240894837,
+              "inflation_flag": false
+            },
+            {
+              "name": "first_true_null_raw",
+              "rejections": 106,
+              "n": 2000,
+              "rate": 0.053,
+              "ci95": [
+                0.04359304359257637,
+                0.0637427929987727
+              ],
+              "family_lower99": 0.03822022240894837,
+              "inflation_flag": false
+            }
+          ],
+          "first_mode_power": null
+        },
+        {
+          "scenario": "pca_null",
+          "failures": 0,
+          "undefined": 0,
+          "endpoints": [
+            {
+              "name": "fwer",
+              "rejections": 104,
+              "n": 2000,
+              "rate": 0.052,
+              "ci95": [
+                0.04268243979733735,
+                0.0626567679337087
+              ],
+              "family_lower99": 0.03736819818321561,
+              "inflation_flag": false
+            },
+            {
+              "name": "first_true_null_raw",
+              "rejections": 104,
+              "n": 2000,
+              "rate": 0.052,
+              "ci95": [
+                0.04268243979733735,
+                0.0626567679337087
+              ],
+              "family_lower99": 0.03736819818321561,
+              "inflation_flag": false
+            }
+          ],
+          "first_mode_power": null
+        },
+        {
+          "scenario": "pca_rank_one",
+          "failures": 0,
+          "undefined": 0,
+          "endpoints": [
+            {
+              "name": "fwer",
+              "rejections": 107,
+              "n": 2000,
+              "rate": 0.0535,
+              "ci95": [
+                0.04404871301914271,
+                0.06428544270902883
+              ],
+              "family_lower99": 0.038646835594371494,
+              "inflation_flag": false
+            },
+            {
+              "name": "first_true_null_raw",
+              "rejections": 107,
+              "n": 2000,
+              "rate": 0.0535,
+              "ci95": [
+                0.04404871301914271,
+                0.06428544270902883
+              ],
+              "family_lower99": 0.038646835594371494,
+              "inflation_flag": false
+            }
+          ],
+          "first_mode_power": 1.0
+        }
+      ]
+    }
+  },
+  "calibration_all_p_and_flags_equal_presplit": true,
+  "sources": {
+    "src/3dPLS.c": "2419bd7a5d9dba4608230c49bd432a4f0dc78afb709736675ee1656e5f304da5",
+    "src/3dCCA.c": "9bdba38feed2dd6acdeeedf1fedb051c77b17fb1851975a6d343ac305904b9e7",
+    "src/thd_pls.c": "7667a3636caa5c9cc835658bbcd6e0628105480bafb862b545b3d56bf46bfbcd",
+    "src/thd_pls.h": "8c3cc50fb564d950b8e6dd0d52d8ddb3b2dc27bfd2327ee035ca757ddd433254",
+    "src/thd_cca.c": "695faa6c5e6406e8c3391e17f4a2c42d1f4e7f018d1f4620def06903002aaa4e",
+    "src/thd_cca.h": "03c37366eb67d603703c66e7af02c120e95ed27386ec4e55a5c1bfd4f55fac2f",
+    "src/thd_multivar_io.c": "17b45e990c0ece2ab5f15d5673ce6f6e01acb1983223761b6075d6a18b8285ab",
+    "src/thd_multivar_io.h": "2078df06dfcfe41814b29591178fc1e382bb6b772abc77c88a6f83a7adb5911d",
+    "src/Makefile.INCLUDE": "687b88191238639d7a898693ccfdfd80350d0066c87f0b5be629196d63f23265",
+    "src/CMakeLists_binaries.txt": "e1bac83a85b546f3518759c13058b2a64e7bc35293f25da05b24187019ddce5d",
+    "packaging/installation_components.txt": "e4294dd68ccecd90e2f47fcc66b02206bd375652fbc92d225969765243ee0ff9",
+    "tests/CMakeLists.txt": "de17072b2edad3271db88b17a705de1209ee9230c1976f2e8d6550c4b9663bdb",
+    "tests/scripts/test_3dPLS.py": "c020d0551bd6a7996a489d9d6ca5995cbc03344d27b3a6d76b3a1d1559154e08",
+    "tests/scripts/test_3dCCA.py": "3ddfdbcd57d86346b9cd52f5bb51700cb2d061aa63c429b86c0ef5a50d146406",
+    "src/pmolfese/3dPLS_PLAN.md": "27c00bb1a49d473f39cbf1006ca763a6e9ef8f7ade8f7f1743a01496a867a5f3",
+    "src/pmolfese/3dCCA_PLAN.md": "5c17daa2b654d3cfca73c691845291e212cdd684186b6b6eb66d39f6acdddc12",
+    "src/pmolfese/tests/test_pls.c": "e12d2d5a39af30fd8b184e107a9c81c76c841291c32fae4a1750d629efba8994",
+    "src/pmolfese/tests/test_cca.c": "d4b3eb03bb02dd35aea23179f753b8579a0e3ce87d6757b4e18a0a2f3a2b1ef2",
+    "src/pmolfese/tests/pls_audit/calibration_driver.c": "188a90d7416a3eb6009b72ab6b3484634da7dbaa47c2015228504645f911c3c0",
+    "src/pmolfese/tests/pls_audit/test_cca.py": "dc8d8296ec7c929611815d79a771882337e2549da74b80f22b8dc53b5cf89e96",
+    "src/pmolfese/tests/pls_audit/test_cca_inference_cli.py": "3774add782c802cf9e9868f107e989fac79fd271c9c6fe5eb971093bad312543",
+    "src/pmolfese/tests/pls_audit/test_cca_partial_cli.py": "1c878ea809d6a5c29b698a6b186c6339c5e6555138dd75a89b3dd3c754d6eb21",
+    "src/pmolfese/tests/pls_audit/test_cca_command.py": "94ffd04fa446341dd80dcdf9814370d40a59cdc8257c16d27dd5bc22b57dbc71"
+  },
+  "binaries": {
+    "src/3dPLS": "a83bbb95d3fb91bf5cda00eb582b202306b06814febea834d93e9a4977f19b9b",
+    "src/3dCCA": "7254388a45c9e44573b9cf0887cb966daa66a5a77a441f0dc381d3579ec1aaa5",
+    "build/macos-arm64/targets_built/3dPLS": "b856bdd67461c230b7f2fd44172c0ec86b6001c99b779143cd1713d8a18f7cbf",
+    "build/macos-arm64/targets_built/3dCCA": "ac6432b0847e61b8c6c033b7960dc01f55f72b1fad718bbfb1a9767cbb2c822b"
+  },
+  "remaining": [
+    "Linux builds",
+    "pinned public-data comparison",
+    "release review",
+    "M8d and other planned extensions"
+  ]
+}

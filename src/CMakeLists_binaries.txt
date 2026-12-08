@@ -305,6 +305,10 @@ target_link_libraries(1dXmatTool PRIVATE AFNI::mri NIFTI::nifti2 NIFTI::nifticdf
 add_afni_executable(
   3dPLS
   3dPLS.c
+  thd_multivar_io.c
+  thd_regression.c
+  thd_mvpa.c
+  thd_crossval.c
   thd_permute.c
   thd_pls.c
   thd_linalg.c
@@ -312,6 +316,11 @@ add_afni_executable(
   thd_sampleset.c
 )
 target_link_libraries(3dPLS PRIVATE AFNI::mri eispack NIFTI::nifti2 NIFTI::nifticdf m)
+
+# Classical CCA owns its numerics; profile validation and I/O remain shared.
+add_afni_executable(3dCCA 3dCCA.c thd_cca_io.c thd_cca.c thd_multivar_io.c thd_pls.c
+  thd_linalg.c thd_datatable.c thd_sampleset.c thd_permute.c thd_crossval.c)
+target_link_libraries(3dCCA PRIVATE AFNI::mri eispack NIFTI::nifti2 NIFTI::nifticdf m)
 
 # Multivariate prediction. Input adapters and AFNI spatial extraction remain
 # separate from the dataset-independent fold and estimator code.

@@ -1,0 +1,25 @@
+{
+  "protocol": "m9a_ridge_nested_reference_v1",
+  "date": "2026-12-07",
+  "stage": "Reference contract only; no production ridge fitting, tuning or CLI",
+  "seed": 2026120719,
+  "rank_tol": 1e-10,
+  "gap_tol": 1e-06,
+  "comparison_rtol": 1e-09,
+  "comparison_atol": 1e-10,
+  "selection_tie_atol": 1e-12,
+  "input_precision": "Finite float32 X/Y/Z promoted to double, as in C2",
+  "preprocessing": "Reuse frozen C2 train-only centering, common numeric nuisance with intercept, exclusion, numerical support and prespecified PCA caps. No feature standardization. df=n-rank(D), at least 2. Neither PCA caps nor mode count are tuned.",
+  "objective": "On retained numerical/PCA supports, maximize a' Sxy b subject to a'(Sxx+lambda_x I)a=b'(Syy+lambda_y I)b=1, with subsequent pairs orthogonal in these penalized metrics. S=R'R/df. Return minimum-norm feature weights in the retained supports.",
+  "penalties": "Finite alpha_x,alpha_y >=0. tau_b=trace(Sbb_retained)/retained_rank_b. lambda_b=alpha_b*tau_b, computed separately on each training partition. alpha is dimensionless, lambda has squared input-feature units; crossproduct penalty is df*lambda. No per-feature scale invariance, no kernel ridge convention or [0,1] shrinkage semantics.",
+  "score_normalization": "Preserve penalized-unit normalization; do not rescale scores to unit sample variance. Store objective roots separately from actual Pearson training score correlations. Order/sign/tie flags derive from objective roots; sign anchor is largest-magnitude original X weight, first index on a tie. Positive ridge does not imply raw score orthogonality.",
+  "identifiability": "Define h=sqrt(e_x_max/(e_x_max+lambda_x))*sqrt(e_y_max/(e_y_max+lambda_y)), using largest retained training covariance eigenvalues. Flag zero/tied objective roots using root/h with rank_tol/gap_tol and C2 flag bits; at alpha=0 h=1. This prevents uniform large-penalty shrinkage alone from making roots numerically zero/tied. Missing/flagged modes, fewer than 3 test rows, constant scores, or failed fit/projection yield undefined metrics. A raw training score correlation of 1 alone is not failure. No classical sequential inference. Reject unrepresentable physical/crossproduct penalties.",
+  "nested_splits": "Prespecified complementary grouped outer K-fold or fixed train/test; independently declared complementary grouped inner K-fold on each outer-training parent ONLY, preserving parent row order. Unique IDs, subject/resolved-source units and minimum 2 train/test units from C2 apply at both levels. Inner local indices map explicitly to global rows. No automatic split search or outer-test use.",
+  "candidate_grid": "Explicit ordered nonempty list of distinct (alpha_x,alpha_y) pairs fixed before outcomes. Zero and one-sided zero are allowed. Candidate objective is unweighted mean signed first-mode Pearson across all inner folds. Every inner fold must be valid; otherwise candidate is ineligible. Select the first declared candidate within 1e-12 of the largest eligible mean. No absolute correlations, Fisher z, pooled scores, mode matching or outer-score selection.",
+  "refit_and_reporting": "Refit selected pair from scratch on all outer-training rows, recomputing transforms and tau/lambda. Project outer test once. A failed selected refit/projection stays failed, with no fallback. If all candidates fail, retain failed outer fold. Report complete candidate/fold scores, flags/errors/coverage, selected grid index, actual penalties and parent/global row indices. Outer per-mode aggregation is C2 equal-fold complete coverage; do not pool scores or pick a global winner using outer performance. No final deployment fit in this slice.",
+  "non_goals": "Production C API, CLI, serialized tuned-model replay, arbitrary custom folds, tuning PCA/masks/nuisance/modes, imputation, feature scaling, kernels, M8d role nuisance, separate X/Y nuisance, bootstrap intervals and inference/calibration",
+  "sources": [
+    "https://pmc.ncbi.nlm.nih.gov/articles/PMC10274416/",
+    "https://www.frontiersin.org/journals/neuroinformatics/articles/10.3389/fninf.2016.00049/full"
+  ]
+}

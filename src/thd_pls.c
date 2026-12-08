@@ -1,6 +1,6 @@
-/* Dataset-independent behavioral/task PLSC. Matrix definitions and the independent
-   reference implementation are in pmolfese/tests/pls_audit/oracle.py.
-   PLSC is a single cross-block SVD; this does not implement PLS regression. */
+/* Dataset-independent behavioral/task PLSC fitting and inference.
+   Independent reference: pmolfese/tests/pls_audit/oracle.py.
+   CCA lives in thd_cca; PLS regression lives in thd_regression. */
 #include "thd_pls.h"
 #include <limits.h>
 #include <float.h>
@@ -650,6 +650,100 @@ void THD_pls_alignment_free(THD_pls_alignment *a)
    free(a->source); free(a->sign); free(a->flags); free(a->similarity); free(a->margin); free(a);
 }
 
+/* Test an individual LV against the FULL thin spectrum, including modes that
+   were discarded by the rank cutoff. A boundary tie is still a degeneracy. */
+int THD_pls_singular_gap(const THD_svd *svd, int component, int other,
+                        double tolerance)
+{
+   return component != other &&
+          fabs(svd->s[component] - svd->s[other]) <= tolerance * svd->s[0];
+}
+
+/* Mark each retained reference LV whose direction is not individually unique. */
+void THD_pls_reference_flags(const THD_svd *svd, double tolerance, int *flags)
+{
+   int component, other;
+   for (component = 0; component < svd->rank; component++) {
+      flags[component] = 0;
+      for (other = 0; other < svd->r; other++)
+         if (THD_pls_singular_gap(svd, component, other, tolerance))
+            flags[component] = THD_PLS_ALIGN_REFERENCE_GAP;
+   }
+}
+
+/* Correlate projected X/Y scores within one held-out cell using centered
+   online moments. Never pool independently oriented LVs across folds. */
+double THD_pls_score_correlation(const THD_pls_design *d, int n,
+   const int *rows, int k, const double *xs, const double *ys,
+   int cell, int component, int *count)
+{
+   int row;
+   double mean_x = 0, mean_y = 0, xx = 0, yy = 0, xy = 0;
+   *count = 0;
+   for (row = 0; row < n; row++) if (d->row_cell[rows[row]] == cell) {
+      double x = xs[(size_t)row * k + component];
+      double y = ys[(size_t)row * k + component];
+      double dx = x - mean_x, dy = y - mean_y;
+      (*count)++;
+      mean_x += dx / (*count);
+      mean_y += dy / (*count);
+      xx += dx * (x - mean_x);
+      yy += dy * (y - mean_y);
+      xy += dx * (y - mean_y);
+   }
+   return *count >= 2 && xx > 0 && yy > 0 ?
+      fmax(-1., fmin(1., xy / sqrt(xx) / sqrt(yy))) : NAN;
+}
+
+/* Apply a prespecified task contrast to held-out cell means within one group.
+   Every condition must have a test row, even when its contrast weight is zero. */
+double THD_pls_score_contrast(const THD_pls_design *d,
+   const THD_pls_contrasts *contrast, int n, const int *rows, int k,
+   const double *xs, int group, int column, int component, int *complete)
+{
+   int cell, row;
+   double effect = 0;
+   *complete = 1;
+   for (cell = group * d->ncondition; cell < (group + 1) * d->ncondition; cell++) {
+      double mean = 0;
+      int count = 0;
+      for (row = 0; row < n; row++) if (d->row_cell[rows[row]] == cell) {
+         count++;
+         mean += (xs[(size_t)row * k + component] - mean) / count;
+      }
+      if (!count) *complete = 0;
+      effect += contrast->coefficient[(size_t)cell * contrast->k + column] * mean;
+   }
+   return effect;
+}
+
+/* Compare matched directions in their original coordinates. Missing features
+   contribute zero; there is no intersection-based renormalization/refitting. */
+void THD_pls_aligned_cosines(const THD_pls_model *reference,
+   const THD_pls_model *draw, const THD_pls_alignment *match,
+   int component, double *u_cosine, double *v_cosine)
+{
+   int row, left, right, source;
+   *u_cosine = *v_cosine = NAN;
+   if (!match || match->flags[component]) return;
+   source = match->source[component];
+   *u_cosine = *v_cosine = 0;
+   for (row = 0; row < reference->svd->n; row++)
+      *u_cosine += reference->svd->u[(size_t)row * reference->svd->r + component] *
+                   draw->svd->u[(size_t)row * draw->svd->r + source] * match->sign[component];
+   /* Merge the sorted original-feature indices without allocating a padded V. */
+   for (left = right = 0; left < reference->p && right < draw->p;) {
+      if (reference->feature[left] < draw->feature[right]) left++;
+      else if (reference->feature[left] > draw->feature[right]) right++;
+      else {
+         *v_cosine += reference->svd->v[(size_t)left * reference->svd->r + component] *
+                      draw->svd->v[(size_t)right * draw->svd->r + source] * match->sign[component];
+         left++;
+         right++;
+      }
+   }
+}
+
 THD_pls_alignment *THD_pls_align(const THD_pls_model *m,
    const THD_pls_model *draw, double gap_tol, double match_tol, char *err, int nerr)
 {
@@ -699,11 +793,11 @@ THD_pls_alignment *THD_pls_align(const THD_pls_model *m,
       a->margin[i]=fmax(0,best-alternative);
       if (a->similarity[i]<=match_tol || a->margin[i]<=match_tol)
          a->flags[i]|=THD_PLS_ALIGN_AMBIGUOUS;
-      for (j=0;j<ref->r;j++) if (j!=i && fabs(ref->s[i]-ref->s[j])<=gap_tol*ref->s[0]) {
+      for (j=0;j<ref->r;j++) if (THD_pls_singular_gap(ref,i,j,gap_tol)) {
          a->flags[i]|=THD_PLS_ALIGN_REFERENCE_GAP;
          if (j>=k) a->subspace_valid=0;
       }
-      for (j=0;j<fit->r;j++) if (j!=column && fabs(fit->s[column]-fit->s[j])<=gap_tol*fit->s[0]) {
+      for (j=0;j<fit->r;j++) if (THD_pls_singular_gap(fit,column,j,gap_tol)) {
          a->flags[i]|=THD_PLS_ALIGN_DRAW_GAP;
          if (!selected[j]) a->subspace_valid=0;
       }

@@ -98,6 +98,13 @@ extern int THD_sampleset_encode_column( const THD_sampleset *ss,
                                         char *err, int nerr ) ;
 extern void THD_sampleset_free_levels( char **level, int nlevel ) ;
 
+/* Encode a partition column and require every subject's rows to share a label.
+   Outputs row codes, subject codes and labels are caller-owned; on failure
+   outputs are cleared and partial allocations freed. No datasets are loaded. */
+extern int THD_sampleset_subject_partition(const THD_sampleset *ss,
+   const char *column, int **row_code, int **subject_code, char ***labels,
+   int *nlevel, char *err, int nerr);
+
 /*! Extract numeric metadata in sample order using ss->table_row.
     Delegates column validation and copying to THD_datatable_numeric_columns;
     the owned result has nsample rows and ncolumn columns in requested order.

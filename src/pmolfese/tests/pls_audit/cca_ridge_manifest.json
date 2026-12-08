@@ -1,0 +1,2844 @@
+{
+  "date": "2026-12-07",
+  "stage": "M9a contract/primal-dual references and nested-tuning leakage tests completed; production ridge/nested/CLI pending",
+  "protocol_sha256": "9aa0e47a33dbd4f2e15f4f33b88a1c9a9b2cd6a9589a3f61e9766f91fb35c9c3",
+  "environment": {
+    "system": "Darwin",
+    "architecture": "arm64",
+    "python": "3.13.18",
+    "python_executable": "/opt/homebrew/Cellar/python@3.13/3.13.18/Frameworks/Python.framework/Versions/3.13/bin/python3.13",
+    "numpy": "2.5.5",
+    "scipy": "1.18.1",
+    "make": "Homebrew GCC 14.4.0 local -O1, unchanged 3dCCA",
+    "cmake": "Homebrew Clang 23.1.5 Release -O3 -DNDEBUG, unchanged 3dCCA"
+  },
+  "source_sha256": {
+    "src/pmolfese/3dCCA_PLAN.md": "25c8982858563b7ec067a31a825dc9859f6c4e9b7ffb647e3b39b935b3346db0",
+    "tests/CMakeLists.txt": "08e449a9b83c696f5c3fbbbf49dc6508a1b3fface44c195d6e3754bd3ca74214",
+    "src/pmolfese/tests/pls_audit/cca_ridge_protocol.json": "9aa0e47a33dbd4f2e15f4f33b88a1c9a9b2cd6a9589a3f61e9766f91fb35c9c3",
+    "src/pmolfese/tests/pls_audit/cca_ridge_reference.py": "9b812581fa357480e1606186069602dcfde987a4f5148ca8148c38f7ab8849a9",
+    "src/pmolfese/tests/pls_audit/test_cca_ridge.py": "1cba1fee6fbf1d70a6d6b3087e311011c30ddf9ad7b6ae127f3739522274cfb4",
+    "src/pmolfese/tests/pls_audit/cca_heldout_protocol.json": "572fae93707018a7befffe5e334bfee3cff151c69d34d4773d74eccb63fa4c1c",
+    "src/pmolfese/tests/pls_audit/cca_heldout_reference.py": "d11b997deafa099e9c8e09c5452a7b46ef1cb2862262bcddcd27c6e82e83eaf1"
+  },
+  "frozen_c2_sources_unchanged": true,
+  "production_sources_and_binaries_unchanged": true,
+  "production_baseline_sha256_file": "/tmp/cca-m9a-contract-baseline/production.sha256",
+  "results": {
+    "reference": {
+      "protocol_sha256": "9aa0e47a33dbd4f2e15f4f33b88a1c9a9b2cd6a9589a3f61e9766f91fb35c9c3",
+      "checks": [
+        "60 ordinary/nuisance/PCA/wide/deficient/tied/zero/scalar primal-dual-generalized-eigen cases and KKT constraints",
+        "immutable frozen ridge projection is batch/reorder invariant",
+        "analytic scalar roots versus Pearson, penalized score units, block scaling, zero padding, df conversion and large-ridge directional limit",
+        "40 outer-test poisons freeze all inner scores/state/selection and refit; 150 inner-validation poisons freeze candidate training state",
+        "all four ordinary/nuisance/full/PCA nested runs match dual selection and fresh direct outer-training refits",
+        "pooled mean/nuisance/PCA/penalty-scale, outer-score selection and training-change positive-control canaries",
+        "ineligible wide zero-ridge candidates retained; unequal inner folds use equal-fold selection",
+        "invalid penalties/grid/controls/data/parent/identity guards, deterministic signed selection, fixed/unequal folds, missing modes and retained failure coverage"
+      ],
+      "primal_dual_cases": 60,
+      "outer_poison_cases": 40,
+      "inner_poison_cases": 150,
+      "maximum_absolute_comparison_error": 6.253886297713507e-13,
+      "reference_negative_cases": 28.0,
+      "production_ridge_tested": false,
+      "production_nested_tuning_tested": false,
+      "cli_added": false
+    },
+    "make": {
+      "protocol_sha256": "9aa0e47a33dbd4f2e15f4f33b88a1c9a9b2cd6a9589a3f61e9766f91fb35c9c3",
+      "checks": [
+        "60 ordinary/nuisance/PCA/wide/deficient/tied/zero/scalar primal-dual-generalized-eigen cases and KKT constraints",
+        "immutable frozen ridge projection is batch/reorder invariant",
+        "analytic scalar roots versus Pearson, penalized score units, block scaling, zero padding, df conversion and large-ridge directional limit",
+        "40 outer-test poisons freeze all inner scores/state/selection and refit; 150 inner-validation poisons freeze candidate training state",
+        "all four ordinary/nuisance/full/PCA nested runs match dual selection and fresh direct outer-training refits",
+        "pooled mean/nuisance/PCA/penalty-scale, outer-score selection and training-change positive-control canaries",
+        "ineligible wide zero-ridge candidates retained; unequal inner folds use equal-fold selection",
+        "invalid penalties/grid/controls/data/parent/identity guards, deterministic signed selection, fixed/unequal folds, missing modes and retained failure coverage",
+        "four zero-ridge reference fits match explicit existing binary; ridge/tuning CLI remains rejected"
+      ],
+      "primal_dual_cases": 60,
+      "outer_poison_cases": 40,
+      "inner_poison_cases": 150,
+      "maximum_absolute_comparison_error": 6.253886297713507e-13,
+      "reference_negative_cases": 28.0,
+      "production_ridge_tested": false,
+      "production_nested_tuning_tested": false,
+      "cli_added": false,
+      "binary": "/Users/molfesepj/Documents/Programming/afni/src/3dCCA",
+      "binary_sha256": "3ecaa9b3d0c2f6bdd2a5cf476a453e1ce5d5e7c5fd2ad87a63bcdc960c545af1"
+    },
+    "cmake": {
+      "protocol_sha256": "9aa0e47a33dbd4f2e15f4f33b88a1c9a9b2cd6a9589a3f61e9766f91fb35c9c3",
+      "checks": [
+        "60 ordinary/nuisance/PCA/wide/deficient/tied/zero/scalar primal-dual-generalized-eigen cases and KKT constraints",
+        "immutable frozen ridge projection is batch/reorder invariant",
+        "analytic scalar roots versus Pearson, penalized score units, block scaling, zero padding, df conversion and large-ridge directional limit",
+        "40 outer-test poisons freeze all inner scores/state/selection and refit; 150 inner-validation poisons freeze candidate training state",
+        "all four ordinary/nuisance/full/PCA nested runs match dual selection and fresh direct outer-training refits",
+        "pooled mean/nuisance/PCA/penalty-scale, outer-score selection and training-change positive-control canaries",
+        "ineligible wide zero-ridge candidates retained; unequal inner folds use equal-fold selection",
+        "invalid penalties/grid/controls/data/parent/identity guards, deterministic signed selection, fixed/unequal folds, missing modes and retained failure coverage",
+        "four zero-ridge reference fits match explicit existing binary; ridge/tuning CLI remains rejected"
+      ],
+      "primal_dual_cases": 60,
+      "outer_poison_cases": 40,
+      "inner_poison_cases": 150,
+      "maximum_absolute_comparison_error": 6.253886297713507e-13,
+      "reference_negative_cases": 28.0,
+      "production_ridge_tested": false,
+      "production_nested_tuning_tested": false,
+      "cli_added": false,
+      "binary": "/Users/molfesepj/Documents/Programming/afni/build/macos-arm64/targets_built/3dCCA",
+      "binary_sha256": "c0b87ebdb2e35f2d19b6a4306edc93f10c82f17ce3192515bfbe246f5b1ea48b"
+    }
+  },
+  "reference_cases": [
+    {
+      "name": "ordinary",
+      "shape_x": [
+        48,
+        4
+      ],
+      "shape_y": [
+        48,
+        3
+      ],
+      "px": 0,
+      "py": 0,
+      "alpha": [
+        0.0,
+        0.0
+      ],
+      "df": 47,
+      "tau": [
+        8.733593734210146,
+        9.351933585681968
+      ],
+      "physical_lambda": [
+        0.0,
+        0.0
+      ],
+      "objective_roots": [
+        0.9614292468297847,
+        0.9326919074622967,
+        0.8147516672492519
+      ],
+      "training_score_correlations": [
+        0.961429246829787,
+        0.9326919074622971,
+        0.8147516672492525
+      ],
+      "flags": [
+        0,
+        0,
+        0
+      ],
+      "identifiability_scale": 1.0
+    },
+    {
+      "name": "ordinary",
+      "shape_x": [
+        48,
+        4
+      ],
+      "shape_y": [
+        48,
+        3
+      ],
+      "px": 0,
+      "py": 0,
+      "alpha": [
+        0.0,
+        0.4
+      ],
+      "df": 47,
+      "tau": [
+        8.733593734210146,
+        9.351933585681968
+      ],
+      "physical_lambda": [
+        0.0,
+        3.7407734342727874
+      ],
+      "objective_roots": [
+        0.8500349733979994,
+        0.8109373428252485,
+        0.5143715454043841
+      ],
+      "training_score_correlations": [
+        0.9562454250133757,
+        0.9354254343321932,
+        0.8161214561822927
+      ],
+      "flags": [
+        0,
+        0,
+        0
+      ],
+      "identifiability_scale": 0.8916857583231151
+    },
+    {
+      "name": "ordinary",
+      "shape_x": [
+        48,
+        4
+      ],
+      "shape_y": [
+        48,
+        3
+      ],
+      "px": 0,
+      "py": 0,
+      "alpha": [
+        0.3,
+        0.0
+      ],
+      "df": 47,
+      "tau": [
+        8.733593734210146,
+        9.351933585681968
+      ],
+      "physical_lambda": [
+        2.620078120263044,
+        0.0
+      ],
+      "objective_roots": [
+        0.8516889291115107,
+        0.8130607740052422,
+        0.6697112575365979
+      ],
+      "training_score_correlations": [
+        0.9266806548309403,
+        0.9409360728414253,
+        0.8021791560523124
+      ],
+      "flags": [
+        0,
+        0,
+        0
+      ],
+      "identifiability_scale": 0.9265110746045061
+    },
+    {
+      "name": "ordinary",
+      "shape_x": [
+        48,
+        4
+      ],
+      "shape_y": [
+        48,
+        3
+      ],
+      "px": 0,
+      "py": 0,
+      "alpha": [
+        0.03,
+        2.0
+      ],
+      "df": 47,
+      "tau": [
+        8.733593734210146,
+        9.351933585681968
+      ],
+      "physical_lambda": [
+        0.26200781202630435,
+        18.703867171363935
+      ],
+      "objective_roots": [
+        0.6165483723438245,
+        0.5628837309238797,
+        0.27220546183503364
+      ],
+      "training_score_correlations": [
+        0.9503298841990864,
+        0.939506526453097,
+        0.8155332237244175
+      ],
+      "flags": [
+        0,
+        0,
+        0
+      ],
+      "identifiability_scale": 0.6556520108788678
+    },
+    {
+      "name": "ordinary",
+      "shape_x": [
+        48,
+        4
+      ],
+      "shape_y": [
+        48,
+        3
+      ],
+      "px": 0,
+      "py": 0,
+      "alpha": [
+        1.0,
+        1.0
+      ],
+      "df": 47,
+      "tau": [
+        8.733593734210146,
+        9.351933585681968
+      ],
+      "physical_lambda": [
+        8.733593734210146,
+        9.351933585681968
+      ],
+      "objective_roots": [
+        0.5462645628962862,
+        0.486637971102589,
+        0.24305180009879634
+      ],
+      "training_score_correlations": [
+        0.9204399196879444,
+        0.9014653985148705,
+        0.7835353772073849
+      ],
+      "flags": [
+        0,
+        0,
+        0
+      ],
+      "identifiability_scale": 0.6264478655976105
+    },
+    {
+      "name": "ordinary",
+      "shape_x": [
+        48,
+        4
+      ],
+      "shape_y": [
+        48,
+        3
+      ],
+      "px": 0,
+      "py": 0,
+      "alpha": [
+        100.0,
+        30.0
+      ],
+      "df": 47,
+      "tau": [
+        8.733593734210146,
+        9.351933585681968
+      ],
+      "physical_lambda": [
+        873.3593734210147,
+        280.55800757045904
+      ],
+      "objective_roots": [
+        0.02428346755979251,
+        0.019175926151105114,
+        0.006726399454551703
+      ],
+      "training_score_correlations": [
+        0.8851525273085795,
+        0.8689766665542075,
+        0.7584184698223332
+      ],
+      "flags": [
+        0,
+        0,
+        0
+      ],
+      "identifiability_scale": 0.02964557284377899
+    },
+    {
+      "name": "nuisance",
+      "shape_x": [
+        48,
+        4
+      ],
+      "shape_y": [
+        48,
+        3
+      ],
+      "px": 0,
+      "py": 0,
+      "alpha": [
+        0.0,
+        0.0
+      ],
+      "df": 45,
+      "tau": [
+        4.40714621462809,
+        2.3530579054383516
+      ],
+      "physical_lambda": [
+        0.0,
+        0.0
+      ],
+      "objective_roots": [
+        0.9167284671598998,
+        0.893063113992626,
+        0.39528904773615536
+      ],
+      "training_score_correlations": [
+        0.9167284671598995,
+        0.8930631139926256,
+        0.3952890477361556
+      ],
+      "flags": [
+        0,
+        0,
+        0
+      ],
+      "identifiability_scale": 1.0
+    },
+    {
+      "name": "nuisance",
+      "shape_x": [
+        48,
+        4
+      ],
+      "shape_y": [
+        48,
+        3
+      ],
+      "px": 0,
+      "py": 0,
+      "alpha": [
+        0.0,
+        0.4
+      ],
+      "df": 45,
+      "tau": [
+        4.40714621462809,
+        2.3530579054383516
+      ],
+      "physical_lambda": [
+        0.0,
+        0.9412231621753406
+      ],
+      "objective_roots": [
+        0.8089712027297923,
+        0.7598190325294985,
+        0.26464416356410025
+      ],
+      "training_score_correlations": [
+        0.8975733905689616,
+        0.91101315556851,
+        0.3953634281667156
+      ],
+      "flags": [
+        0,
+        0,
+        0
+      ],
+      "identifiability_scale": 0.9031828238052908
+    },
+    {
+      "name": "nuisance",
+      "shape_x": [
+        48,
+        4
+      ],
+      "shape_y": [
+        48,
+        3
+      ],
+      "px": 0,
+      "py": 0,
+      "alpha": [
+        0.3,
+        0.0
+      ],
+      "df": 45,
+      "tau": [
+        4.40714621462809,
+        2.3530579054383516
+      ],
+      "physical_lambda": [
+        1.3221438643884271,
+        0.0
+      ],
+      "objective_roots": [
+        0.8345617776040876,
+        0.7871204106808727,
+        0.24881400967347275
+      ],
+      "training_score_correlations": [
+        0.8822722716737771,
+        0.9057746854166453,
+        0.39569867748693566
+      ],
+      "flags": [
+        0,
+        0,
+        0
+      ],
+      "identifiability_scale": 0.9499430186928136
+    },
+    {
+      "name": "nuisance",
+      "shape_x": [
+        48,
+        4
+      ],
+      "shape_y": [
+        48,
+        3
+      ],
+      "px": 0,
+      "py": 0,
+      "alpha": [
+        0.03,
+        2.0
+      ],
+      "df": 45,
+      "tau": [
+        4.40714621462809,
+        2.3530579054383516
+      ],
+      "physical_lambda": [
+        0.1322143864388427,
+        4.706115810876703
+      ],
+      "objective_roots": [
+        0.6045560478486423,
+        0.5008274173550976,
+        0.1375729093423139
+      ],
+      "training_score_correlations": [
+        0.8926746708334163,
+        0.912429757055915,
+        0.3956243900999405
+      ],
+      "flags": [
+        0,
+        0,
+        0
+      ],
+      "identifiability_scale": 0.6816072171693273
+    },
+    {
+      "name": "nuisance",
+      "shape_x": [
+        48,
+        4
+      ],
+      "shape_y": [
+        48,
+        3
+      ],
+      "px": 0,
+      "py": 0,
+      "alpha": [
+        1.0,
+        1.0
+      ],
+      "df": 45,
+      "tau": [
+        4.40714621462809,
+        2.3530579054383516
+      ],
+      "physical_lambda": [
+        4.40714621462809,
+        2.3530579054383516
+      ],
+      "objective_roots": [
+        0.5974592090997415,
+        0.43601395690095696,
+        0.07917440463659448
+      ],
+      "training_score_correlations": [
+        0.875581257179053,
+        0.9013201968378619,
+        0.3963711695273678
+      ],
+      "flags": [
+        0,
+        0,
+        0
+      ],
+      "identifiability_scale": 0.6853712694681727
+    },
+    {
+      "name": "nuisance",
+      "shape_x": [
+        48,
+        4
+      ],
+      "shape_y": [
+        48,
+        3
+      ],
+      "px": 0,
+      "py": 0,
+      "alpha": [
+        100.0,
+        30.0
+      ],
+      "df": 45,
+      "tau": [
+        4.40714621462809,
+        2.3530579054383516
+      ],
+      "physical_lambda": [
+        440.714621462809,
+        70.59173716315055
+      ],
+      "objective_roots": [
+        0.03365086413994322,
+        0.015156213152981287,
+        0.0018062814945619037
+      ],
+      "training_score_correlations": [
+        0.8713698327490235,
+        0.8958687380653577,
+        0.39654987578599726
+      ],
+      "flags": [
+        0,
+        0,
+        0
+      ],
+      "identifiability_scale": 0.038783694825011615
+    },
+    {
+      "name": "pca",
+      "shape_x": [
+        48,
+        4
+      ],
+      "shape_y": [
+        48,
+        3
+      ],
+      "px": 2,
+      "py": 2,
+      "alpha": [
+        0.0,
+        0.0
+      ],
+      "df": 45,
+      "tau": [
+        8.267679976280325,
+        3.1501362611999517
+      ],
+      "physical_lambda": [
+        0.0,
+        0.0
+      ],
+      "objective_roots": [
+        0.8939470980783359,
+        0.8674437657991316
+      ],
+      "training_score_correlations": [
+        0.8939470980783356,
+        0.8674437657991312
+      ],
+      "flags": [
+        0,
+        0
+      ],
+      "identifiability_scale": 1.0
+    },
+    {
+      "name": "pca",
+      "shape_x": [
+        48,
+        4
+      ],
+      "shape_y": [
+        48,
+        3
+      ],
+      "px": 2,
+      "py": 2,
+      "alpha": [
+        0.0,
+        0.4
+      ],
+      "df": 45,
+      "tau": [
+        8.267679976280325,
+        3.1501362611999517
+      ],
+      "physical_lambda": [
+        0.0,
+        1.2600545044799807
+      ],
+      "objective_roots": [
+        0.7627182483635658,
+        0.7063696941863096
+      ],
+      "training_score_correlations": [
+        0.8713762348225383,
+        0.8897025679195814
+      ],
+      "flags": [
+        0,
+        0
+      ],
+      "identifiability_scale": 0.8762503616896836
+    },
+    {
+      "name": "pca",
+      "shape_x": [
+        48,
+        4
+      ],
+      "shape_y": [
+        48,
+        3
+      ],
+      "px": 2,
+      "py": 2,
+      "alpha": [
+        0.3,
+        0.0
+      ],
+      "df": 45,
+      "tau": [
+        8.267679976280325,
+        3.1501362611999517
+      ],
+      "physical_lambda": [
+        2.4803039928840973,
+        0.0
+      ],
+      "objective_roots": [
+        0.7965863047473837,
+        0.7071883556066182
+      ],
+      "training_score_correlations": [
+        0.8747291252278682,
+        0.8861752302952944
+      ],
+      "flags": [
+        0,
+        0
+      ],
+      "identifiability_scale": 0.911763565460331
+    },
+    {
+      "name": "pca",
+      "shape_x": [
+        48,
+        4
+      ],
+      "shape_y": [
+        48,
+        3
+      ],
+      "px": 2,
+      "py": 2,
+      "alpha": [
+        0.03,
+        2.0
+      ],
+      "df": 45,
+      "tau": [
+        8.267679976280325,
+        3.1501362611999517
+      ],
+      "physical_lambda": [
+        0.24803039928840975,
+        6.300272522399903
+      ],
+      "objective_roots": [
+        0.5432592505026074,
+        0.436071830334141
+      ],
+      "training_score_correlations": [
+        0.8703281988217421,
+        0.890736105392419
+      ],
+      "flags": [
+        0,
+        0
+      ],
+      "identifiability_scale": 0.6246389485375112
+    },
+    {
+      "name": "pca",
+      "shape_x": [
+        48,
+        4
+      ],
+      "shape_y": [
+        48,
+        3
+      ],
+      "px": 2,
+      "py": 2,
+      "alpha": [
+        1.0,
+        1.0
+      ],
+      "df": 45,
+      "tau": [
+        8.267679976280325,
+        3.1501362611999517
+      ],
+      "physical_lambda": [
+        8.267679976280325,
+        3.1501362611999517
+      ],
+      "objective_roots": [
+        0.5065244429563499,
+        0.331959337630617
+      ],
+      "training_score_correlations": [
+        0.8713341021160395,
+        0.888932531047315
+      ],
+      "flags": [
+        0,
+        0
+      ],
+      "identifiability_scale": 0.582842372927373
+    },
+    {
+      "name": "pca",
+      "shape_x": [
+        48,
+        4
+      ],
+      "shape_y": [
+        48,
+        3
+      ],
+      "px": 2,
+      "py": 2,
+      "alpha": [
+        100.0,
+        30.0
+      ],
+      "df": 45,
+      "tau": [
+        8.267679976280325,
+        3.1501362611999517
+      ],
+      "physical_lambda": [
+        826.7679976280325,
+        94.50408783599855
+      ],
+      "objective_roots": [
+        0.02150215450448232,
+        0.009573751216302568
+      ],
+      "training_score_correlations": [
+        0.8699376561723662,
+        0.8880208090394607
+      ],
+      "flags": [
+        0,
+        0
+      ],
+      "identifiability_scale": 0.02480422844267953
+    },
+    {
+      "name": "wide",
+      "shape_x": [
+        18,
+        31
+      ],
+      "shape_y": [
+        18,
+        24
+      ],
+      "px": 0,
+      "py": 0,
+      "alpha": [
+        0.0,
+        0.0
+      ],
+      "df": 17,
+      "tau": [
+        1.8394615238270935,
+        1.363167760379465
+      ],
+      "physical_lambda": [
+        0.0,
+        0.0
+      ],
+      "objective_roots": [
+        1.0000000000000027,
+        1.0000000000000024,
+        1.0000000000000013,
+        1.0000000000000002,
+        1.0000000000000002,
+        1.0000000000000002,
+        1.0000000000000002,
+        0.9999999999999998,
+        0.9999999999999998,
+        0.9999999999999998,
+        0.9999999999999996,
+        0.9999999999999996,
+        0.9999999999999994,
+        0.9999999999999989,
+        0.9999999999999988,
+        0.999999999999998,
+        0.9999999999999976
+      ],
+      "training_score_correlations": [
+        1.0000000000000004,
+        1.0,
+        1.0000000000000002,
+        1.0,
+        1.0,
+        0.9999999999999998,
+        1.0000000000000002,
+        1.0000000000000002,
+        1.0,
+        0.9999999999999998,
+        1.0,
+        1.0,
+        1.0,
+        0.9999999999999998,
+        0.9999999999999998,
+        1.0,
+        1.0
+      ],
+      "flags": [
+        4,
+        4,
+        4,
+        4,
+        4,
+        4,
+        4,
+        4,
+        4,
+        4,
+        4,
+        4,
+        4,
+        4,
+        4,
+        4,
+        4
+      ],
+      "identifiability_scale": 1.0
+    },
+    {
+      "name": "wide",
+      "shape_x": [
+        18,
+        31
+      ],
+      "shape_y": [
+        18,
+        24
+      ],
+      "px": 0,
+      "py": 0,
+      "alpha": [
+        0.0,
+        0.4
+      ],
+      "df": 17,
+      "tau": [
+        1.8394615238270935,
+        1.363167760379465
+      ],
+      "physical_lambda": [
+        0.0,
+        0.545267104151786
+      ],
+      "objective_roots": [
+        0.9452572125119556,
+        0.9346949521093577,
+        0.9139299760006521,
+        0.8960544275539615,
+        0.8869136920647837,
+        0.8650070938572844,
+        0.842187558647265,
+        0.8251828762459132,
+        0.7968155419843769,
+        0.7546136685743076,
+        0.6886459569805831,
+        0.6704595202785891,
+        0.6629184286304101,
+        0.5902987885169256,
+        0.5170285372266588,
+        0.4493299128663586,
+        0.30302446238680675
+      ],
+      "training_score_correlations": [
+        0.9999999999999998,
+        0.9999999999999999,
+        0.9999999999999999,
+        1.0000000000000002,
+        0.9999999999999999,
+        1.0,
+        1.0000000000000002,
+        1.0,
+        0.9999999999999999,
+        0.9999999999999999,
+        0.9999999999999999,
+        0.9999999999999997,
+        1.0,
+        0.9999999999999998,
+        0.9999999999999996,
+        0.9999999999999999,
+        0.9999999999999998
+      ],
+      "flags": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "identifiability_scale": 0.9452572125119556
+    },
+    {
+      "name": "wide",
+      "shape_x": [
+        18,
+        31
+      ],
+      "shape_y": [
+        18,
+        24
+      ],
+      "px": 0,
+      "py": 0,
+      "alpha": [
+        0.3,
+        0.0
+      ],
+      "df": 17,
+      "tau": [
+        1.8394615238270935,
+        1.363167760379465
+      ],
+      "physical_lambda": [
+        0.5518384571481281,
+        0.0
+      ],
+      "objective_roots": [
+        0.9487549352356669,
+        0.9432129546105833,
+        0.9299373826529667,
+        0.9205514859506851,
+        0.9048528412160792,
+        0.8961078615159448,
+        0.8829019862009605,
+        0.8664594962510505,
+        0.8601894864951978,
+        0.8158360167625132,
+        0.7997635673105183,
+        0.7768816997551694,
+        0.7577296342831729,
+        0.7281536013157373,
+        0.6900567715399121,
+        0.610767311841116,
+        0.5280806080201782
+      ],
+      "training_score_correlations": [
+        1.0,
+        1.0000000000000002,
+        0.9999999999999999,
+        1.0,
+        1.0000000000000002,
+        0.9999999999999999,
+        1.0,
+        1.0,
+        1.0000000000000002,
+        0.9999999999999999,
+        1.0000000000000002,
+        1.0,
+        1.0,
+        1.0000000000000002,
+        1.0000000000000002,
+        1.0000000000000002,
+        1.0
+      ],
+      "flags": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "identifiability_scale": 0.9487549352356675
+    },
+    {
+      "name": "wide",
+      "shape_x": [
+        18,
+        31
+      ],
+      "shape_y": [
+        18,
+        24
+      ],
+      "px": 0,
+      "py": 0,
+      "alpha": [
+        0.03,
+        2.0
+      ],
+      "df": 17,
+      "tau": [
+        1.8394615238270935,
+        1.363167760379465
+      ],
+      "physical_lambda": [
+        0.0551838457148128,
+        2.72633552075893
+      ],
+      "objective_roots": [
+        0.7609167604224177,
+        0.7474524356522101,
+        0.694921110082043,
+        0.6536669932949064,
+        0.628249852552705,
+        0.5998468386885872,
+        0.55498185726748,
+        0.5218054441065857,
+        0.49422066203826587,
+        0.44187146150081436,
+        0.37707749043033906,
+        0.3617306655023662,
+        0.35627118370680944,
+        0.30550864570663744,
+        0.2535518903764185,
+        0.2118633688591017,
+        0.13764585395770057
+      ],
+      "training_score_correlations": [
+        0.9974451688297452,
+        0.9995091976976024,
+        0.9993137126022724,
+        0.9988343932054107,
+        0.9975169666064013,
+        0.9993379878077122,
+        0.9993408032568925,
+        0.9981911556937132,
+        0.999425416665218,
+        0.997333243303819,
+        0.9986508859543568,
+        0.9975277009974901,
+        0.998881189949657,
+        0.9996872609727605,
+        0.9995773619688864,
+        0.9964651018080327,
+        0.9981618237500592
+      ],
+      "flags": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "identifiability_scale": 0.787229245655788
+    },
+    {
+      "name": "wide",
+      "shape_x": [
+        18,
+        31
+      ],
+      "shape_y": [
+        18,
+        24
+      ],
+      "px": 0,
+      "py": 0,
+      "alpha": [
+        1.0,
+        1.0
+      ],
+      "df": 17,
+      "tau": [
+        1.8394615238270935,
+        1.363167760379465
+      ],
+      "physical_lambda": [
+        1.8394615238270935,
+        1.363167760379465
+      ],
+      "objective_roots": [
+        0.6517619475613257,
+        0.6144121287430115,
+        0.5780015291334912,
+        0.5519635271229095,
+        0.5087082378523069,
+        0.4865353180644611,
+        0.4424229432179123,
+        0.39807724286692975,
+        0.37133491821689857,
+        0.33318266199433405,
+        0.3119745897876645,
+        0.2853231787367999,
+        0.2638991879841243,
+        0.2450076393008956,
+        0.20019288922542733,
+        0.16771919322333542,
+        0.11437016451061251
+      ],
+      "training_score_correlations": [
+        0.971413849446629,
+        0.972347403501085,
+        0.9633232199186772,
+        0.9608824061542005,
+        0.953427620407837,
+        0.9366259523509917,
+        0.962181037986501,
+        0.9759980247354438,
+        0.9257478754354617,
+        0.911281960852539,
+        0.8746659607654702,
+        0.9304735203410519,
+        0.9395312537610527,
+        0.8389580139160252,
+        0.9203358159521319,
+        0.7812004846791731,
+        0.7628124386271217
+      ],
+      "flags": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "identifiability_scale": 0.7499643443770106
+    },
+    {
+      "name": "wide",
+      "shape_x": [
+        18,
+        31
+      ],
+      "shape_y": [
+        18,
+        24
+      ],
+      "px": 0,
+      "py": 0,
+      "alpha": [
+        100.0,
+        30.0
+      ],
+      "df": 17,
+      "tau": [
+        1.8394615238270935,
+        1.363167760379465
+      ],
+      "physical_lambda": [
+        183.94615238270936,
+        40.89503281138395
+      ],
+      "objective_roots": [
+        0.03671830404696786,
+        0.03131082067677442,
+        0.026826260216043295,
+        0.02438529224780797,
+        0.0204008624995963,
+        0.018746003183516113,
+        0.015058875537688114,
+        0.01235646800206043,
+        0.0115733307756379,
+        0.010166680389041017,
+        0.008944269837444294,
+        0.007800564021999643,
+        0.006735953566610375,
+        0.006539613432987163,
+        0.004727429579888281,
+        0.004120812397607599,
+        0.0025654296054920286
+      ],
+      "training_score_correlations": [
+        0.8884799169675296,
+        0.860161313474745,
+        0.872276462719936,
+        0.8923726935185657,
+        0.8561960557422471,
+        0.8649184130386488,
+        0.8937124375836528,
+        0.878112234442073,
+        0.831313240158898,
+        0.7928340888144347,
+        0.7981259140492968,
+        0.8520770414866694,
+        0.7690547917309407,
+        0.7581840044883644,
+        0.8606366024886216,
+        0.6710080588860508,
+        0.6578266593564278
+      ],
+      "flags": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "identifiability_scale": 0.051470158934182005
+    },
+    {
+      "name": "wide-pca",
+      "shape_x": [
+        18,
+        31
+      ],
+      "shape_y": [
+        18,
+        24
+      ],
+      "px": 5,
+      "py": 4,
+      "alpha": [
+        0.0,
+        0.0
+      ],
+      "df": 17,
+      "tau": [
+        3.7020107298355898,
+        3.332925352790999
+      ],
+      "physical_lambda": [
+        0.0,
+        0.0
+      ],
+      "objective_roots": [
+        0.714103957125289,
+        0.6558688464002511,
+        0.4378510305022161,
+        0.20216803148544688
+      ],
+      "training_score_correlations": [
+        0.7141039571252888,
+        0.6558688464002506,
+        0.4378510305022162,
+        0.2021680314854467
+      ],
+      "flags": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "identifiability_scale": 1.0
+    },
+    {
+      "name": "wide-pca",
+      "shape_x": [
+        18,
+        31
+      ],
+      "shape_y": [
+        18,
+        24
+      ],
+      "px": 5,
+      "py": 4,
+      "alpha": [
+        0.0,
+        0.4
+      ],
+      "df": 17,
+      "tau": [
+        3.7020107298355898,
+        3.332925352790999
+      ],
+      "physical_lambda": [
+        0.0,
+        1.3331701411163996
+      ],
+      "objective_roots": [
+        0.6138975203704965,
+        0.5237022374355137,
+        0.3634723277519781,
+        0.17424426670482068
+      ],
+      "training_score_correlations": [
+        0.7101007027424425,
+        0.6587653456441511,
+        0.4372460027417215,
+        0.20223507959158663
+      ],
+      "flags": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "identifiability_scale": 0.8799756623630305
+    },
+    {
+      "name": "wide-pca",
+      "shape_x": [
+        18,
+        31
+      ],
+      "shape_y": [
+        18,
+        24
+      ],
+      "px": 5,
+      "py": 4,
+      "alpha": [
+        0.3,
+        0.0
+      ],
+      "df": 17,
+      "tau": [
+        3.7020107298355898,
+        3.332925352790999
+      ],
+      "physical_lambda": [
+        1.110603218950677,
+        0.0
+      ],
+      "objective_roots": [
+        0.6368979337607946,
+        0.5758730957660085,
+        0.3901713866628605,
+        0.16933150873698954
+      ],
+      "training_score_correlations": [
+        0.7136129923410106,
+        0.6551470951301527,
+        0.4378867245020777,
+        0.20218621121361904
+      ],
+      "flags": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "identifiability_scale": 0.9041431902750173
+    },
+    {
+      "name": "wide-pca",
+      "shape_x": [
+        18,
+        31
+      ],
+      "shape_y": [
+        18,
+        24
+      ],
+      "px": 5,
+      "py": 4,
+      "alpha": [
+        0.03,
+        2.0
+      ],
+      "df": 17,
+      "tau": [
+        3.7020107298355898,
+        3.332925352790999
+      ],
+      "physical_lambda": [
+        0.11106032189506769,
+        6.665850705581998
+      ],
+      "objective_roots": [
+        0.4287572175639196,
+        0.32793005144978915,
+        0.24060271326919808,
+        0.11966697406169433
+      ],
+      "training_score_correlations": [
+        0.705745000157002,
+        0.6607912213211042,
+        0.43407538518328065,
+        0.2025906063510373
+      ],
+      "flags": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "identifiability_scale": 0.6309647204858153
+    },
+    {
+      "name": "wide-pca",
+      "shape_x": [
+        18,
+        31
+      ],
+      "shape_y": [
+        18,
+        24
+      ],
+      "px": 5,
+      "py": 4,
+      "alpha": [
+        1.0,
+        1.0
+      ],
+      "df": 17,
+      "tau": [
+        3.7020107298355898,
+        3.332925352790999
+      ],
+      "physical_lambda": [
+        3.7020107298355898,
+        3.332925352790999
+      ],
+      "objective_roots": [
+        0.380446309838948,
+        0.3025959047129451,
+        0.21980604886388644,
+        0.09509743121769942
+      ],
+      "training_score_correlations": [
+        0.7088242610937617,
+        0.6499437119901981,
+        0.4375909760167738,
+        0.2024656302038172
+      ],
+      "flags": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "identifiability_scale": 0.5759187138935193
+    },
+    {
+      "name": "wide-pca",
+      "shape_x": [
+        18,
+        31
+      ],
+      "shape_y": [
+        18,
+        24
+      ],
+      "px": 5,
+      "py": 4,
+      "alpha": [
+        100.0,
+        30.0
+      ],
+      "df": 17,
+      "tau": [
+        3.7020107298355898,
+        3.332925352790999
+      ],
+      "physical_lambda": [
+        370.20107298355896,
+        99.98776058372997
+      ],
+      "objective_roots": [
+        0.014685056596353857,
+        0.010447115707222784,
+        0.00789528957909602,
+        0.0032444328052320614
+      ],
+      "training_score_correlations": [
+        0.7014007741418378,
+        0.6174256994395692,
+        0.4439818596343038,
+        0.20294680984006785
+      ],
+      "flags": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "identifiability_scale": 0.024085308676316836
+    },
+    {
+      "name": "deficient",
+      "shape_x": [
+        48,
+        6
+      ],
+      "shape_y": [
+        48,
+        3
+      ],
+      "px": 0,
+      "py": 0,
+      "alpha": [
+        0.0,
+        0.0
+      ],
+      "df": 47,
+      "tau": [
+        12.33717058077567,
+        9.351933585681968
+      ],
+      "physical_lambda": [
+        0.0,
+        0.0
+      ],
+      "objective_roots": [
+        0.9614292468297867,
+        0.9326919074622974,
+        0.8147516672492522
+      ],
+      "training_score_correlations": [
+        0.9614292468297865,
+        0.9326919074622974,
+        0.8147516672492521
+      ],
+      "flags": [
+        0,
+        0,
+        0
+      ],
+      "identifiability_scale": 1.0
+    },
+    {
+      "name": "deficient",
+      "shape_x": [
+        48,
+        6
+      ],
+      "shape_y": [
+        48,
+        3
+      ],
+      "px": 0,
+      "py": 0,
+      "alpha": [
+        0.0,
+        0.4
+      ],
+      "df": 47,
+      "tau": [
+        12.33717058077567,
+        9.351933585681968
+      ],
+      "physical_lambda": [
+        0.0,
+        3.7407734342727874
+      ],
+      "objective_roots": [
+        0.8500349733980008,
+        0.8109373428252492,
+        0.5143715454043843
+      ],
+      "training_score_correlations": [
+        0.9562454250133766,
+        0.9354254343321922,
+        0.8161214561822928
+      ],
+      "flags": [
+        0,
+        0,
+        0
+      ],
+      "identifiability_scale": 0.8916857583231151
+    },
+    {
+      "name": "deficient",
+      "shape_x": [
+        48,
+        6
+      ],
+      "shape_y": [
+        48,
+        3
+      ],
+      "px": 0,
+      "py": 0,
+      "alpha": [
+        0.3,
+        0.0
+      ],
+      "df": 47,
+      "tau": [
+        12.33717058077567,
+        9.351933585681968
+      ],
+      "physical_lambda": [
+        3.7011511742327006,
+        0.0
+      ],
+      "objective_roots": [
+        0.8529493276217308,
+        0.7747990383924254,
+        0.6389832368388382
+      ],
+      "training_score_correlations": [
+        0.9190771581369441,
+        0.9360914327988399,
+        0.7962822203091409
+      ],
+      "flags": [
+        0,
+        0,
+        0
+      ],
+      "identifiability_scale": 0.9435755480626823
+    },
+    {
+      "name": "deficient",
+      "shape_x": [
+        48,
+        6
+      ],
+      "shape_y": [
+        48,
+        3
+      ],
+      "px": 0,
+      "py": 0,
+      "alpha": [
+        0.03,
+        2.0
+      ],
+      "df": 47,
+      "tau": [
+        12.33717058077567,
+        9.351933585681968
+      ],
+      "physical_lambda": [
+        0.3701151174232701,
+        18.703867171363935
+      ],
+      "objective_roots": [
+        0.6122722187855224,
+        0.5601158592597024,
+        0.27041754912704435
+      ],
+      "training_score_correlations": [
+        0.9489903465922889,
+        0.939953526224188,
+        0.8145693769669888
+      ],
+      "flags": [
+        0,
+        0,
+        0
+      ],
+      "identifiability_scale": 0.657002775388066
+    },
+    {
+      "name": "deficient",
+      "shape_x": [
+        48,
+        6
+      ],
+      "shape_y": [
+        48,
+        3
+      ],
+      "px": 0,
+      "py": 0,
+      "alpha": [
+        1.0,
+        1.0
+      ],
+      "df": 47,
+      "tau": [
+        12.33717058077567,
+        9.351933585681968
+      ],
+      "physical_lambda": [
+        12.33717058077567,
+        9.351933585681968
+      ],
+      "objective_roots": [
+        0.5413953081620041,
+        0.44669646960395937,
+        0.22904443638027938
+      ],
+      "training_score_correlations": [
+        0.8962316344038078,
+        0.8980650617146698,
+        0.7629135428844919
+      ],
+      "flags": [
+        0,
+        0,
+        0
+      ],
+      "identifiability_scale": 0.6566265383105259
+    },
+    {
+      "name": "deficient",
+      "shape_x": [
+        48,
+        6
+      ],
+      "shape_y": [
+        48,
+        3
+      ],
+      "px": 0,
+      "py": 0,
+      "alpha": [
+        100.0,
+        30.0
+      ],
+      "df": 47,
+      "tau": [
+        12.33717058077567,
+        9.351933585681968
+      ],
+      "physical_lambda": [
+        1233.717058077567,
+        280.55800757045904
+      ],
+      "objective_roots": [
+        0.025657581867477047,
+        0.016259223141858462,
+        0.006153037768664093
+      ],
+      "training_score_correlations": [
+        0.8277222887181511,
+        0.8699709647590071,
+        0.7192814187260987
+      ],
+      "flags": [
+        0,
+        0,
+        0
+      ],
+      "identifiability_scale": 0.03420086973114553
+    },
+    {
+      "name": "duplicate-z",
+      "shape_x": [
+        48,
+        4
+      ],
+      "shape_y": [
+        48,
+        3
+      ],
+      "px": 0,
+      "py": 0,
+      "alpha": [
+        0.0,
+        0.0
+      ],
+      "df": 45,
+      "tau": [
+        4.407146214628091,
+        2.353057905438351
+      ],
+      "physical_lambda": [
+        0.0,
+        0.0
+      ],
+      "objective_roots": [
+        0.9167284671598995,
+        0.8930631139926256,
+        0.39528904773615603
+      ],
+      "training_score_correlations": [
+        0.9167284671598995,
+        0.8930631139926261,
+        0.39528904773615564
+      ],
+      "flags": [
+        0,
+        0,
+        0
+      ],
+      "identifiability_scale": 1.0
+    },
+    {
+      "name": "duplicate-z",
+      "shape_x": [
+        48,
+        4
+      ],
+      "shape_y": [
+        48,
+        3
+      ],
+      "px": 0,
+      "py": 0,
+      "alpha": [
+        0.0,
+        0.4
+      ],
+      "df": 45,
+      "tau": [
+        4.407146214628091,
+        2.353057905438351
+      ],
+      "physical_lambda": [
+        0.0,
+        0.9412231621753405
+      ],
+      "objective_roots": [
+        0.8089712027297922,
+        0.7598190325294992,
+        0.2646441635641005
+      ],
+      "training_score_correlations": [
+        0.8975733905689617,
+        0.9110131555685098,
+        0.39536342816671566
+      ],
+      "flags": [
+        0,
+        0,
+        0
+      ],
+      "identifiability_scale": 0.9031828238052907
+    },
+    {
+      "name": "duplicate-z",
+      "shape_x": [
+        48,
+        4
+      ],
+      "shape_y": [
+        48,
+        3
+      ],
+      "px": 0,
+      "py": 0,
+      "alpha": [
+        0.3,
+        0.0
+      ],
+      "df": 45,
+      "tau": [
+        4.407146214628091,
+        2.353057905438351
+      ],
+      "physical_lambda": [
+        1.3221438643884273,
+        0.0
+      ],
+      "objective_roots": [
+        0.8345617776040875,
+        0.7871204106808721,
+        0.24881400967347317
+      ],
+      "training_score_correlations": [
+        0.8822722716737766,
+        0.9057746854166455,
+        0.3956986774869357
+      ],
+      "flags": [
+        0,
+        0,
+        0
+      ],
+      "identifiability_scale": 0.9499430186928136
+    },
+    {
+      "name": "duplicate-z",
+      "shape_x": [
+        48,
+        4
+      ],
+      "shape_y": [
+        48,
+        3
+      ],
+      "px": 0,
+      "py": 0,
+      "alpha": [
+        0.03,
+        2.0
+      ],
+      "df": 45,
+      "tau": [
+        4.407146214628091,
+        2.353057905438351
+      ],
+      "physical_lambda": [
+        0.13221438643884273,
+        4.706115810876702
+      ],
+      "objective_roots": [
+        0.604556047848642,
+        0.5008274173550974,
+        0.13757290934231378
+      ],
+      "training_score_correlations": [
+        0.8926746708334161,
+        0.9124297570559147,
+        0.39562439009994044
+      ],
+      "flags": [
+        0,
+        0,
+        0
+      ],
+      "identifiability_scale": 0.6816072171693273
+    },
+    {
+      "name": "duplicate-z",
+      "shape_x": [
+        48,
+        4
+      ],
+      "shape_y": [
+        48,
+        3
+      ],
+      "px": 0,
+      "py": 0,
+      "alpha": [
+        1.0,
+        1.0
+      ],
+      "df": 45,
+      "tau": [
+        4.407146214628091,
+        2.353057905438351
+      ],
+      "physical_lambda": [
+        4.407146214628091,
+        2.353057905438351
+      ],
+      "objective_roots": [
+        0.5974592090997412,
+        0.4360139569009573,
+        0.07917440463659453
+      ],
+      "training_score_correlations": [
+        0.8755812571790529,
+        0.9013201968378621,
+        0.39637116952736795
+      ],
+      "flags": [
+        0,
+        0,
+        0
+      ],
+      "identifiability_scale": 0.6853712694681727
+    },
+    {
+      "name": "duplicate-z",
+      "shape_x": [
+        48,
+        4
+      ],
+      "shape_y": [
+        48,
+        3
+      ],
+      "px": 0,
+      "py": 0,
+      "alpha": [
+        100.0,
+        30.0
+      ],
+      "df": 45,
+      "tau": [
+        4.407146214628091,
+        2.353057905438351
+      ],
+      "physical_lambda": [
+        440.71462146280913,
+        70.59173716315054
+      ],
+      "objective_roots": [
+        0.0336508641399432,
+        0.015156213152981279,
+        0.001806281494561905
+      ],
+      "training_score_correlations": [
+        0.8713698327490232,
+        0.8958687380653573,
+        0.3965498757859972
+      ],
+      "flags": [
+        0,
+        0,
+        0
+      ],
+      "identifiability_scale": 0.038783694825011615
+    },
+    {
+      "name": "tied",
+      "shape_x": [
+        16,
+        2
+      ],
+      "shape_y": [
+        16,
+        2
+      ],
+      "px": 0,
+      "py": 0,
+      "alpha": [
+        0.0,
+        0.0
+      ],
+      "df": 15,
+      "tau": [
+        1.0666666666666667,
+        1.0666666666666667
+      ],
+      "physical_lambda": [
+        0.0,
+        0.0
+      ],
+      "objective_roots": [
+        1.0000000000000002,
+        1.0000000000000002
+      ],
+      "training_score_correlations": [
+        1.0,
+        1.0
+      ],
+      "flags": [
+        4,
+        4
+      ],
+      "identifiability_scale": 1.0
+    },
+    {
+      "name": "tied",
+      "shape_x": [
+        16,
+        2
+      ],
+      "shape_y": [
+        16,
+        2
+      ],
+      "px": 0,
+      "py": 0,
+      "alpha": [
+        0.0,
+        0.4
+      ],
+      "df": 15,
+      "tau": [
+        1.0666666666666667,
+        1.0666666666666667
+      ],
+      "physical_lambda": [
+        0.0,
+        0.4266666666666667
+      ],
+      "objective_roots": [
+        0.8451542547285167,
+        0.8451542547285167
+      ],
+      "training_score_correlations": [
+        0.9999999999999999,
+        0.9999999999999999
+      ],
+      "flags": [
+        4,
+        4
+      ],
+      "identifiability_scale": 0.8451542547285166
+    },
+    {
+      "name": "tied",
+      "shape_x": [
+        16,
+        2
+      ],
+      "shape_y": [
+        16,
+        2
+      ],
+      "px": 0,
+      "py": 0,
+      "alpha": [
+        0.3,
+        0.0
+      ],
+      "df": 15,
+      "tau": [
+        1.0666666666666667,
+        1.0666666666666667
+      ],
+      "physical_lambda": [
+        0.32,
+        0.0
+      ],
+      "objective_roots": [
+        0.8770580193070292,
+        0.8770580193070292
+      ],
+      "training_score_correlations": [
+        1.0000000000000004,
+        1.0000000000000004
+      ],
+      "flags": [
+        4,
+        4
+      ],
+      "identifiability_scale": 0.8770580193070292
+    },
+    {
+      "name": "tied",
+      "shape_x": [
+        16,
+        2
+      ],
+      "shape_y": [
+        16,
+        2
+      ],
+      "px": 0,
+      "py": 0,
+      "alpha": [
+        0.03,
+        2.0
+      ],
+      "df": 15,
+      "tau": [
+        1.0666666666666667,
+        1.0666666666666667
+      ],
+      "physical_lambda": [
+        0.032,
+        2.1333333333333333
+      ],
+      "objective_roots": [
+        0.5688801239885743,
+        0.5688801239885743
+      ],
+      "training_score_correlations": [
+        0.9999999999999996,
+        0.9999999999999996
+      ],
+      "flags": [
+        4,
+        4
+      ],
+      "identifiability_scale": 0.5688801239885743
+    },
+    {
+      "name": "tied",
+      "shape_x": [
+        16,
+        2
+      ],
+      "shape_y": [
+        16,
+        2
+      ],
+      "px": 0,
+      "py": 0,
+      "alpha": [
+        1.0,
+        1.0
+      ],
+      "df": 15,
+      "tau": [
+        1.0666666666666667,
+        1.0666666666666667
+      ],
+      "physical_lambda": [
+        1.0666666666666667,
+        1.0666666666666667
+      ],
+      "objective_roots": [
+        0.49999999999999994,
+        0.49999999999999994
+      ],
+      "training_score_correlations": [
+        1.0,
+        1.0
+      ],
+      "flags": [
+        4,
+        4
+      ],
+      "identifiability_scale": 0.5000000000000001
+    },
+    {
+      "name": "tied",
+      "shape_x": [
+        16,
+        2
+      ],
+      "shape_y": [
+        16,
+        2
+      ],
+      "px": 0,
+      "py": 0,
+      "alpha": [
+        100.0,
+        30.0
+      ],
+      "df": 15,
+      "tau": [
+        1.0666666666666667,
+        1.0666666666666667
+      ],
+      "physical_lambda": [
+        106.66666666666667,
+        32.0
+      ],
+      "objective_roots": [
+        0.017871395507553855,
+        0.017871395507553855
+      ],
+      "training_score_correlations": [
+        1.0,
+        1.0
+      ],
+      "flags": [
+        4,
+        4
+      ],
+      "identifiability_scale": 0.017871395507553862
+    },
+    {
+      "name": "zero",
+      "shape_x": [
+        16,
+        2
+      ],
+      "shape_y": [
+        16,
+        2
+      ],
+      "px": 0,
+      "py": 0,
+      "alpha": [
+        0.0,
+        0.0
+      ],
+      "df": 15,
+      "tau": [
+        1.0666666666666667,
+        1.0666666666666667
+      ],
+      "physical_lambda": [
+        0.0,
+        0.0
+      ],
+      "objective_roots": [
+        0.0,
+        0.0
+      ],
+      "training_score_correlations": [
+        0.0,
+        0.0
+      ],
+      "flags": [
+        6,
+        6
+      ],
+      "identifiability_scale": 1.0
+    },
+    {
+      "name": "zero",
+      "shape_x": [
+        16,
+        2
+      ],
+      "shape_y": [
+        16,
+        2
+      ],
+      "px": 0,
+      "py": 0,
+      "alpha": [
+        0.0,
+        0.4
+      ],
+      "df": 15,
+      "tau": [
+        1.0666666666666667,
+        1.0666666666666667
+      ],
+      "physical_lambda": [
+        0.0,
+        0.4266666666666667
+      ],
+      "objective_roots": [
+        0.0,
+        0.0
+      ],
+      "training_score_correlations": [
+        0.0,
+        0.0
+      ],
+      "flags": [
+        6,
+        6
+      ],
+      "identifiability_scale": 0.8451542547285166
+    },
+    {
+      "name": "zero",
+      "shape_x": [
+        16,
+        2
+      ],
+      "shape_y": [
+        16,
+        2
+      ],
+      "px": 0,
+      "py": 0,
+      "alpha": [
+        0.3,
+        0.0
+      ],
+      "df": 15,
+      "tau": [
+        1.0666666666666667,
+        1.0666666666666667
+      ],
+      "physical_lambda": [
+        0.32,
+        0.0
+      ],
+      "objective_roots": [
+        0.0,
+        0.0
+      ],
+      "training_score_correlations": [
+        0.0,
+        0.0
+      ],
+      "flags": [
+        6,
+        6
+      ],
+      "identifiability_scale": 0.8770580193070292
+    },
+    {
+      "name": "zero",
+      "shape_x": [
+        16,
+        2
+      ],
+      "shape_y": [
+        16,
+        2
+      ],
+      "px": 0,
+      "py": 0,
+      "alpha": [
+        0.03,
+        2.0
+      ],
+      "df": 15,
+      "tau": [
+        1.0666666666666667,
+        1.0666666666666667
+      ],
+      "physical_lambda": [
+        0.032,
+        2.1333333333333333
+      ],
+      "objective_roots": [
+        0.0,
+        0.0
+      ],
+      "training_score_correlations": [
+        0.0,
+        0.0
+      ],
+      "flags": [
+        6,
+        6
+      ],
+      "identifiability_scale": 0.5688801239885743
+    },
+    {
+      "name": "zero",
+      "shape_x": [
+        16,
+        2
+      ],
+      "shape_y": [
+        16,
+        2
+      ],
+      "px": 0,
+      "py": 0,
+      "alpha": [
+        1.0,
+        1.0
+      ],
+      "df": 15,
+      "tau": [
+        1.0666666666666667,
+        1.0666666666666667
+      ],
+      "physical_lambda": [
+        1.0666666666666667,
+        1.0666666666666667
+      ],
+      "objective_roots": [
+        0.0,
+        0.0
+      ],
+      "training_score_correlations": [
+        0.0,
+        0.0
+      ],
+      "flags": [
+        6,
+        6
+      ],
+      "identifiability_scale": 0.5000000000000001
+    },
+    {
+      "name": "zero",
+      "shape_x": [
+        16,
+        2
+      ],
+      "shape_y": [
+        16,
+        2
+      ],
+      "px": 0,
+      "py": 0,
+      "alpha": [
+        100.0,
+        30.0
+      ],
+      "df": 15,
+      "tau": [
+        1.0666666666666667,
+        1.0666666666666667
+      ],
+      "physical_lambda": [
+        106.66666666666667,
+        32.0
+      ],
+      "objective_roots": [
+        0.0,
+        0.0
+      ],
+      "training_score_correlations": [
+        0.0,
+        0.0
+      ],
+      "flags": [
+        6,
+        6
+      ],
+      "identifiability_scale": 0.017871395507553862
+    },
+    {
+      "name": "one-feature",
+      "shape_x": [
+        48,
+        1
+      ],
+      "shape_y": [
+        48,
+        1
+      ],
+      "px": 0,
+      "py": 0,
+      "alpha": [
+        0.0,
+        0.0
+      ],
+      "df": 45,
+      "tau": [
+        11.803715198951421,
+        3.272676607646127
+      ],
+      "physical_lambda": [
+        0.0,
+        0.0
+      ],
+      "objective_roots": [
+        0.8330865142305018
+      ],
+      "training_score_correlations": [
+        0.8330865142305016
+      ],
+      "flags": [
+        0
+      ],
+      "identifiability_scale": 1.0
+    },
+    {
+      "name": "one-feature",
+      "shape_x": [
+        48,
+        1
+      ],
+      "shape_y": [
+        48,
+        1
+      ],
+      "px": 0,
+      "py": 0,
+      "alpha": [
+        0.0,
+        0.4
+      ],
+      "df": 45,
+      "tau": [
+        11.803715198951421,
+        3.272676607646127
+      ],
+      "physical_lambda": [
+        0.0,
+        1.309070643058451
+      ],
+      "objective_roots": [
+        0.7040866120588576
+      ],
+      "training_score_correlations": [
+        0.8330865142305017
+      ],
+      "flags": [
+        0
+      ],
+      "identifiability_scale": 0.8451542547285166
+    },
+    {
+      "name": "one-feature",
+      "shape_x": [
+        48,
+        1
+      ],
+      "shape_y": [
+        48,
+        1
+      ],
+      "px": 0,
+      "py": 0,
+      "alpha": [
+        0.3,
+        0.0
+      ],
+      "df": 45,
+      "tau": [
+        11.803715198951421,
+        3.272676607646127
+      ],
+      "physical_lambda": [
+        3.5411145596854263,
+        0.0
+      ],
+      "objective_roots": [
+        0.7306652080824011
+      ],
+      "training_score_correlations": [
+        0.8330865142305018
+      ],
+      "flags": [
+        0
+      ],
+      "identifiability_scale": 0.8770580193070292
+    },
+    {
+      "name": "one-feature",
+      "shape_x": [
+        48,
+        1
+      ],
+      "shape_y": [
+        48,
+        1
+      ],
+      "px": 0,
+      "py": 0,
+      "alpha": [
+        0.03,
+        2.0
+      ],
+      "df": 45,
+      "tau": [
+        11.803715198951421,
+        3.272676607646127
+      ],
+      "physical_lambda": [
+        0.3541114559685426,
+        6.545353215292254
+      ],
+      "objective_roots": [
+        0.4739263595086571
+      ],
+      "training_score_correlations": [
+        0.8330865142305017
+      ],
+      "flags": [
+        0
+      ],
+      "identifiability_scale": 0.5688801239885742
+    },
+    {
+      "name": "one-feature",
+      "shape_x": [
+        48,
+        1
+      ],
+      "shape_y": [
+        48,
+        1
+      ],
+      "px": 0,
+      "py": 0,
+      "alpha": [
+        1.0,
+        1.0
+      ],
+      "df": 45,
+      "tau": [
+        11.803715198951421,
+        3.272676607646127
+      ],
+      "physical_lambda": [
+        11.803715198951421,
+        3.272676607646127
+      ],
+      "objective_roots": [
+        0.41654325711525086
+      ],
+      "training_score_correlations": [
+        0.8330865142305016
+      ],
+      "flags": [
+        0
+      ],
+      "identifiability_scale": 0.5
+    },
+    {
+      "name": "one-feature",
+      "shape_x": [
+        48,
+        1
+      ],
+      "shape_y": [
+        48,
+        1
+      ],
+      "px": 0,
+      "py": 0,
+      "alpha": [
+        100.0,
+        30.0
+      ],
+      "df": 45,
+      "tau": [
+        11.803715198951421,
+        3.272676607646127
+      ],
+      "physical_lambda": [
+        1180.371519895142,
+        98.18029822938381
+      ],
+      "objective_roots": [
+        0.01488841858782269
+      ],
+      "training_score_correlations": [
+        0.8330865142305016
+      ],
+      "flags": [
+        0
+      ],
+      "identifiability_scale": 0.01787139550755385
+    }
+  ],
+  "numerical_independence": "C2 preprocessing is shared and unchanged. Ridge solves use feature covariance eigen-whitening versus row-Gram factors; generalized eigenproblem/KKT checks are an additional reference. This is not external-package parity.",
+  "degeneracy_rule": "Compare objective roots divided by maximum ridge contraction h with frozen rank/gap tolerances; avoid artificial zero/tie flags under uniformly large penalties.",
+  "ctest": {
+    "registered_test": "3dCCA:ridge-contract",
+    "all_cca_tests": 13,
+    "passed": true,
+    "log": "/tmp/cca-m9a-ctest.log",
+    "final_changed_test_log": "/tmp/cca-m9a-final-contract-ctest.log"
+  },
+  "compatibility": {
+    "classical_zero_ridge_fits_per_build": 4,
+    "unsupported_ridge_tuning_cli_cases_per_build": 5,
+    "production_ridge_tested": false,
+    "production_nested_tuning_tested": false
+  },
+  "validation_scope": [
+    "60 named primal/dual/generalized-eigen cases and KKT checks",
+    "Scalar analytic identity, penalized score units, block-scale/zero-padding invariance and intentional feature-unit dependence",
+    "Covariance versus crossproduct df penalty conversion; large-ridge covariance-SVD direction limit",
+    "40 outer-test and 150 inner-validation X/Y/Z poison checks with full-state fingerprints",
+    "Pooled preprocessing/penalty scale, wrong df, test-guided selection and unequal-fold row-weighting canaries",
+    "28 negative reference requests; invalid/all-invalid candidates, outer nonestimability, no fallback, fixed/unequal folds and mode-count-independent selection"
+  ],
+  "limitations": [
+    "Reference Python only; no production C ridge/tuning implementation or CLI added",
+    "No external toolbox numerical parity claim; mathematical additive-ridge references with explicit units",
+    "Row-Gram eigen solver is a small oracle, not a production conditioning/memory guarantee",
+    "No new inference or null/FWER calibration; no sanitizers rerun for reference-only changes",
+    "Linux validation remains C3"
+  ],
+  "scientific_sources": [
+    {
+      "url": "https://arxiv.org/html/2011.01650#S2.SS2",
+      "purpose": "Additive covariance ridge objective and high-dimensional reduction; our penalty scaling/nested contract are explicit design choices"
+    },
+    {
+      "url": "https://www.frontiersin.org/journals/neuroinformatics/articles/10.3389/fninf.2016.00049/full",
+      "purpose": "Neuroimaging regularization/CV context; no claim of identical kernel/prediction objectives"
+    }
+  ],
+  "diff_check": {
+    "scoped_passed": true,
+    "preexisting_unrelated_issue": "src/python_scripts/scripts/align_epi_anat.py:3388 trailing whitespace preserved"
+  }
+}

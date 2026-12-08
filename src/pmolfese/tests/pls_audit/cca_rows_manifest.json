@@ -1,0 +1,201 @@
+{
+  "date": "2026-12-06",
+  "status": "M8d frontend API and negative integration complete; command options pending",
+  "cli_enabled": false,
+  "protocol": "3dCCA_CLUSTERS 1",
+  "scope": {
+    "alignment": "Explicit ordered complete cluster-by-role grid; both blocks gathered together; scores restored to original sample order",
+    "nuisance": "D=C kron I_m; original double C values must agree exactly within clusters",
+    "replay": "Regenerate maps from bounded header; compare entire canonical stream including EOF before inference",
+    "bindings": [
+      "sample/table order",
+      "sample and subject IDs",
+      "resolved paths and bricks",
+      "cluster/role column names and declared orders",
+      "feature IDs",
+      "raw and normalized C, nuisance names",
+      "selector and retained clusters",
+      "basis algorithm and full Q",
+      "dimensions, PCA requests, ranks, df, tolerance",
+      "generator request, sampling count/group size and all maps"
+    ],
+    "limitations": [
+      "No image-content checksum",
+      "Caller supplies aligned X/Y and meaningful feature identities",
+      "Geometry remains the existing volume loader contract",
+      "Strict basis equality can reject cross-build replay"
+    ]
+  },
+  "sources_sha256": {
+    "src/thd_cca_io.c": "8b10d617046c067b3a32196c21c9977e6ce3e8acf36e5ee6825b54eed575b581",
+    "src/thd_cca_io.h": "42a2cbad20a6858aab98b87d6dc1765dccea3a29e3423e7b1eb17b0de5ec88b4",
+    "src/pmolfese/tests/pls_audit/cca_rows_driver.c": "f4f844b1c547f72dc80989f18781f1743c8906bb4c33573eaf3305da55ded288",
+    "src/pmolfese/tests/pls_audit/test_cca_rows.py": "d50722c8a0ce5fa2cba57fa412e0d55e00e545d5462b0d8f22f0490f6f95827f",
+    "src/Makefile.INCLUDE": "bfc77a9708b2c31fdd96bb8658856a78aaa9cf0d6ffefee6287a750ef9c3bf55",
+    "src/CMakeLists_binaries.txt": "70588f79bfac539b9f0f5901e708f330fb69814e18797069b8e5265e5317ba47",
+    "tests/CMakeLists.txt": "81a29b23c2f04f171820ff96b8b1bb5cebb28a36bda253e500751a1490d71a78",
+    "src/pmolfese/3dCCA_PLAN.md": "5f9a6fcc8512dd1d89699c3f210c598e16824202f86cca6abbafbab87d3f6221"
+  },
+  "unchanged_sources_sha256": {
+    "src/thd_cca.c": "86f1ee7dcc35fac29e6abec406153301de4e5d4105149d1200b46b25b8fc55c7",
+    "src/thd_cca.h": "0675decbcfe39d5d5a109e4493e609456000bd5b3b24e775b721bf6610fdb914",
+    "src/3dCCA.c": "1dd7e0b49b4d10841cd677f6f778856ba60abcec8ac78ef038ce24837b01542f"
+  },
+  "prior_calibration": {
+    "manifest": "cca_restricted_implementation_manifest.json",
+    "sha256": "2762a7b44dfa81b043eea18335b79d18b8ca6f06df443cfac17b58f6c0a9c670",
+    "rerun": false,
+    "reason": "Numerical core, calibration protocol and calibrated numeric-adapter binaries unchanged"
+  },
+  "validation": {
+    "platform": "macOS ARM64",
+    "make": "GCC 14.4.0, -O1",
+    "cmake": "Clang 23.1.5, Release -O3 -DNDEBUG",
+    "cmake_tests_passed": 7,
+    "make_command_audits": [
+      "fit",
+      "inference",
+      "partial",
+      "command"
+    ],
+    "positive": [
+      {
+        "nc": 0,
+        "arrangements": 720,
+        "passed": true
+      },
+      {
+        "nc": 1,
+        "arrangements": 120,
+        "passed": true
+      },
+      {
+        "nc": 2,
+        "arrangements": 24,
+        "passed": true
+      }
+    ],
+    "additional_positive": [
+      "shuffled tables",
+      "nonidentity sample/table views",
+      "restored scores",
+      "owned snapshots after freeing inputs",
+      "deterministic Monte Carlo save/replay",
+      "auto-exact conversion",
+      "explicit and automatic selectors",
+      "automatic selection invariant to source-row order",
+      "double C preservation"
+    ],
+    "negative_count": 68,
+    "negative_checks": [
+      "original-order-binding-0",
+      "table-row-binding-0",
+      "original-order-binding-1",
+      "table-row-binding-1",
+      "original-order-binding-2",
+      "table-row-binding-2",
+      "raw-C-binding-same-space",
+      "fit-binding-{'selector': 'alternate'}",
+      "fit-binding-{'selector': 'auto'}",
+      "fit-binding-{'order': 'roles'}",
+      "fit-binding-{'order': 'clusters'}",
+      "fit-binding-{'px': 1}",
+      "fit-binding-{'tol': '2e-10'}",
+      "fit-binding-{'nc': 1}",
+      "fit-binding-{'nc': 0, 'selector': 'auto'}",
+      "within-cluster-double-difference",
+      "duplicate-cell",
+      "unknown-role",
+      "unknown-cluster",
+      "nonfinite-C",
+      "nonnumeric-C",
+      "overflow-C",
+      "empty-C",
+      "empty-role",
+      "duplicate-row-ID",
+      "empty-row-ID",
+      "missing-member",
+      "extra-member",
+      "duplicate-declared-role",
+      "duplicate-declared-cluster",
+      "duplicate-feature-identity",
+      "duplicate-metadata-row",
+      "missing-role-column",
+      "missing-covariate-column",
+      "redundant-C",
+      "row-ID-binding",
+      "subject-ID-binding",
+      "source-brick-binding",
+      "dataset-path-binding",
+      "feature-identity-binding",
+      "generation-bounds-{'draws': 0, 'exact': 0}",
+      "generation-bounds-{'draws': -1}",
+      "generation-bounds-{'seed': -1}",
+      "generation-bounds-{'draws': 1}",
+      "generation-bounds-{'seed': 1}",
+      "generation-bounds-{'draws': 2147483647, 'exact': 0}",
+      "legacy-format",
+      "version",
+      "axis",
+      "engine",
+      "header-overflow",
+      "header-fraction",
+      "header-extra",
+      "exact-with-seed",
+      "basis-algorithm",
+      "basis-element",
+      "normalized-design",
+      "selector",
+      "retained",
+      "role-map",
+      "duplicate-map",
+      "nonidentity-first",
+      "out-of-range-map",
+      "sampling-count",
+      "encoding",
+      "truncated",
+      "trailing",
+      "empty"
+    ],
+    "sanitizer": "Same suite passes ASan/UBSan: thd_cca_io, thd_multivar_io, thd_cca and thd_linalg instrumented; linked dataset/permutation backend not instrumented; LeakSanitizer unavailable (detect_leaks=0)",
+    "linux": "not run",
+    "diff_check": "tracked changes and new source pass"
+  },
+  "builds": {
+    "make": {
+      "driver": "/Users/molfesepj/Documents/Programming/afni/src/pmolfese/tests/bin/thd_cca_rows_audit",
+      "driver_sha256": "03f55c3d61254ed93c4d3c7515a28a2bd48c9eeb68430e4d131608261d6123b7",
+      "numeric_driver": "/Users/molfesepj/Documents/Programming/afni/src/pmolfese/tests/bin/thd_pls_calibration",
+      "numeric_driver_sha256": "d6a8df9b4e5865f6735c2690f92c1ac61832aac8c3800830b886337f8d2c5104",
+      "report": "/tmp/cca-m8d-rows-make.json",
+      "report_sha256": "9afa83546ec3b56868fb0eff84a80b70be0f578c23ef5e96644850895cc54c11"
+    },
+    "cmake": {
+      "driver": "/Users/molfesepj/Documents/Programming/afni/build/macos-arm64/src/pmolfese/tests/bin/thd_cca_rows_audit",
+      "driver_sha256": "f1c47f13939ae7b70c32b1f3cfda11a6d8911349bafc0fc6fd022a59efe67436",
+      "numeric_driver": "/Users/molfesepj/Documents/Programming/afni/build/macos-arm64/src/pmolfese/tests/bin/thd_pls_calibration",
+      "numeric_driver_sha256": "3301c6a6881c62c1afd96292b70128620eb7e816f38321890140b35855ca9bbd",
+      "report": "/tmp/cca-m8d-rows-cmake.json",
+      "report_sha256": "78f199b5aeef50ec66158b8b52824a6018a39e58a06e6292c8276b015d345955"
+    },
+    "asan": {
+      "driver": "/private/tmp/cca-m8d-rows-asan",
+      "driver_sha256": "7c62b55e8a2e11ec06c0b17700fe73de85ef84f4faeaf04b9c8866df84a49f83",
+      "numeric_driver": "/Users/molfesepj/Documents/Programming/afni/src/pmolfese/tests/bin/thd_pls_calibration",
+      "numeric_driver_sha256": "d6a8df9b4e5865f6735c2690f92c1ac61832aac8c3800830b886337f8d2c5104",
+      "report": "/tmp/cca-m8d-rows-asan.json",
+      "report_sha256": "a571e508b4ad83b3c7b93a03442bae44e94ab1a801a3f9f54f5d045c3ac8c8a4"
+    }
+  },
+  "local_artifact_sha256": {
+    "/tmp/cca-m8d-rows-ctest.log": "154bdd9d5febb0a14e3a39ad52c7461b5b5ec593bfa3be410520ba87a06bc42b",
+    "/tmp/cca-m8d-rows-make-build-final.log": "a4e97de4a0c40681eb1901f26faf07adf141089fc75f7d386c2b2b83de6a840d",
+    "/tmp/cca-m8d-rows-cmake-build-final.log": "789f60df6a374df358f1d288f3ba5123fcd5621556022a75eb72e3d1dc6d47dc",
+    "/tmp/cca-m8d-rows-asan-build.log": "213ef3f1062ee6c51dc5c6b6751d7c8a40a0e97050bdf4f28d1e330776e00578",
+    "/tmp/cca-m8d-rows-asan-command.json": "e25e2e2c48e880d7c03fe7b4171044b95061e7026745f68b8c91cdeb945d2559",
+    "/tmp/cca-m8d-rows-cli-make-fit.log": "993f17b306b112d0dd64b49d2a38572913a2d2fb8571dfb8cdd2cd35a25d0044",
+    "/tmp/cca-m8d-rows-cli-make-inference.log": "0584220b9eff76e2e4fa48724c5f054ebfb4302691720fa9bcfd51f532d0c774",
+    "/tmp/cca-m8d-rows-cli-make-partial.log": "02f5a6795c1d2d13f8012d330c0cec70943740192ae378b6aa30eafe762c77e2",
+    "/tmp/cca-m8d-rows-cli-make-command.log": "7e26ca19d25609468d2cf69cd5b422e96cb9a052606ccdcc49c528229d184bfc"
+  }
+}

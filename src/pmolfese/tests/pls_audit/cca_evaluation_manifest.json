@@ -1,0 +1,136 @@
+{
+  "date": "2026-12-07",
+  "stage": "C2 grouped evaluation, metrics/aggregation and owned provenance binding completed; CLI and serialized output/replay pending",
+  "protocol_sha256": "572fae93707018a7befffe5e334bfee3cff151c69d34d4773d74eccb63fa4c1c",
+  "frozen_reference_sources_unchanged": true,
+  "environment": {
+    "system": "Darwin",
+    "architecture": "arm64",
+    "python": "3.13.18",
+    "python_executable": "/private/tmp/cca-m8d-env/bin/python",
+    "numpy": "2.5.5",
+    "scipy": "1.18.1",
+    "make": "Homebrew GCC 14.4.0, local -O1",
+    "cmake": "Homebrew Clang 23.1.5, Release -O3 -DNDEBUG"
+  },
+  "source_sha256": {
+    "src/thd_cca.c": "2db96beea62bffeb18964d31ebd2837c8f9d6e9f434f68b437929385b1c22e5f",
+    "src/thd_cca.h": "737fc49b49c08744468e622bbaf19ce2a81db6978eb5039b9faad269b948d0f8",
+    "src/thd_cca_io.c": "c90a1d12bb7a0f79f5c6c0e678c784851c6e02f2f2510f699e84cb15ad88d4c9",
+    "src/thd_cca_io.h": "4fd5ab575e59ce990b38346f2733bded596dccf0cedf1ce976b256a54658c490",
+    "src/pmolfese/tests/test_cca.c": "d81f63004733b96754a767a4f8d974d5897e60ef3ead0256f2dca814e58624fb",
+    "src/pmolfese/tests/pls_audit/cca_evaluation_driver.c": "ced08af7855cd8f45ce09f65835f1a50127cff241e8353c4da21f50559cffed0",
+    "src/pmolfese/tests/pls_audit/test_cca_evaluation.py": "e989c6a1d07cac58d8b0f8a3ac38d13e76239f8c5dbbdb226d3cdd1c5f6e7962",
+    "src/pmolfese/tests/pls_audit/test_cca_evaluation_alloc.c": "220e9253696e2708cfb1d547ef51a6ffa8a4d2d348fe6d79b786681b077bb9fa",
+    "src/pmolfese/tests/pls_audit/cca_heldout_protocol.json": "572fae93707018a7befffe5e334bfee3cff151c69d34d4773d74eccb63fa4c1c",
+    "src/pmolfese/tests/pls_audit/cca_heldout_reference.py": "d11b997deafa099e9c8e09c5452a7b46ef1cb2862262bcddcd27c6e82e83eaf1",
+    "src/Makefile.INCLUDE": "814cc9c86eb7ec3117c8712bd1cb67ec4292b5789355434e3e0b2ebfa0fdc189",
+    "src/CMakeLists_binaries.txt": "f60fc8f5271206c54c9264541815c053c8dec893175f9bbcf53575268f3e0952",
+    "tests/CMakeLists.txt": "2426bccf797e2d481a995fb434afdaf071a5e3498c99f3d692dc2c452e72d7b2"
+  },
+  "integration_results": {
+    "make": {
+      "protocol_sha256": "572fae93707018a7befffe5e334bfee3cff151c69d34d4773d74eccb63fa4c1c",
+      "driver": "src/pmolfese/tests/bin/thd_cca_evaluation_audit",
+      "driver_sha256": "b371970d60f6c6b1043aacc4cb12b44ed041ba6874dd2bd32735e3007fd2dfa1",
+      "evaluations": 106,
+      "negative_cases": 45,
+      "maximum_absolute_score_error": 5.8548721426632255e-12,
+      "production_grouped_evaluation_metrics_and_binding_tested": true,
+      "allocation_failure_result": "PASS C2 evaluation 319 and provenance-check 283 local allocation failures; zero live allocations"
+    },
+    "cmake": {
+      "protocol_sha256": "572fae93707018a7befffe5e334bfee3cff151c69d34d4773d74eccb63fa4c1c",
+      "driver": "build/macos-arm64/src/pmolfese/tests/bin/thd_cca_evaluation_audit",
+      "driver_sha256": "f949c2269e1d970df5c758d50a5f801b70beb45483b824f4178fc1868be4123f",
+      "evaluations": 106,
+      "negative_cases": 45,
+      "maximum_absolute_score_error": 2.7142732506035827e-12,
+      "production_grouped_evaluation_metrics_and_binding_tested": true,
+      "allocation_failure_result": "PASS C2 evaluation 319 and provenance-check 283 local allocation failures; zero live allocations"
+    },
+    "asan": {
+      "protocol_sha256": "572fae93707018a7befffe5e334bfee3cff151c69d34d4773d74eccb63fa4c1c",
+      "driver": "/private/tmp/cca-c2-eval-sanitize/thd_cca_evaluation_audit",
+      "driver_sha256": "194b0209d809f8506ae88627da73fdd4a72f1adeb6a0942e8f25ed94bdb37043",
+      "evaluations": 106,
+      "negative_cases": 45,
+      "maximum_absolute_score_error": 2.7142732506035827e-12,
+      "production_grouped_evaluation_metrics_and_binding_tested": true,
+      "allocation_failure_result": "PASS C2 evaluation 319 and provenance-check 283 local allocation failures; zero live allocations"
+    }
+  },
+  "legacy_parity": {
+    "make": {
+      "cases": 23,
+      "binary": "src/3dCCA",
+      "sha256": "f5cebe9f7dd3e1ad1c9b3ec391eae5827da35e8833ae3707eed14fe4180b1dd3",
+      "baseline_sha256": "ef4e89c26d8b874c22864cdcb2dc1f6798fbc0d0883f98449b89949b10ed2338"
+    },
+    "cmake": {
+      "cases": 23,
+      "binary": "build/macos-arm64/targets_built/3dCCA",
+      "sha256": "950e717a30c712644a9f8340769b4ceae7772e4b16dd9fc0099c10bbc259f120",
+      "baseline_sha256": "9b0582a0b29c7b110865e09777177ba6253a1d4bee3ad681f80c06e1efbabaa5"
+    }
+  },
+  "cmake_passed": [
+    "thd_cca:unit",
+    "3dCCA:grouped-evaluation",
+    "3dCCA:heldout-production",
+    "3dCCA:heldout-contract",
+    "3dCCA:cluster",
+    "3dCCA:restricted-rows-replay",
+    "3dCCA:restricted-reference",
+    "3dCCA:fit",
+    "3dCCA:inference",
+    "3dCCA:partial",
+    "3dCCA:command"
+  ],
+  "sanitizers": {
+    "compiler": "Clang 23.1.5 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer",
+    "ASAN_OPTIONS": "detect_leaks=0",
+    "UBSAN_OPTIONS": "halt_on_error=1",
+    "instrumented": [
+      "thd_cca_io",
+      "thd_cca",
+      "thd_linalg",
+      "thd_crossval",
+      "thd_sampleset",
+      "thd_datatable",
+      "thd_multivar_io",
+      "thd_pls",
+      "thd_permute",
+      "evaluation and allocation adapters",
+      "numeric unit"
+    ],
+    "command_record_sha256": "1834a2f1e7b0050dc72e699522d3731e4d60a40d0a0fdb9a62f32cced80833d7",
+    "limits": "Linked MRI, EISPACK/f2c and NIfTI libraries are not instrumented; local allocation counters separately check cleanup."
+  },
+  "log_sha256": {
+    "cca-c2-evaluation-make.log": "3b689a87647ab2eef195b803543fb914ee57b252b89881201cab16da5dc184fd",
+    "cca-c2-evaluation-cmake.log": "d6408ca85ae37f27b01efc171ef58a83e2b6eae9a5fd9ba93f48fc744c21f0ba",
+    "cca-c2-evaluation-asan.log": "e16d2b32565f1fb2d6f5eb2164259f6d9bc50142ec68e00146a716b8d39bc6dc",
+    "cca-c2-eval-ctest.log": "931b74bd39727a50627b75a461c7458bf24abcec9aa5e1a8a74063ff3b9560a9",
+    "cca-c2-eval-final-ctest.log": "921ae39fac779efff309c0c7bc922ec088c64141045313f3dd5a0b0d2f5556d7",
+    "cca-c2-eval-asan-unit.log": "f203a5e1d43568ab0794e65024209797d73dc631688557fa1c0fdd25bcbb7723",
+    "cca-c2-eval-legacy-make.log": "06f55e8884ac265641cac995a71e68c45b7a1dff6e011fdba287232eeeea52e4",
+    "cca-c2-eval-legacy-cmake.log": "06f55e8884ac265641cac995a71e68c45b7a1dff6e011fdba287232eeeea52e4"
+  },
+  "reproduce": [
+    "make -C src thd_cca_evaluation_audit thd_cca_evaluation_alloc thd_cca_unit",
+    "cmake --build build/macos-arm64 --target thd_cca_evaluation_audit thd_cca_evaluation_alloc thd_cca_unit",
+    "python src/pmolfese/tests/pls_audit/test_cca_evaluation.py --driver /absolute/path/to/thd_cca_evaluation_audit --alloc-driver /absolute/path/to/thd_cca_evaluation_alloc --report REPORT.json",
+    "ctest --test-dir build/macos-arm64 -L ^3dCCA$ --output-on-failure"
+  ],
+  "limitations": [
+    "No CLI options or public serialized model/result/replay format added.",
+    "Labels assert the identity/order of caller-supplied values; cannot detect dishonest labels or unknown scientific dependence.",
+    "Sources use resolved path/brick and grid/affine snapshots, not image-content hashes; copied datasets/hard links are not detected as aliases.",
+    "Numeric input binding uses effective float32 X/Y/Z values, not raw text spellings.",
+    "Fixed holdout or explicit complementary grouped folds; no automatic split selection, nested tuning, stability intervals or inference.",
+    "Common numeric nuisance only; no new M8d role-design or C1 separate nuisance projection.",
+    "No long null/FWER calibration rerun; frozen inference references and exact legacy replay passed.",
+    "Linux validation remains C3 work."
+  ]
+}

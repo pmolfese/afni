@@ -523,6 +523,32 @@ static int nested_contract(void)
    return 0;
 }
 
+/* Exercise discarded-boundary ties and cell-specific held-out summaries;
+   no fit or frontend writer participates in these analytic checks. */
+static int evaluation_summary_contract(void)
+{
+   char err[256]="";
+   double singular[]={10,2,2+1e-8};
+   THD_svd svd={0};
+   int flags[2],rows[]={0,1,2,3},cells[]={0,1,0,1},count,complete;
+   double x[]={1,10,3,14},y[]={2,9,6,5},constant[]={2,2,2,2};
+   double coefficients[]={-1,1};
+   THD_pls_design design={0};THD_pls_contrasts contrast={0};
+   svd.s=singular;svd.rank=2;svd.r=3;
+   THD_pls_reference_flags(&svd,1e-6,flags);
+   CHECK(flags[0]==0 && flags[1]==THD_PLS_ALIGN_REFERENCE_GAP);
+   design.nrow=4;design.ncell=2;design.ngroup=1;design.ncondition=2;design.row_cell=cells;
+   contrast.k=1;contrast.coefficient=coefficients;
+   CHECK(NEAR(THD_pls_score_correlation(&design,4,rows,1,x,y,0,0,&count),1) && count==2);
+   CHECK(NEAR(THD_pls_score_correlation(&design,4,rows,1,x,y,1,0,&count),-1) && count==2);
+   CHECK(isnan(THD_pls_score_correlation(&design,4,rows,1,x,constant,0,0,&count)));
+   CHECK(isnan(THD_pls_score_correlation(&design,1,rows,1,x,y,0,0,&count)) && count==1);
+   CHECK(NEAR(THD_pls_score_contrast(&design,&contrast,4,rows,1,x,0,0,0,&complete),10) && complete);
+   THD_pls_score_contrast(&design,&contrast,1,rows,1,x,0,0,0,&complete);
+   CHECK(!complete);
+   return 0;
+}
+
 int main(void)
 {
    char err[256]="";
@@ -599,6 +625,7 @@ int main(void)
      }
    }
    fail_call=0; THD_pls_design_free(d); CHECK(!live);
+   CHECK(!evaluation_summary_contract());
    CHECK(!task_contract());
    CHECK(!permutation_contract());
    CHECK(!null_contract());

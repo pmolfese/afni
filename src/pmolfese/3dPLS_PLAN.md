@@ -1,5 +1,69 @@
 # 3dPLS: design recommendations and implementation milestones
 
+## Current focus after the CCA split
+
+`3dPLS` now owns **PLS correlation and PLS regression**. CCA has its own command
+and [planning document](3dCCA_PLAN.md). The current release gate is M6: Linux
+Make/CMake validation, a pinned public-data comparison, and final release review.
+Formal group comparisons and M10–M12 are future extensions, not release blockers.
+Their priority will be discussed after validating the extraction.
+
+## Milestone overview — updated 2026-12-02
+
+“Complete” means complete for the documented, tested scope, not every possible
+design. The prerequisites column distinguishes what is needed to start from
+checks still required to finish. M6 remains open as a release milestone. The
+user authorized M7 implementation before those release gates close; Section 33
+records its scope and validation. CCA and its planned variants have now moved
+to the separate [3dCCA plan](3dCCA_PLAN.md) and `3dCCA` command. Their completion
+is not a prerequisite for releasing PLSC. Later spatial/time-series extensions
+remain optional work with their own scientific gates.
+
+| Milestone | Brief description | Completed? | Prerequisites / remaining completion gates |
+| --- | --- | --- | --- |
+| M0 | Freeze PLSC designs, numerical conventions and independent references | Yes | Repository/dependency audit; explicit estimands, layouts and validation criteria. |
+| M1 | Minimal shared SVD/numerical API | Yes — minimal scope | M0 contracts and caller baselines; numerical/error-path checks in both builds. Broad migration of other callers is outside this completed scope. |
+| M2 | Behavioral PLS fitting, maps, scores and provenance | Yes | M0/M1; independent behavioral oracle and input/geometry validation. |
+| M3 | Task PLS and inline fixed contrasts | Yes — descriptive contrasts | M0–M2 infrastructure; explicit within-group centering and contrast conventions. Contrast significance and group main effects are separate work. |
+| M4 | Global PLSC permutation inference and calibration | Yes — frozen calibration family | M2/M3 fits; valid subject/condition mappings, exact references and predeclared null-error checks. See M4a–d below. |
+| M5 | Bootstrap uncertainty, alignment, stability and held-out evaluation | Yes — scoped nested-calibration solution | Validated fits/resampling; independent alignment, leakage and coverage checks. Percentile/ordinary-cone intervals remain exploratory after failed coverage gates. See M5a–f below. |
+| M6 | Release the PLSC MVP | **No — in progress** | M0–M5 scoped prerequisites are complete. Still needed: Linux Make/CMake validation, a pinned public-data comparison, and final documentation/history/full release review. macOS checks, benchmark and main-suite integration are complete. |
+| M7 | PLS regression using the shared 3dMVPA engine; components and VIP | Yes — scoped front end | Shared component-state, output/SE and grouped model-selection contracts implemented and validated (Section 33). User authorized proceeding before M6 closes; this does not complete M6 or validate PLSR inference. |
+| M8 | Classical CCA | Moved to 3dCCA | See [3dCCA_PLAN.md](3dCCA_PLAN.md); no longer part of this command or the M6 release gate. |
+| M9 | Ridge/sparse CCA | Moved to 3dCCA | Future work in the separate CCA plan, with independent estimator/inference gates. |
+| M10 | ROI, surface and searchlight analyses | No — not started | M6 and a validated target estimator; define spatial units, geometry/node mapping, searchlight statistics and correction families before enabling each domain. |
+| M11 | Seed, multiblock and continuous time-series/naturalistic designs | No — not started | M6 and a validated chosen estimator; first define the multi-subject/stimulus estimand, block weighting, lag/run/censor rules, temporal CV and valid temporal nulls. No `-timeseries` syntax is frozen yet. |
+| M12 | Trial-level designs, QC and interoperability; deferred temporal extensions | No — not started | Separate reviewed estimands/designs first. Trial dependence and beta uncertainty, QC interpretation and RDM embeddings each need their own contract; sliding-window/multiset/3dInSync bridges also need the applicable M11 foundations. |
+
+Implemented submilestones are listed explicitly so that implementation and
+calibration status are not conflated:
+
+| Submilestone | Brief description | Completed? | What must precede it |
+| --- | --- | --- | --- |
+| M4a | Permutation mappings and verified index replay | Yes | M2/M3 design identities; frozen exchangeability units and mapping rules. |
+| M4b | Omnibus/leading-LV null statistics and p-values | Yes | M4a; exact enumeration, tail/tie and identity-counting conventions. |
+| M4c | Permutation CLI, outputs and provenance | Yes | M4a/M4b; explicit separation of generated mappings from requested inference. |
+| M4d | Frozen Gaussian null calibration | Yes — stated family only | M4a–c; independent oracle and preregistered scenarios/error-rate gates. |
+| M5a | Subject bootstrap mappings and paired refits | Yes | Validated fits and subject/cell identities; whole-subject resampling contract. |
+| M5b | Mode matching, joint sign alignment and streaming BSRs | Yes | M5a; explicit gap/rank/ambiguous-match and zero-SD policies. |
+| M5c | Bootstrap CLI, replay, BSR/SD/validity outputs | Yes | M5a/M5b; stable index, output and degeneracy contracts. |
+| M5d | Aligned Y/cell interval estimation | Yes — implementation | M5a–c; interval estimand and undefined-value policy. Coverage claims additionally require M5f. |
+| M5e | Grouped held-out evaluation and split-half stability | Yes | Validated fits/projection/alignment; training-only transforms and subject-separated splits. |
+| M5f | Interval coverage investigation and calibrated correction | Yes — nested method's scoped gate | M5a–e; frozen coverage/failure gates, independent research confirmation and production parity. Original percentile/ordinary-cone methods failed; Sections 28–29 record the nested solution and limits. |
+
+The **GC extension** is planned separately, not an M6 prerequisite. Its
+implementation priority relative to M7/M8 is not yet assigned. Section 32
+contains the proposed syntax and scientific contracts; none of its new options
+is implemented.
+
+| Milestone | Brief description | Completed? | What must precede it |
+| --- | --- | --- | --- |
+| GC0 | Freeze group-comparison estimands, syntax, nulls and validation protocol | No — proposal drafted | Review Section 32; settle feature policy, effect units, correction family and acceptance gates. Research planning may proceed without expanding M6. |
+| GC1 | Independent exact/robust inference research and confirmation | No — not started | GC0; independent derivations/oracles and frozen null/FWER/undefined/power scenarios. Must pass before production inference implementation. |
+| GC2 | Formal group main effects and group-by-condition interactions | No — not started | M6, GC0 and passing GC1 evidence for the enabled mean/interaction methods; production/reference parity before enabling inference. |
+| GC3 | Differences in brain–behavior correlations/covariances | No — not started | GC2 infrastructure plus separate passing GC1 association evidence; mean-test calibration cannot substitute for association validation. |
+| GC4 | Group-effect intervals and release | No — not started | GC2/GC3 as applicable; separate interval-coverage confirmation, cross-platform tests and release documentation. |
+
 Status: M0, minimal M1 SVD extraction, M2 behavioral PLS, M3 task PLS/fixed
 contrasts, M4a mappings/replay, and M4b global null statistics/p-values are
 implemented. M4c CLI/provenance is implemented and fresh Make/CMake checks pass.
@@ -15,8 +79,11 @@ its frozen six-scenario gate. Section 29 implements that method in production
 with two-level replay, explicit validity diagnostics, and Make/CMake parity
 against the research construction. M6 release checks have started (Section 30),
 and main-suite PLS test integration is complete (Section 31), but the release
-remains open; M7/M8 have
-not begun. Section 25 makes `-mask` mandatory and removes `-automask`.
+remains open. M7 now implements the shared PLS-regression front end with
+independent validation (Section 33). CCA fitting and inference are now owned by
+`3dCCA`; their scientific contracts and validation records moved to
+[3dCCA_PLAN.md](3dCCA_PLAN.md). PLSC and PLSR behavior is preserved by the split.
+Section 25 makes `-mask` mandatory and removes `-automask`.
 Section 27 records the undercoverage diagnosis; Sections 28–29 record the
 scoped correction and its limitations, not a universal coverage guarantee.
 `3dFiniteMask` and fixed-contrast significance testing remain separate follow-ups.
@@ -32,8 +99,8 @@ Starting material: the supplied `3dPLS_PLAN.md` design draft.
 
 Build a scientifically testable PLS-correlation (PLSC) program first, with
 whole-mask volume input, task and behavioral designs, subject-aware resampling,
-and explicit output semantics. Follow with PLS regression, then classical CCA,
-regularized CCA, and sparse CCA as separate milestones. Preserve the broader
+and explicit output semantics. PLS regression is implemented; CCA and its
+planned variants now belong to the separate 3dCCA command/plan. Preserve the broader
 vision, but do not make all five estimators or a migration of every existing
 linear-algebra implementation prerequisites for a useful first release.
 
@@ -305,45 +372,10 @@ deflation schemes ([cross-decomposition guide](https://scikit-learn.org/stable/m
 3dMVPA remains the predictive workflow. If 3dPLS offers a CV-score permutation
 test, reuse common evaluation infrastructure; avoid a second tuning pipeline.
 
-### Classical CCA (`cca`)
+### CCA extensions — moved
 
-Specify centered covariance normalization, whitening, retained rank, PCA
-back-projection, and both blocks' dimensions. Checking only `p < n` is inadequate:
-check each block after nuisance removal and each training fold. When retained
-block ranks sum beyond the effective observation-space dimension, sample
-subspaces must intersect and unit canonical correlations can be structural.
-Diagnose this explicitly and recommend dimension reduction or regularization.
-
-Implement fitting first, then inference. Winkler-style inference requires
-stepwise testing, null-space completion when needed, and closed testing across
-ordered hypotheses. Huh–Jhun is appropriate for the unrestricted setting;
-restricted exchangeability requires a compatible construction such as Theil's,
-not blindly carrying original blocks into a rotated residual basis.
-Use the [Winkler et al. paper](https://pmc.ncbi.nlm.nih.gov/articles/PMC7573815/)
-and [PermCCA implementation](https://github.com/andersonwinkler/PermCCA) as references.
-
-### Ridge CCA (`rcca`) and sparse CCA (`scca`)
-
-For rCCA, freeze the objective with separate X and Y ridge parameters and their
-units. Implement primal/dual whitening or equivalent factorizations with
-low-dimensional equivalence tests. Existing ridge solves can support this, but
-regressing Y on X is not itself rCCA. Tune both penalties inside grouped nested
-CV, refit on training data, and evaluate in outer folds. A large-ridge limit can
-approach PLS directions under specified scaling; it is not blanket equality of
-scores, singular values, or canonical correlations.
-
-For sCCA, explicitly select the PMD variant, normalization, L1 constraints,
-initialization, convergence checks, and multiple-component deflation. Reuse
-small numerical primitives where appropriate; an elastic-net regression call
-is not the PMD algorithm. PMD imposes its own constraints rather than full
-classical covariance whitening; label outputs accordingly. Reference:
-[Witten, Tibshirani, and Hastie (2009)](https://pmc.ncbi.nlm.nih.gov/articles/PMC2697346/).
-
-Do not assume classical CCA's sequential permutation validity transfers to
-tuned rCCA/sCCA. Initially prefer a separately calibrated global held-out
-association statistic with full retuning in each null fit. Modewise inference
-is a separate research gate. Report structure loadings, weights, fitted score
-correlations, held-out correlations, and stability as distinct quantities.
+Classical, ridge and sparse CCA contracts are maintained in
+[3dCCA_PLAN.md](3dCCA_PLAN.md). They are not additional `3dPLS -method` choices.
 
 ## 6. Outputs and architecture
 
@@ -522,29 +554,16 @@ work decision; the current request authorizes planning only.
 **Exit:** same-estimator equivalence holds; no duplicated NIPALS or tuning
 implementation; both help texts explain their complementary purposes.
 
-### M8 — Add classical CCA fitting, then valid inference
+**Completed scope (Section 33):** whole-mask PLS1/PLS2, component/VIP exports,
+subject-grouped nested component selection, and descriptive fixed-K coefficient/
+intercept bootstrap SEs. No PLSR CI, BSR, permutation/CV-null inference or
+component uncertainty is enabled. These require separately validated contracts.
 
-1. Implement rank-aware whitening/PCA and original-feature loadings.
-2. Validate deterministic fits and train-only projection on both blocks.
-3. Implement unrestricted sequential inference, then nuisance handling and
-   restricted exchangeability as separately tested submilestones.
-4. Compare with PermCCA, including unequal block dimensions, nuisance ranks,
-   later modes, and mixed null/non-null mode simulations.
+### M8/M9 — moved to the separate CCA plan
 
-**Exit:** each enabled inference configuration controls its declared family;
-unsupported nuisance/block combinations fail explicitly. Fitting-only support
-can precede inference, but must be labeled clearly.
-
-### M9 — Add rCCA, then PMD sparse CCA
-
-1. Implement and compare primal/dual rCCA; tune both penalties with nested CV.
-2. Validate scaling/penalty units and limiting cases on low-dimensional data.
-3. Add PMD separately with convergence, sparsity, deflation, and loading tests.
-4. Validate full-pipeline global null tests and report selection stability.
-
-**Exit:** matched-objective reference results agree, no test fold influences
-tuning, and regularized inference is supported by its own calibration report.
-Classical CCA validation is not counted as validation of these methods.
+See [3dCCA_PLAN.md](3dCCA_PLAN.md) for implemented classical fitting/inference,
+remaining restricted/nuisance/evaluation work, and future regularized methods.
+Neither milestone blocks the PLSC M6 release.
 
 ### M10 — Extend spatial domains
 
@@ -674,12 +693,17 @@ implemented, with CLI/index replay, BSR outputs and Y/cell percentile intervals
 record the interval failures and diagnosis. Section 28's nested calibration
 passed the unchanged frozen confirmation gate, and Section 29 records its
 production implementation and independent parity validation. That scoped M5
-prerequisite is complete. The current work package is M6 release checking
+prerequisite is complete. M6 release checking remains open
 (Sections 30–31): focused macOS checks, the synthetic benchmark and main-suite
 integration are complete. Linux validation, final release documentation/review
 and a pinned public-data comparison remain open.
 Broader calibration scenarios remain extensions rather than evidence supplied
-by the current report. M7/M8 do not begin until the M6 exit criteria are met.
+by the current report. The subsequent user request to proceed with M7 overrides
+the earlier M6-before-M7 implementation order. Section 33 records M7 completion
+for its stated scope, without treating the outstanding M6 release gates as
+passed. The user then authorized M8 and subsequently the extraction of CCA into
+`3dCCA`. Its current milestones and preserved validation records are now in
+[3dCCA_PLAN.md](3dCCA_PLAN.md). Earlier dated entries retain their historical status.
 M0 through M4c implementation is present; historical records below describe
 what was available at each stage, rather than the current feature ceiling.
 
@@ -3237,3 +3261,206 @@ checked the methodological sources; reviewed the plan diff. No executable,
 test, inference threshold or existing release status changed. M6's outstanding
 Linux validation, public-data comparison and final release documentation/review
 remain as listed in Section 31.
+
+
+## 33. M7 shared PLS-regression front end (2026-12-01)
+
+The user explicitly authorized M7 before the remaining M6 release checks close.
+This implements the M7 estimator/output/evaluation scope; it does not turn the
+uncompleted Linux/public-data/release-review gates into completed work.
+
+### Estimator and output contract
+
+- `-method plsr -mode behavior -behav Y1,Y2` fits the existing
+  `THD_regression` PLS1/PLS2 NIPALS estimator. There is no second NIPALS
+  implementation. All input rows are pooled, with training-only X/Y centering
+  and no SD scaling. All masked columns are retained, including constants.
+  The complete subject-by-condition table contract still applies. Group and
+  Condition define paired resampling profiles, not separate group fits or
+  formal group effects.
+- `-pls_components K` (default 2) controls the descriptive full-data fit and
+  fixed-count CV. `-reg_tol` and `-reg_max_iter` use the existing shared solver
+  contract. Effective components clip to the design capacity and covariance
+  exhaustion; solver nonconvergence fails explicitly.
+- Opt-in `THD_regression_enable_pls_state` / `THD_regression_get_pls_state`
+  expose borrowed component-major weights, X loadings, rotations, scores,
+  response loadings and explained response SS with active fit dimensions.
+  Existing callers allocate no extra component storage. Failed fits invalidate
+  the view; refits/free end its lifetime. Capture leaves coefficients and
+  intercepts bit-identical to an uncaptured fit in the C contract test.
+- Separate `.plsr_*` maps/tables and `.plsr.json` report coefficients and
+  intercepts in input units, component state, fitted and held-out predictions,
+  requested/effective counts, solver settings, input/subject/voxel/response
+  identities and command provenance. Maps preserve spatial geometry/history
+  and have no statistical distribution intent.
+- Joint-response VIP uses unit predictor weights and
+  `VIP_j = sqrt(p * sum_h SSY_h*w_jh^2 / sum_h SSY_h)`, where
+  `SSY_h = ||t_h||^2 * sum_y Q_yh^2`. Responses are weighted by their unscaled
+  explained SS; changing response units can change the joint fit and VIP.
+  Zero explained SS produces JSON null / zero map with validity zero.
+  Intercept-only fits export no invented component maps. Individual weak/tied
+  directions need not be unique; no component confidence claim is made.
+
+### Grouped selection and uncertainty
+
+`-cv_fold COLUMN` keeps every subject's rows together. With
+`-pls_components_grid K,...`, the existing `THD_mvpa` nested engine evaluates
+candidates only within each outer training set. `-inner_cv_fold COLUMN` supplies
+subject-consistent inner groups; otherwise inner CV leaves each training subject
+out. The shared loss is response-averaged, pooled normalized MSE; ties take the
+first candidate. Training means are refit within each split. Outer test values
+do not select a full-data model: that descriptive fit always uses the explicit
+fixed `-pls_components` count. In-sample predictions are labeled accordingly.
+
+Optional bootstrap generation/export/replay reuses the existing within-group,
+whole-subject paired mappings at fixed K. Streaming coefficient/intercept means
+and sample SDs give **descriptive SEs only**. No confidence intervals, normal
+approximation, BSR, p-value or tuning-uncertainty claim is made. Coefficients are
+in original feature coordinates and therefore need no component sign matching.
+If any draw changes the observed effective component count, **all** coefficient
+and intercept SEs are undefined: text NaN, zero maps and validity zero. No draw
+is discarded/replaced. Per-draw counts and the total mismatch count remain
+visible; zero SE is valid and solver failure aborts. This conservative rule does
+not claim that equal counts establish well-identified component directions.
+PLSC normalization/rank, contrasts, permutations, split-half and bootstrap
+interval/alignment options are rejected explicitly for PLSR.
+
+### Validation and boundaries
+
+The new audit is `src/pmolfese/tests/pls_audit/test_plsr.py`; the main pytest
+entry is `test_pls_regression`, and CTest registers
+`3dPLS:regression-shared-oracle`. External comparisons are mandatory when that
+audit is invoked with `--external`; routine CTest does not require scikit-learn.
+The allocation-injection test is registered in both build systems.
+
+Both macOS ARM64 Make (GCC) and CMake (Clang) builds passed. Results:
+
+- 48/48 registered PLS/MVPA CTests, followed by 16/16 focused PLS CTests.
+- 10/10 synthetic main-suite PLS pytest cases on each build. This run uses
+  `--noconftest`; it does not repeat the global DataLad harness validation from
+  Section 31 or the whole-repository pytest suite.
+- 39/39 unchanged PLSC audit jobs across both builds, including nested
+  production/reference parity and cross-build replay.
+- New independent/external PLSR audit passes on both builds; regression unit
+  contracts and allocation-injection checks pass, including ASan/UBSan.
+- Existing MVPA regression audit passes before/after the change. CMake surface
+  regression and searchlight tests pass; the Make surface-regression audit and
+  standalone beta pipeline also pass. The beta pipeline uses rebuilt MVPA with
+  existing unmodified Picard/XmatMaker/XmatTool/RSA companion executables;
+  it is not a fresh Picard build validation.
+
+The temporary environment uses Python 3.15.2, NumPy 2.5.5, SciPy 1.18.1,
+scikit-learn 1.9.1 and pytest 9.2.0. The external estimator is
+`PLSRegression(scale=False, max_iter=50000, tol=1e-24)`, matching AFNI's
+`-reg_tol 1e-12` weight-vector change via sklearn's squared-change criterion.
+
+Validation records and commands are stored in `manifest.json` under
+`m7_plsr_v1`. Tests cover independent SVD-deflation and scikit-learn PLS1/PLS2
+references, direct 3dMVPA fitted coefficient/intercept equivalence through
+held-out affine-basis probes, shared/independent nested selection and prediction,
+held-out response perturbations, paired-subject split checks, exact bootstrap
+index replay, rank-loss invalidity, constant data, wide/rank-deficient fits,
+map geometry/intent and overwrite rejection. C unit tests exercise component
+reconstruction, ownership, refit strides, exact uncaptured-fit equivalence and
+failed-fit invalidation. Allocation injection and address/undefined-behavior
+sanitizers exercise all four added allocations and recovery. Existing numerical
+thresholds and coverage gates are unchanged.
+
+M7 does not add group-difference inference (Section 32), CCA (M8), surface/
+searchlight PLSR (M10), or continuous time-series processing (M11). The existing
+3dMVPA workflows remain the broader predictive interface. M6 still needs Linux
+Make/CMake validation, the pinned public-data comparison, and final release
+history/documentation/review. No new full Monte Carlo coverage run is claimed;
+PLSR SEs have no interval-coverage claim. Existing historical M6/M7 status notes
+above describe their dates rather than superseding this current entry.
+
+## 34. Frontend readability and shared numerical boundaries (2026-12-01)
+
+Following the M7 code review, the user authorized the proposed refactor. The
+frontend now separates PLSR fitting, CV, bootstrap driving, provenance, tables,
+maps and cleanup; PLSC table/map/bootstrap writers have corresponding helpers.
+Function-purpose comments and expanded control flow target readers familiar
+with AFNI and C who are learning PLS. Named PLSR map kinds replace optional-map
+position arithmetic. Mask-to-feature axes, training-only transforms, repeated
+subject profiles and ownership are explained at the relevant operations.
+The disabled automatic-mask function remains disabled as previously requested.
+
+Numerical responsibilities moved into existing authored shared modules:
+
+- `thd_regression.[ch]`: joint-response VIP and a streaming PLSR coefficient/
+  intercept bootstrap accumulator. The latter stores mean, M2 and final SE in
+  separate arrays, requires every requested draw, and preserves the original
+  all-SE-invalid policy when effective component counts change. PLSC bootstrap
+  rules remain separate. The NIPALS estimator and nested tuning engine are
+  unchanged.
+- `thd_pls.[ch]`: the singular-gap predicate used by both alignment and
+  evaluation, reference-mode flags, within-cell held-out correlation, held-out
+  task effects, and matched split-half cosines. Gap comparisons still include
+  discarded singular values. The frontend computes and caches evaluation
+  summaries before opening output files; writers only serialize those results.
+- `thd_sampleset.[ch]`: optional whole-subject partition encoding shared by the
+  PLSC and PLSR callers. Generic within-subject MVPA CV behavior is unchanged.
+
+Local frontend helpers consolidate prefix handling, collision checks and map
+finalization. Integer/comma-list parsing names now describe their actual use;
+component-grid errors identify their option. Evaluation provenance uses the
+actual gap/matching constants rather than repeated numeric literals.
+
+### Write-failure finding and local protection
+
+The new forced short-write test found that checking `DSET_write()` alone was
+insufficient: the bundled NIfTI write engine reports a short data write but
+ignores the return from `nifti_write_all_data()` (currently
+`src/nifti/nifti2/nifti2_io.c`, around lines 7959/7991). A partial file could be
+reported as a successful 3dPLS run. That bundled source is outside the user's
+authorship boundary and was **not modified**. A future upstream repair would
+need review of NIfTI write/error/close propagation and its AFNI callers.
+
+The 3dPLS-local map finalizer now checks the returned write status and verifies
+the output byte count. Existing NIfTI APIs determine header/extension offsets;
+no header layout is reconstructed. Uncompressed maps use file size; compressed
+maps are streamed through a 64 KiB buffer, including decompressor error checks.
+Other AFNI BRIK compressors use the existing AFNI stream adapter. This adds a
+read/decompression pass for compressed outputs; it is not a performance claim.
+Failure aborts explicitly; partial outputs are not silently reported as usable.
+
+### Validation contract
+
+`test_frontend_refactor.py --bin NEW --baseline OLD` compares explicit builds
+using the same synthetic inputs and paths. Eight cases cover behavioral
+percentile/cone/nested intervals, task contrasts and inference, fixed/nested
+PLSR, intercept-only fits and bootstrap rank loss. Text tables and index streams
+must match byte-for-byte, maps and their geometry/scaling/intent must match
+exactly, and parsed JSON must match except for the executable path in argv.
+Command history and consequent NIfTI extension offsets are not numerical output.
+The help output also matches the pre-refactor executable exactly.
+
+The short-write test imposes a file-size limit with SIGXFSZ ignored, forcing an
+uncompressed map to fail after small text outputs have completed. Both PLSC and
+PLSR must exit unsuccessfully and identify the write failure. It is included in
+the registered PLSR audit, not only the optional baseline comparison.
+
+Additional C tests independently check analytic coefficient means/sample SD,
+zero SE, incomplete/failed ensembles, effective-count invalidity, VIP at zero
+explained SS, ties across the retained-rank boundary, cell-specific correlations
+and missing-condition effects. Allocation injection covers all new accumulator
+allocations. Existing numerical tolerances and coverage gates are unchanged.
+The manifest entry `frontend_refactor_v1` records exact commands, source/binary
+hashes, baseline identity and results. M6's Linux/public-data/final-review gates
+remain open; this work does not add inference or rerun full Monte Carlo coverage.
+
+Recorded results: both macOS ARM64 builds pass; 48/48 PLS/MVPA CTests and a
+16/16 final frontend PLS rerun pass; the final 39/39 PLSC audit passes across
+Make/CMake; 10/10 synthetic PLS pytest cases pass per build. Mandatory external
+PLSR comparisons pass for both builds. The baseline parity and both forced
+write-failure cases pass; the registered regression test was rerun after adding
+that failure check. Standalone ASan/UBSan tests, the beta pipeline and Make
+surface-regression audit pass. `git diff --check` passes. Linux, the global
+DataLad pytest harness and full coverage Monte Carlo were not rerun.
+
+## 35–37. CCA implementation and validation — moved to the CCA plan
+
+The M8a/M8b/M8c contracts, reference pins, calibration protocols and results now
+live in [3dCCA_PLAN.md](3dCCA_PLAN.md). Historical milestones retain their original
+identifiers there. CCA code is extracted into `3dCCA` and `thd_cca`; it is no
+longer a method implemented by `3dPLS`. See that plan for extraction validation.

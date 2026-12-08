@@ -5,6 +5,8 @@ binary is an error, never a fallback to an installed version. CTest/direct
 execution supplies --bin and --case. NumPy and SciPy are test dependencies;
 no downloaded input data, display, reference-output update or Monte Carlo
 coverage run is needed by these cases.
+The regression case also needs the matching 3dMVPA beside 3dPLS, unless
+AFNI_MVPA_BIN explicitly selects another executable.
 """
 import argparse
 import os
@@ -26,6 +28,7 @@ CASES = {
     "nested": ("test_nested_cli.py", []),
     "evaluation": ("test_evaluation_cli.py", []),
     "release-schema": ("test_release_contract.py", []),
+    "regression": ("test_plsr.py", []),
 }
 
 
@@ -64,6 +67,10 @@ def check_case(binary, case, logdir):
         [str(binary), "-ver"], env=env, universal_newlines=True
     ).strip()
     command = [sys.executable, str(AUDIT / script), "--bin", str(binary)] + options
+    if case == "regression":
+        # Match the same build by default; an override is explicit and checked.
+        mvpa = Path(os.environ.get("AFNI_MVPA_BIN", str(binary.with_name("3dMVPA"))))
+        command += ["--mvpa", str(mvpa.resolve(strict=True))]
     result = subprocess.run(
         command,
         env=env,
@@ -120,6 +127,13 @@ def test_pls_grouped_evaluation(tmp_path):
 
 def test_pls_release_schema(tmp_path):
     check_case(selected_binary(), "release-schema", tmp_path)
+
+
+def test_pls_regression(tmp_path):
+    check_case(selected_binary(), "regression", tmp_path)
+
+
+
 
 
 if __name__ == "__main__":

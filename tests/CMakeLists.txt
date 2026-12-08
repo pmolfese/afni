@@ -561,6 +561,17 @@ if(ENABLE_TESTS)
   add_test(NAME thd_crossval:unit COMMAND thd_crossval_unit)
   set_tests_properties(thd_crossval:unit PROPERTIES LABELS "3dMVPA;numeric;unit")
 
+  # Standalone projection; the test includes thd_linproj.c for allocation faults.
+  add_executable(thd_linproj_unit
+    ${CMAKE_SOURCE_DIR}/src/thd_linalg.c
+    ${CMAKE_SOURCE_DIR}/src/pmolfese/tests/test_linproj.c)
+  target_include_directories(thd_linproj_unit PRIVATE ${CMAKE_SOURCE_DIR}/src)
+  target_link_libraries(thd_linproj_unit PRIVATE eispack m)
+  set_target_properties(thd_linproj_unit PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/src/pmolfese/tests/bin")
+  add_test(NAME thd_linproj:unit COMMAND thd_linproj_unit)
+  set_tests_properties(thd_linproj:unit PROPERTIES LABELS "numeric;unit")
+
   add_executable(thd_regression_unit
     ${CMAKE_SOURCE_DIR}/src/thd_regression.c
     ${CMAKE_SOURCE_DIR}/src/thd_linalg.c
@@ -570,6 +581,16 @@ if(ENABLE_TESTS)
   target_link_libraries(thd_regression_unit PRIVATE eispack m)
   add_test(NAME thd_regression:unit COMMAND thd_regression_unit)
   set_tests_properties(thd_regression:unit PROPERTIES LABELS "3dMVPA;numeric;unit")
+
+  add_executable(thd_plsr_alloc_unit
+    ${CMAKE_SOURCE_DIR}/src/pmolfese/tests/pls_audit/test_plsr_alloc.c
+    ${CMAKE_SOURCE_DIR}/src/thd_linalg.c)
+  target_include_directories(thd_plsr_alloc_unit PRIVATE ${CMAKE_SOURCE_DIR}/src)
+  target_link_libraries(thd_plsr_alloc_unit PRIVATE eispack m)
+  set_target_properties(thd_plsr_alloc_unit PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/src/pmolfese/tests/bin")
+  add_test(NAME thd_plsr:allocation COMMAND thd_plsr_alloc_unit)
+  set_tests_properties(thd_plsr:allocation PROPERTIES LABELS "3dPLS;3dMVPA;numeric;unit")
 
   # The test includes thd_linalg.c to inject allocation failures.
   add_executable(thd_linalg_unit
@@ -586,9 +607,108 @@ if(ENABLE_TESTS)
   target_link_libraries(thd_pls_unit PRIVATE eispack m)
   add_test(NAME thd_pls:unit COMMAND thd_pls_unit)
   set_tests_properties(thd_pls:unit PROPERTIES LABELS "3dPLS;numeric;unit")
+  add_executable(thd_cca_unit
+    ${CMAKE_SOURCE_DIR}/src/pmolfese/tests/test_cca.c
+    ${CMAKE_SOURCE_DIR}/src/thd_linalg.c)
+  target_include_directories(thd_cca_unit PRIVATE ${CMAKE_SOURCE_DIR}/src)
+  target_link_libraries(thd_cca_unit PRIVATE eispack m)
+  set_target_properties(thd_cca_unit PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/src/pmolfese/tests/bin)
+  add_test(NAME thd_cca:unit COMMAND thd_cca_unit)
+  set_tests_properties(thd_cca:unit PROPERTIES LABELS "3dCCA;numeric;unit")
+  add_executable(thd_cca_rows_audit
+    ${CMAKE_SOURCE_DIR}/src/pmolfese/tests/pls_audit/cca_rows_driver.c
+    ${CMAKE_SOURCE_DIR}/src/thd_cca_io.c
+    ${CMAKE_SOURCE_DIR}/src/thd_multivar_io.c
+    ${CMAKE_SOURCE_DIR}/src/thd_cca.c
+    ${CMAKE_SOURCE_DIR}/src/thd_pls.c
+    ${CMAKE_SOURCE_DIR}/src/thd_linalg.c
+    ${CMAKE_SOURCE_DIR}/src/thd_permute.c
+    ${CMAKE_SOURCE_DIR}/src/thd_datatable.c
+    ${CMAKE_SOURCE_DIR}/src/thd_sampleset.c)
+  target_sources(thd_cca_rows_audit PRIVATE ${CMAKE_SOURCE_DIR}/src/thd_crossval.c)
+  target_include_directories(thd_cca_rows_audit PRIVATE ${CMAKE_SOURCE_DIR}/src)
+  target_link_libraries(thd_cca_rows_audit PRIVATE AFNI::mri eispack NIFTI::nifti2 NIFTI::nifticdf m)
+  set_target_properties(thd_cca_rows_audit PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/src/pmolfese/tests/bin")
+  add_executable(thd_cca_ridge_audit
+    ${CMAKE_SOURCE_DIR}/src/pmolfese/tests/pls_audit/cca_ridge_driver.c
+    ${CMAKE_SOURCE_DIR}/src/thd_cca.c
+    ${CMAKE_SOURCE_DIR}/src/thd_linalg.c)
+  target_include_directories(thd_cca_ridge_audit PRIVATE ${CMAKE_SOURCE_DIR}/src)
+  target_link_libraries(thd_cca_ridge_audit PRIVATE eispack m)
+  set_target_properties(thd_cca_ridge_audit PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/src/pmolfese/tests/bin")
+  add_executable(thd_cca_heldout_audit
+    ${CMAKE_SOURCE_DIR}/src/pmolfese/tests/pls_audit/cca_heldout_driver.c
+    ${CMAKE_SOURCE_DIR}/src/thd_cca.c
+    ${CMAKE_SOURCE_DIR}/src/thd_linalg.c)
+  target_include_directories(thd_cca_heldout_audit PRIVATE ${CMAKE_SOURCE_DIR}/src)
+  target_link_libraries(thd_cca_heldout_audit PRIVATE eispack m)
+  set_target_properties(thd_cca_heldout_audit PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/src/pmolfese/tests/bin")
+  add_executable(thd_cca_ridge_nested_audit
+    ${CMAKE_SOURCE_DIR}/src/pmolfese/tests/pls_audit/cca_ridge_nested_driver.c
+    ${CMAKE_SOURCE_DIR}/src/thd_cca_io.c
+    ${CMAKE_SOURCE_DIR}/src/thd_cca.c
+    ${CMAKE_SOURCE_DIR}/src/thd_linalg.c
+    ${CMAKE_SOURCE_DIR}/src/thd_crossval.c
+    ${CMAKE_SOURCE_DIR}/src/thd_sampleset.c
+    ${CMAKE_SOURCE_DIR}/src/thd_datatable.c
+    ${CMAKE_SOURCE_DIR}/src/thd_multivar_io.c
+    ${CMAKE_SOURCE_DIR}/src/thd_pls.c
+    ${CMAKE_SOURCE_DIR}/src/thd_permute.c)
+  target_include_directories(thd_cca_ridge_nested_audit PRIVATE ${CMAKE_SOURCE_DIR}/src)
+  target_link_libraries(thd_cca_ridge_nested_audit PRIVATE AFNI::mri eispack NIFTI::nifti2 NIFTI::nifticdf m)
+  set_target_properties(thd_cca_ridge_nested_audit PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/src/pmolfese/tests/bin")
+  add_executable(thd_cca_evaluation_audit
+    ${CMAKE_SOURCE_DIR}/src/pmolfese/tests/pls_audit/cca_evaluation_driver.c
+    ${CMAKE_SOURCE_DIR}/src/thd_cca_io.c
+    ${CMAKE_SOURCE_DIR}/src/thd_cca.c
+    ${CMAKE_SOURCE_DIR}/src/thd_linalg.c
+    ${CMAKE_SOURCE_DIR}/src/thd_crossval.c
+    ${CMAKE_SOURCE_DIR}/src/thd_sampleset.c
+    ${CMAKE_SOURCE_DIR}/src/thd_datatable.c
+    ${CMAKE_SOURCE_DIR}/src/thd_multivar_io.c
+    ${CMAKE_SOURCE_DIR}/src/thd_pls.c
+    ${CMAKE_SOURCE_DIR}/src/thd_permute.c)
+  target_include_directories(thd_cca_evaluation_audit PRIVATE ${CMAKE_SOURCE_DIR}/src)
+  target_link_libraries(thd_cca_evaluation_audit PRIVATE AFNI::mri eispack NIFTI::nifti2 NIFTI::nifticdf m)
+  set_target_properties(thd_cca_evaluation_audit PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/src/pmolfese/tests/bin")
+  add_executable(thd_cca_ridge_nested_alloc
+    ${CMAKE_SOURCE_DIR}/src/pmolfese/tests/pls_audit/test_cca_ridge_nested_alloc.c
+    ${CMAKE_SOURCE_DIR}/src/thd_cca.c
+    ${CMAKE_SOURCE_DIR}/src/thd_linalg.c
+    ${CMAKE_SOURCE_DIR}/src/thd_crossval.c
+    ${CMAKE_SOURCE_DIR}/src/thd_sampleset.c
+    ${CMAKE_SOURCE_DIR}/src/thd_datatable.c
+    ${CMAKE_SOURCE_DIR}/src/thd_multivar_io.c
+    ${CMAKE_SOURCE_DIR}/src/thd_pls.c
+    ${CMAKE_SOURCE_DIR}/src/thd_permute.c)
+  target_include_directories(thd_cca_ridge_nested_alloc PRIVATE ${CMAKE_SOURCE_DIR}/src)
+  target_link_libraries(thd_cca_ridge_nested_alloc PRIVATE AFNI::mri eispack NIFTI::nifti2 NIFTI::nifticdf m)
+  set_target_properties(thd_cca_ridge_nested_alloc PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/src/pmolfese/tests/bin")
+  add_executable(thd_cca_evaluation_alloc
+    ${CMAKE_SOURCE_DIR}/src/pmolfese/tests/pls_audit/test_cca_evaluation_alloc.c
+    ${CMAKE_SOURCE_DIR}/src/thd_cca.c
+    ${CMAKE_SOURCE_DIR}/src/thd_linalg.c
+    ${CMAKE_SOURCE_DIR}/src/thd_crossval.c
+    ${CMAKE_SOURCE_DIR}/src/thd_sampleset.c
+    ${CMAKE_SOURCE_DIR}/src/thd_datatable.c
+    ${CMAKE_SOURCE_DIR}/src/thd_multivar_io.c
+    ${CMAKE_SOURCE_DIR}/src/thd_pls.c
+    ${CMAKE_SOURCE_DIR}/src/thd_permute.c)
+  target_include_directories(thd_cca_evaluation_alloc PRIVATE ${CMAKE_SOURCE_DIR}/src)
+  target_link_libraries(thd_cca_evaluation_alloc PRIVATE AFNI::mri eispack NIFTI::nifti2 NIFTI::nifticdf m)
+  set_target_properties(thd_cca_evaluation_alloc PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/src/pmolfese/tests/bin")
   add_executable(thd_pls_calibration
     ${CMAKE_SOURCE_DIR}/src/pmolfese/tests/pls_audit/calibration_driver.c
     ${CMAKE_SOURCE_DIR}/src/thd_pls.c
+    ${CMAKE_SOURCE_DIR}/src/thd_cca.c
     ${CMAKE_SOURCE_DIR}/src/thd_linalg.c
     ${CMAKE_SOURCE_DIR}/src/thd_permute.c)
   target_include_directories(thd_pls_calibration PRIVATE ${CMAKE_SOURCE_DIR}/src)
@@ -632,6 +752,93 @@ if(ENABLE_TESTS)
           --svd-bin $<TARGET_FILE:thd_linalg_unit>)
       set_tests_properties(3dPLS:design-and-svd-oracle PROPERTIES
         LABELS "3dPLS;numeric;unit")
+      if(TARGET 3dCCA)
+        execute_process(COMMAND ${Python_EXECUTABLE} -c "import scipy"
+          RESULT_VARIABLE CCA_SCIPY_STATUS OUTPUT_QUIET ERROR_QUIET)
+        if(CCA_SCIPY_STATUS EQUAL 0)
+          add_test(NAME 3dCCA:ridge-cli
+            COMMAND ${Python_EXECUTABLE}
+              ${CMAKE_SOURCE_DIR}/src/pmolfese/tests/pls_audit/test_cca_ridge_cli.py
+              --bin $<TARGET_FILE:3dCCA>)
+          set_tests_properties(3dCCA:ridge-cli PROPERTIES LABELS "3dCCA;numeric;integration"
+            ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;VECLIB_MAXIMUM_THREADS=1")
+          add_test(NAME 3dCCA:ridge-nested
+            COMMAND ${Python_EXECUTABLE}
+              ${CMAKE_SOURCE_DIR}/src/pmolfese/tests/pls_audit/test_cca_ridge_nested.py
+              --driver $<TARGET_FILE:thd_cca_ridge_nested_audit>
+              --alloc-driver $<TARGET_FILE:thd_cca_ridge_nested_alloc>)
+          set_tests_properties(3dCCA:ridge-nested PROPERTIES LABELS "3dCCA;numeric;integration"
+            ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;VECLIB_MAXIMUM_THREADS=1")
+          add_test(NAME 3dCCA:ridge-production
+            COMMAND ${Python_EXECUTABLE}
+              ${CMAKE_SOURCE_DIR}/src/pmolfese/tests/pls_audit/test_cca_ridge_production.py
+              --driver $<TARGET_FILE:thd_cca_ridge_audit>)
+          set_tests_properties(3dCCA:ridge-production PROPERTIES LABELS "3dCCA;numeric;integration"
+            ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;VECLIB_MAXIMUM_THREADS=1")
+          add_test(NAME 3dCCA:ridge-contract
+            COMMAND ${Python_EXECUTABLE}
+              ${CMAKE_SOURCE_DIR}/src/pmolfese/tests/pls_audit/test_cca_ridge.py
+              --bin $<TARGET_FILE:3dCCA>)
+          set_tests_properties(3dCCA:ridge-contract PROPERTIES LABELS "3dCCA;numeric;reference"
+            ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;VECLIB_MAXIMUM_THREADS=1")
+          add_test(NAME 3dCCA:separate-nuisance-contract
+            COMMAND ${Python_EXECUTABLE}
+              ${CMAKE_SOURCE_DIR}/src/pmolfese/tests/pls_audit/test_cca_separate.py)
+          set_tests_properties(3dCCA:separate-nuisance-contract PROPERTIES
+            LABELS "3dCCA;numeric;reference"
+            ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;VECLIB_MAXIMUM_THREADS=1")
+          add_test(NAME 3dCCA:evaluation-cli
+            COMMAND ${Python_EXECUTABLE}
+              ${CMAKE_SOURCE_DIR}/src/pmolfese/tests/pls_audit/test_cca_evaluation_cli.py
+              --bin $<TARGET_FILE:3dCCA>)
+          set_tests_properties(3dCCA:evaluation-cli PROPERTIES LABELS "3dCCA;numeric;integration"
+            ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;VECLIB_MAXIMUM_THREADS=1")
+          add_test(NAME 3dCCA:grouped-evaluation
+            COMMAND ${Python_EXECUTABLE}
+              ${CMAKE_SOURCE_DIR}/src/pmolfese/tests/pls_audit/test_cca_evaluation.py
+              --driver $<TARGET_FILE:thd_cca_evaluation_audit>
+              --alloc-driver $<TARGET_FILE:thd_cca_evaluation_alloc>)
+          set_tests_properties(3dCCA:grouped-evaluation PROPERTIES LABELS "3dCCA;numeric;integration"
+            ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;VECLIB_MAXIMUM_THREADS=1")
+          add_test(NAME 3dCCA:heldout-production
+            COMMAND ${Python_EXECUTABLE}
+              ${CMAKE_SOURCE_DIR}/src/pmolfese/tests/pls_audit/test_cca_heldout_production.py
+              --driver $<TARGET_FILE:thd_cca_heldout_audit>)
+          set_tests_properties(3dCCA:heldout-production PROPERTIES LABELS "3dCCA;numeric;integration"
+            ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;VECLIB_MAXIMUM_THREADS=1")
+          add_test(NAME 3dCCA:heldout-contract
+            COMMAND ${Python_EXECUTABLE}
+              ${CMAKE_SOURCE_DIR}/src/pmolfese/tests/pls_audit/test_cca_heldout.py
+              --bin $<TARGET_FILE:3dCCA>)
+          set_tests_properties(3dCCA:heldout-contract PROPERTIES LABELS "3dCCA;numeric;integration"
+            ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;VECLIB_MAXIMUM_THREADS=1")
+          add_test(NAME 3dCCA:cluster
+            COMMAND ${Python_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/scripts/test_3dCCA.py
+              --bin $<TARGET_FILE:3dCCA> --case cluster)
+          set_tests_properties(3dCCA:cluster PROPERTIES LABELS "3dCCA;numeric;integration"
+            ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;VECLIB_MAXIMUM_THREADS=1")
+          add_test(NAME 3dCCA:restricted-rows-replay
+            COMMAND ${Python_EXECUTABLE}
+              ${CMAKE_SOURCE_DIR}/src/pmolfese/tests/pls_audit/test_cca_rows.py
+              --driver $<TARGET_FILE:thd_cca_rows_audit>
+              --numeric-driver $<TARGET_FILE:thd_pls_calibration>)
+          set_tests_properties(3dCCA:restricted-rows-replay PROPERTIES LABELS "3dCCA;numeric;integration"
+            ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;VECLIB_MAXIMUM_THREADS=1")
+          add_test(NAME 3dCCA:restricted-reference
+            COMMAND ${Python_EXECUTABLE}
+              ${CMAKE_SOURCE_DIR}/src/pmolfese/tests/pls_audit/test_cca_restricted_production.py
+              --driver $<TARGET_FILE:thd_pls_calibration>)
+          set_tests_properties(3dCCA:restricted-reference PROPERTIES LABELS "3dCCA;numeric;unit"
+            ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;VECLIB_MAXIMUM_THREADS=1")
+        endif()
+        foreach(cca_case fit inference partial command)
+          add_test(NAME 3dCCA:${cca_case}
+            COMMAND ${Python_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/scripts/test_3dCCA.py
+              --bin $<TARGET_FILE:3dCCA> --case ${cca_case})
+          set_tests_properties(3dCCA:${cca_case} PROPERTIES LABELS "3dCCA;numeric;integration"
+            ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;VECLIB_MAXIMUM_THREADS=1")
+        endforeach()
+      endif()
       if(TARGET 3dPLS)
         add_test(NAME 3dPLS:bootstrap-cli-replay
           COMMAND ${Python_EXECUTABLE}
@@ -664,7 +871,7 @@ if(ENABLE_TESTS)
         set_tests_properties(3dPLS:permutation-null-statistics PROPERTIES
           LABELS "3dPLS;numeric;integration")
         # Main-suite entry points share the unchanged synthetic PLS audits.
-        # These add M5/M6 coverage without running the long coverage studies.
+        # These cover M5/M6 and partial CCA without running long calibration studies.
         foreach(pls_case bootstrap-cone nested evaluation release-schema)
           add_test(NAME 3dPLS:${pls_case}
             COMMAND ${Python_EXECUTABLE}
@@ -674,6 +881,15 @@ if(ENABLE_TESTS)
             LABELS "3dPLS;numeric;integration"
             ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;VECLIB_MAXIMUM_THREADS=1")
         endforeach()
+        if(TARGET 3dMVPA)
+          add_test(NAME 3dPLS:regression-shared-oracle
+            COMMAND ${Python_EXECUTABLE}
+              ${CMAKE_SOURCE_DIR}/src/pmolfese/tests/pls_audit/test_plsr.py
+              --bin $<TARGET_FILE:3dPLS> --mvpa $<TARGET_FILE:3dMVPA>)
+          set_tests_properties(3dPLS:regression-shared-oracle PROPERTIES
+            LABELS "3dPLS;3dMVPA;numeric;integration"
+            ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;VECLIB_MAXIMUM_THREADS=1")
+        endif()
       endif()
     else()
       message(STATUS "Skipping 3dPLS design/SVD oracle: NumPy is unavailable")

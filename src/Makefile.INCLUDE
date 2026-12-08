@@ -162,7 +162,7 @@ PROGS_4  = 3dBlurInMask 3dRank 3dFFT 1dgenARMA11 3dPeriodogram 1dAstrip       \
            3dNwarpXYZ 3dTRfix 3dToyProg 3dRankizer nifti1_tool gifti_tool     \
            cifti_tool images_equal uniq_images tokens 3dLocalACF 3dXClustSim  \
            3dtoXdataset 3dMultiThresh 3dLFCD 3dDegreeCentrality 3dECM 3dMSE   \
-           3dRSA 3dMVPA 3dPLS 3dInSync 3dSRM 1dTrdm 1dXmatTool                                  \
+           3dRSA 3dMVPA 3dPLS 3dCCA 3dInSync 3dSRM 1dTrdm 1dXmatTool                                  \
            3dsvm_linpredict 3dTfilter 3dTsplit4D 3dSharpen  3dDepthMap        \
            3dExtractGroupInCorr dcm2niix_afni 3dTto1D 3dBrainSync 3dGrayplot  \
            1dsound afni_check_omp 3dPVmap 3dExchange 3dEdu_01_scale 3dDiff    \
@@ -1834,10 +1834,10 @@ $(MVPA_SHARED_OBJS): %.o: %.c
 	  'MVPA_HDRS=$(MVPA_HDRS)' 'MVPA_CCOMP=$(CCOMP)'
 
 # Whole-mask behavioral/task PLSC.
-PLS_OBJS = 3dPLS.o thd_pls.o thd_linalg.o thd_datatable.o thd_sampleset.o thd_permute.o
-PLS_HDRS = thd_pls.h thd_linalg.h thd_datatable.h thd_sampleset.h thd_permute.h
+PLS_OBJS = 3dPLS.o thd_multivar_io.o thd_pls.o thd_linalg.o thd_datatable.o thd_sampleset.o thd_permute.o thd_regression.o thd_mvpa.o thd_crossval.o
+PLS_HDRS = thd_multivar_io.h thd_pls.h thd_linalg.h thd_datatable.h thd_sampleset.h thd_permute.h thd_regression.h thd_mvpa.h thd_crossval.h
 
-3dPLS.o: 3dPLS.c $(PLS_HDRS) AFNI_version.h
+3dPLS.o: 3dPLS.c $(PLS_HDRS) nifti/nifti2/nifti2_io.h AFNI_version.h
 	$(CCOMP) -c 3dPLS.c $(INFLAGS)
 
 thd_pls.o: thd_pls.c thd_pls.h thd_linalg.h
@@ -1846,12 +1846,89 @@ thd_pls.o: thd_pls.c thd_pls.h thd_linalg.h
 3dPLS: $(PLS_OBJS) $(LIBMRI_OBJ)
 	$(CCOMP) -o $@ $(PLS_OBJS) $(LFLAGS) $(LLIBS)
 
+# Classical CCA shares volume/replay helpers, but owns its numerical module.
+CCA_OBJS = 3dCCA.o thd_cca_io.o thd_cca.o thd_multivar_io.o thd_pls.o thd_linalg.o thd_datatable.o thd_sampleset.o thd_permute.o thd_crossval.o
+CCA_HDRS = thd_cca_io.h thd_cca.h thd_multivar_io.h thd_pls.h thd_linalg.h thd_datatable.h thd_sampleset.h thd_permute.h thd_crossval.h
+3dCCA.o: 3dCCA.c $(CCA_HDRS) AFNI_version.h
+	$(CCOMP) -c 3dCCA.c $(INFLAGS)
+thd_cca.o: thd_cca.c thd_cca.h thd_linalg.h eispack.h f2c/f2c.h
+	$(CCOMP) -c thd_cca.c $(INFLAGS)
+thd_cca_io.o: thd_cca_io.c thd_cca_io.h $(CCA_HDRS)
+	$(CCOMP) -c thd_cca_io.c $(INFLAGS)
+.PHONY: thd_cca_rows_audit
+.PHONY: thd_cca_ridge_nested_audit
+thd_cca_ridge_nested_audit: pmolfese/tests/bin/thd_cca_ridge_nested_audit
+pmolfese/tests/bin/thd_cca_ridge_nested_audit: pmolfese/tests/pls_audit/cca_ridge_nested_driver.c $(CCA_HDRS) $(filter-out 3dCCA.o,$(CCA_OBJS)) $(LIBMRI_OBJ)
+	@mkdir -p pmolfese/tests/bin
+	$(CCOMP) -o $@ pmolfese/tests/pls_audit/cca_ridge_nested_driver.c $(filter-out 3dCCA.o,$(CCA_OBJS)) $(INFLAGS) $(LFLAGS) $(LLIBS)
+
+.PHONY: thd_cca_evaluation_audit
+.PHONY: thd_cca_evaluation_alloc
+.PHONY: thd_cca_ridge_nested_alloc
+thd_cca_ridge_nested_alloc: pmolfese/tests/bin/thd_cca_ridge_nested_alloc
+pmolfese/tests/bin/thd_cca_ridge_nested_alloc: pmolfese/tests/pls_audit/test_cca_ridge_nested_alloc.c thd_cca_io.c $(CCA_HDRS) $(filter-out 3dCCA.o thd_cca_io.o,$(CCA_OBJS)) $(LIBMRI_OBJ)
+	@mkdir -p pmolfese/tests/bin
+	$(CCOMP) -o $@ pmolfese/tests/pls_audit/test_cca_ridge_nested_alloc.c $(filter-out 3dCCA.o thd_cca_io.o,$(CCA_OBJS)) $(INFLAGS) $(LFLAGS) $(LLIBS)
+
+thd_cca_evaluation_alloc: pmolfese/tests/bin/thd_cca_evaluation_alloc
+pmolfese/tests/bin/thd_cca_evaluation_alloc: pmolfese/tests/pls_audit/test_cca_evaluation_alloc.c thd_cca_io.c $(CCA_HDRS) $(filter-out 3dCCA.o thd_cca_io.o,$(CCA_OBJS)) $(LIBMRI_OBJ)
+	@mkdir -p pmolfese/tests/bin
+	$(CCOMP) -o $@ pmolfese/tests/pls_audit/test_cca_evaluation_alloc.c $(filter-out 3dCCA.o thd_cca_io.o,$(CCA_OBJS)) $(INFLAGS) $(LFLAGS) $(LLIBS)
+
+thd_cca_evaluation_audit: pmolfese/tests/bin/thd_cca_evaluation_audit
+pmolfese/tests/bin/thd_cca_evaluation_audit: pmolfese/tests/pls_audit/cca_evaluation_driver.c $(CCA_HDRS) $(filter-out 3dCCA.o,$(CCA_OBJS)) $(LIBMRI_OBJ)
+	@mkdir -p pmolfese/tests/bin
+	$(CCOMP) -o $@ pmolfese/tests/pls_audit/cca_evaluation_driver.c $(filter-out 3dCCA.o,$(CCA_OBJS)) $(INFLAGS) $(LFLAGS) $(LLIBS)
+
+thd_cca_rows_audit: pmolfese/tests/bin/thd_cca_rows_audit
+pmolfese/tests/bin/thd_cca_rows_audit: pmolfese/tests/pls_audit/cca_rows_driver.c $(CCA_HDRS) $(filter-out 3dCCA.o,$(CCA_OBJS)) $(LIBMRI_OBJ)
+	mkdir -p pmolfese/tests/bin
+	$(CCOMP) -o $@ pmolfese/tests/pls_audit/cca_rows_driver.c $(filter-out 3dCCA.o,$(CCA_OBJS)) $(INFLAGS) $(LFLAGS) $(LLIBS)
+thd_multivar_io.o: thd_multivar_io.c thd_multivar_io.h thd_pls.h thd_sampleset.h thd_datatable.h thd_permute.h nifti/nifti2/nifti2_io.h
+	$(CCOMP) -c thd_multivar_io.c $(INFLAGS)
+3dCCA: $(CCA_OBJS) $(LIBMRI_OBJ)
+	$(CCOMP) -o $@ $(CCA_OBJS) $(LFLAGS) $(LLIBS)
+
+.PHONY: thd_cca_ridge_audit
+thd_cca_ridge_audit: pmolfese/tests/bin/thd_cca_ridge_audit
+pmolfese/tests/bin/thd_cca_ridge_audit: pmolfese/tests/pls_audit/cca_ridge_driver.c thd_cca.h thd_cca.o thd_linalg.o $(LIBMRI_OBJ)
+	@mkdir -p pmolfese/tests/bin
+	$(CCOMP) -o $@ pmolfese/tests/pls_audit/cca_ridge_driver.c thd_cca.o thd_linalg.o $(INFLAGS) $(LFLAGS) -lmri -lf2c -lm
+
+.PHONY: thd_cca_heldout_audit
+thd_cca_heldout_audit: pmolfese/tests/bin/thd_cca_heldout_audit
+pmolfese/tests/bin/thd_cca_heldout_audit: pmolfese/tests/pls_audit/cca_heldout_driver.c thd_cca.h thd_cca.o thd_linalg.o $(LIBMRI_OBJ)
+	@mkdir -p pmolfese/tests/bin
+	$(CCOMP) -o $@ pmolfese/tests/pls_audit/cca_heldout_driver.c thd_cca.o thd_linalg.o $(INFLAGS) $(LFLAGS) -lmri -lf2c -lm
+
+.PHONY: thd_cca_unit
+thd_cca_unit: pmolfese/tests/bin/thd_cca_unit
+
+# Reusable nuisance projection, independent of the Picard frontend.
+thd_linproj.o: thd_linproj.c thd_linproj.h thd_linalg.h
+	$(CCOMP) -c thd_linproj.c $(INFLAGS)
+pmolfese/tests/bin/thd_linproj_unit: pmolfese/tests/test_linproj.c thd_linproj.c thd_linproj.h thd_linalg.o $(LIBMRI_OBJ)
+	mkdir -p pmolfese/tests/bin
+	$(CCOMP) -o $@ pmolfese/tests/test_linproj.c thd_linalg.o $(INFLAGS) $(LFLAGS) -lmri -lf2c -lm
+
+pmolfese/tests/bin/thd_cca_unit: pmolfese/tests/test_cca.c thd_cca.c thd_cca.h eispack.h f2c/f2c.h thd_linalg.o $(LIBMRI_OBJ)
+	mkdir -p pmolfese/tests/bin
+	$(CCOMP) -o $@ pmolfese/tests/test_cca.c thd_linalg.o $(INFLAGS) $(LFLAGS) -lmri -lf2c -lm
+
 # Dataset-independent numerical adapter; regression uses its native-order API.
 thd_linalg.o: thd_linalg.c thd_linalg.h eispack.h f2c/f2c.h
 	$(CCOMP) -c thd_linalg.c $(INFLAGS)
 
-# Focused developer test, not an installed AFNI program. Includes the adapter
-# source to inject allocation failures; uses the platform's EISPACK objects.
+# Non-installed PLS component-state allocation-failure test.
+.PHONY: thd_plsr_alloc_unit
+thd_plsr_alloc_unit: pmolfese/tests/bin/thd_plsr_alloc_unit
+
+pmolfese/tests/bin/thd_plsr_alloc_unit: pmolfese/tests/pls_audit/test_plsr_alloc.c thd_regression.c thd_regression.h thd_regression_internal.h thd_linalg.o $(LIBMRI_OBJ)
+	@mkdir -p pmolfese/tests/bin
+	$(CCOMP) -o $@ pmolfese/tests/pls_audit/test_plsr_alloc.c thd_linalg.o $(INFLAGS) $(LFLAGS) $(LLIBS)
+
+# Focused SVD adapter tests include source to inject allocation failures and
+# use the platform's EISPACK objects.
 .PHONY: thd_linalg_unit thd_pls_unit
 thd_linalg_unit: pmolfese/tests/bin/thd_linalg_unit
 
@@ -1868,9 +1945,9 @@ pmolfese/tests/bin/thd_pls_unit: pmolfese/tests/test_pls.c thd_pls.c thd_pls.h t
 # Non-installed Monte Carlo audit adapter, using the production PLS stack.
 .PHONY: thd_pls_calibration
 thd_pls_calibration: pmolfese/tests/bin/thd_pls_calibration
-pmolfese/tests/bin/thd_pls_calibration: pmolfese/tests/pls_audit/calibration_driver.c thd_pls.h thd_permute.h thd_pls.o thd_linalg.o thd_permute.o $(LIBMRI_OBJ)
+pmolfese/tests/bin/thd_pls_calibration: pmolfese/tests/pls_audit/calibration_driver.c thd_pls.h thd_cca.h thd_permute.h thd_pls.o thd_cca.o thd_linalg.o thd_permute.o $(LIBMRI_OBJ)
 	mkdir -p pmolfese/tests/bin
-	$(CCOMP) -o $@ pmolfese/tests/pls_audit/calibration_driver.c thd_pls.o thd_linalg.o thd_permute.o $(INFLAGS) $(LFLAGS) $(LLIBS)
+	$(CCOMP) -o $@ pmolfese/tests/pls_audit/calibration_driver.c thd_pls.o thd_cca.o thd_linalg.o thd_permute.o $(INFLAGS) $(LFLAGS) $(LLIBS)
 
 .PHONY: thd_pls_bootstrap_audit
 thd_pls_bootstrap_audit: pmolfese/tests/bin/thd_pls_bootstrap_audit

@@ -1,0 +1,407 @@
+{
+  "stage": "M9a public nested ridge CLI, serialization/replay and standalone THD_linproj extraction",
+  "date": "2026-12-07",
+  "scope": {
+    "cli_options": [
+      "-ridge_plan",
+      "-ridge_load"
+    ],
+    "plan_format": "3dCCA_RIDGE_PLAN 1",
+    "output_format": "3dCCA_RIDGE_NESTED version 1",
+    "suffix": ".cca_ridge.json",
+    "inference_added": false,
+    "deployment_model_added": false,
+    "numerical_contract_changed": false,
+    "strict_replay": "recompute and compare all canonical bytes through EOF before output",
+    "caps": {
+      "parents": 128,
+      "candidates": 128,
+      "inner_folds": 128,
+      "token_bytes": 255,
+      "total_parent_rows": 262144
+    }
+  },
+  "protocols": {
+    "cca_ridge_protocol.json": "9aa0e47a33dbd4f2e15f4f33b88a1c9a9b2cd6a9589a3f61e9766f91fb35c9c3",
+    "cca_heldout_protocol.json": "572fae93707018a7befffe5e334bfee3cff151c69d34d4773d74eccb63fa4c1c"
+  },
+  "tools": {
+    "make": "GCC 14.4.0, local -O1, OpenMP",
+    "cmake": "Clang 23.1.5, Release -O3 -DNDEBUG",
+    "python": "Python 3.13.18 /tmp/cca-m8d-env/bin/python, NumPy 2.5.5, SciPy 1.18.1",
+    "threads": {
+      "OMP_NUM_THREADS": "1",
+      "OPENBLAS_NUM_THREADS": "1",
+      "VECLIB_MAXIMUM_THREADS": "1"
+    }
+  },
+  "public_cli": {
+    "make": {
+      "binary": "/Users/molfesepj/Documents/Programming/afni/src/3dCCA",
+      "sha256": "41c075b82e716f8dbe6d92d789468952b09f7ba9590651cc9e1d1aac87b21be7",
+      "calls": 634,
+      "replays": 204,
+      "negative_cases": 226,
+      "reference_comparisons": 207,
+      "model_comparisons": 12932,
+      "outer_poisons": 40,
+      "inner_poisons": 150,
+      "maximum_error": 3.637978807091713e-11,
+      "protocol_sha256": "9aa0e47a33dbd4f2e15f4f33b88a1c9a9b2cd6a9589a3f61e9766f91fb35c9c3"
+    },
+    "cmake": {
+      "binary": "/Users/molfesepj/Documents/Programming/afni/build/macos-arm64/targets_built/3dCCA",
+      "sha256": "1a5a527c01de7ef563506899b53b8d549d84bd7a4af8f4cd7a39fada365b566f",
+      "calls": 634,
+      "replays": 204,
+      "negative_cases": 226,
+      "reference_comparisons": 207,
+      "model_comparisons": 12932,
+      "outer_poisons": 40,
+      "inner_poisons": 150,
+      "maximum_error": 3.2741809263825417e-11,
+      "protocol_sha256": "9aa0e47a33dbd4f2e15f4f33b88a1c9a9b2cd6a9589a3f61e9766f91fb35c9c3"
+    },
+    "asan": {
+      "binary": "/private/tmp/cca-m9a-cli-sanitize/3dCCA",
+      "sha256": "61d6b3364609bd152bc5dcc60c00eca4d3f888c7a8ec4007b9f42be88c7c1487",
+      "calls": 634,
+      "replays": 204,
+      "negative_cases": 226,
+      "reference_comparisons": 207,
+      "model_comparisons": 12932,
+      "outer_poisons": 40,
+      "inner_poisons": 150,
+      "maximum_error": 3.2741809263825417e-11,
+      "protocol_sha256": "9aa0e47a33dbd4f2e15f4f33b88a1c9a9b2cd6a9589a3f61e9766f91fb35c9c3"
+    }
+  },
+  "help_examples": {
+    "count": 3,
+    "source": "actual executable -help output",
+    "written_data_and_inner_tables": true,
+    "exact_tuned_replay": true
+  },
+  "validation": {
+    "cca_entries_per_build": 16,
+    "make_commands": [
+      {
+        "name": "thd_cca:unit",
+        "command": [
+          "/Users/molfesepj/Documents/Programming/afni/src/pmolfese/tests/bin/thd_cca_unit"
+        ],
+        "passed": true,
+        "log": "/tmp/cca-m9a-cli-make-suite.log"
+      },
+      {
+        "name": "3dCCA:ridge-nested",
+        "command": [
+          "/tmp/cca-m8d-env/bin/python",
+          "/Users/molfesepj/Documents/Programming/afni/src/pmolfese/tests/pls_audit/test_cca_ridge_nested.py",
+          "--driver",
+          "/Users/molfesepj/Documents/Programming/afni/src/pmolfese/tests/bin/thd_cca_ridge_nested_audit",
+          "--alloc-driver",
+          "/Users/molfesepj/Documents/Programming/afni/src/pmolfese/tests/bin/thd_cca_ridge_nested_alloc"
+        ],
+        "passed": true,
+        "log": "/tmp/cca-m9a-cli-make-suite.log"
+      },
+      {
+        "name": "3dCCA:ridge-production",
+        "command": [
+          "/tmp/cca-m8d-env/bin/python",
+          "/Users/molfesepj/Documents/Programming/afni/src/pmolfese/tests/pls_audit/test_cca_ridge_production.py",
+          "--driver",
+          "/Users/molfesepj/Documents/Programming/afni/src/pmolfese/tests/bin/thd_cca_ridge_audit"
+        ],
+        "passed": true,
+        "log": "/tmp/cca-m9a-cli-make-suite.log"
+      },
+      {
+        "name": "3dCCA:ridge-contract",
+        "command": [
+          "/tmp/cca-m8d-env/bin/python",
+          "/Users/molfesepj/Documents/Programming/afni/src/pmolfese/tests/pls_audit/test_cca_ridge.py",
+          "--bin",
+          "/Users/molfesepj/Documents/Programming/afni/src/3dCCA"
+        ],
+        "passed": true,
+        "log": "/tmp/cca-m9a-cli-make-suite.log"
+      },
+      {
+        "name": "3dCCA:evaluation-cli",
+        "command": [
+          "/tmp/cca-m8d-env/bin/python",
+          "/Users/molfesepj/Documents/Programming/afni/src/pmolfese/tests/pls_audit/test_cca_evaluation_cli.py",
+          "--bin",
+          "/Users/molfesepj/Documents/Programming/afni/src/3dCCA"
+        ],
+        "passed": true
+      },
+      {
+        "name": "3dCCA:grouped-evaluation",
+        "command": [
+          "/tmp/cca-m8d-env/bin/python",
+          "/Users/molfesepj/Documents/Programming/afni/src/pmolfese/tests/pls_audit/test_cca_evaluation.py",
+          "--driver",
+          "/Users/molfesepj/Documents/Programming/afni/src/pmolfese/tests/bin/thd_cca_evaluation_audit",
+          "--alloc-driver",
+          "/Users/molfesepj/Documents/Programming/afni/src/pmolfese/tests/bin/thd_cca_evaluation_alloc"
+        ],
+        "passed": true
+      },
+      {
+        "name": "3dCCA:heldout-production",
+        "command": [
+          "/tmp/cca-m8d-env/bin/python",
+          "/Users/molfesepj/Documents/Programming/afni/src/pmolfese/tests/pls_audit/test_cca_heldout_production.py",
+          "--driver",
+          "/Users/molfesepj/Documents/Programming/afni/src/pmolfese/tests/bin/thd_cca_heldout_audit"
+        ],
+        "passed": true
+      },
+      {
+        "name": "3dCCA:heldout-contract",
+        "command": [
+          "/tmp/cca-m8d-env/bin/python",
+          "/Users/molfesepj/Documents/Programming/afni/src/pmolfese/tests/pls_audit/test_cca_heldout.py",
+          "--bin",
+          "/Users/molfesepj/Documents/Programming/afni/src/3dCCA"
+        ],
+        "passed": true
+      },
+      {
+        "name": "3dCCA:cluster",
+        "command": [
+          "/tmp/cca-m8d-env/bin/python",
+          "/Users/molfesepj/Documents/Programming/afni/tests/scripts/test_3dCCA.py",
+          "--bin",
+          "/Users/molfesepj/Documents/Programming/afni/src/3dCCA",
+          "--case",
+          "cluster"
+        ],
+        "passed": true
+      },
+      {
+        "name": "3dCCA:restricted-rows-replay",
+        "command": [
+          "/tmp/cca-m8d-env/bin/python",
+          "/Users/molfesepj/Documents/Programming/afni/src/pmolfese/tests/pls_audit/test_cca_rows.py",
+          "--driver",
+          "/Users/molfesepj/Documents/Programming/afni/src/pmolfese/tests/bin/thd_cca_rows_audit",
+          "--numeric-driver",
+          "/Users/molfesepj/Documents/Programming/afni/src/pmolfese/tests/bin/thd_pls_calibration"
+        ],
+        "passed": true
+      },
+      {
+        "name": "3dCCA:restricted-reference",
+        "command": [
+          "/tmp/cca-m8d-env/bin/python",
+          "/Users/molfesepj/Documents/Programming/afni/src/pmolfese/tests/pls_audit/test_cca_restricted_production.py",
+          "--driver",
+          "/Users/molfesepj/Documents/Programming/afni/src/pmolfese/tests/bin/thd_pls_calibration"
+        ],
+        "passed": true
+      },
+      {
+        "name": "3dCCA:fit",
+        "command": [
+          "/tmp/cca-m8d-env/bin/python",
+          "/Users/molfesepj/Documents/Programming/afni/tests/scripts/test_3dCCA.py",
+          "--bin",
+          "/Users/molfesepj/Documents/Programming/afni/src/3dCCA",
+          "--case",
+          "fit"
+        ],
+        "passed": true
+      },
+      {
+        "name": "3dCCA:inference",
+        "command": [
+          "/tmp/cca-m8d-env/bin/python",
+          "/Users/molfesepj/Documents/Programming/afni/tests/scripts/test_3dCCA.py",
+          "--bin",
+          "/Users/molfesepj/Documents/Programming/afni/src/3dCCA",
+          "--case",
+          "inference"
+        ],
+        "passed": true
+      },
+      {
+        "name": "3dCCA:partial",
+        "command": [
+          "/tmp/cca-m8d-env/bin/python",
+          "/Users/molfesepj/Documents/Programming/afni/tests/scripts/test_3dCCA.py",
+          "--bin",
+          "/Users/molfesepj/Documents/Programming/afni/src/3dCCA",
+          "--case",
+          "partial"
+        ],
+        "passed": true
+      },
+      {
+        "name": "3dCCA:command",
+        "command": [
+          "/tmp/cca-m8d-env/bin/python",
+          "/Users/molfesepj/Documents/Programming/afni/tests/scripts/test_3dCCA.py",
+          "--bin",
+          "/Users/molfesepj/Documents/Programming/afni/src/3dCCA",
+          "--case",
+          "command"
+        ],
+        "passed": true
+      }
+    ],
+    "cmake_initial": "15 passed; evaluation-cli example scanner accidentally included new ridge examples",
+    "correction": "Restricted C2 example scanner to Example 5; corrected C2 entry passes both builds, ridge harness separately executes Example 6",
+    "legacy": {
+      "classical_partial_cases_per_build": 23,
+      "cluster_cases_per_build": 14,
+      "c2_cases_per_build": 5,
+      "bytes_identical": true,
+      "normalized_fields": []
+    },
+    "nested_failure_tests": "Existing nested API suite: injected inner/selected-refit/all-candidate failures, exact no-fallback fit counts; 938 evaluation and 636 binding allocation failures",
+    "sanitizer": {
+      "targets": [
+        "3dCCA",
+        "thd_linproj_unit"
+      ],
+      "checks": [
+        "address",
+        "undefined"
+      ],
+      "leak_sanitizer": false,
+      "scope": "Authored target sources; linked MRI/EISPACK/f2c not instrumented",
+      "commands": {
+        "path": "/tmp/cca-m9a-cli-sanitize/commands.json",
+        "sha256": "82e464f5f1c310b091af7ce9ddcc7855a0d4f63dc29963f212e7956050e1c9c3"
+      },
+      "linproj_commands": {
+        "path": "/tmp/cca-m9a-cli-sanitize/linproj-commands.json",
+        "sha256": "822d76148504a9daa48544fbbfe1126a8ab591a8a2445a81b1442f364cbe3bff"
+      }
+    }
+  },
+  "linproj": {
+    "source_branch": "MakeItSo",
+    "source_commit": "f6f701f97f6613c4b85644a0f504d67ccc28d132",
+    "source_files": [
+      "src/thd_picard.c section 1",
+      "src/thd_picard.h section 1",
+      "src/pmolfese/tests/test_linproj.c"
+    ],
+    "changes": [
+      "Standalone thd_linproj.c/.h; no Picard frontend",
+      "Current THD_svd native-order API directly replaces equivalent regression wrapper",
+      "Guard full response/coefficient size before workspace allocation",
+      "Expanded analytic tests and four local allocation-failure cases"
+    ],
+    "tests": [
+      "Make GCC",
+      "CMake Clang",
+      "ASan/UBSan"
+    ],
+    "binary_hashes": [
+      {
+        "path": "src/pmolfese/tests/bin/thd_linproj_unit",
+        "sha256": "7e11ccb60a1f7e446deb12d68b9663f8564c5c07b1d421307de04e2dbd1805f1"
+      },
+      {
+        "path": "build/macos-arm64/src/pmolfese/tests/bin/thd_linproj_unit",
+        "sha256": "3b563a148a5af848fd53b49d20725b049ecde4b9ae2b125185c680a1a87dd8b8"
+      },
+      {
+        "path": "/tmp/cca-m9a-cli-sanitize/thd_linproj_unit",
+        "sha256": "86103990967085cb2605e0e724c81d7f75e52cb64261d42f062f8ace9105442d"
+      }
+    ]
+  },
+  "sources": {
+    "src/3dCCA.c": "954731c43e93fa45b81b92058d94c84c0157437353cdce0feb9158bac43b06a0",
+    "src/thd_cca_io.c": "a074b09572ae9ba8d934f123e8697844042eb755028e1ab3b785388a14615dbf",
+    "src/thd_cca_io.h": "d744788264b3e2bb43e20e457313d675f8e27de9bdbd39bcb1aa81f40c06703c",
+    "src/thd_cca.c": "63a4be2c05f4a0d5dd8ec6facee045c5f6aaac3b55af3dbaa48ee3d00e20431c",
+    "src/thd_cca.h": "01fb07a0c7135dc624ffb5011f712d95ad18aaa314156db9a54bc261aabdd82c",
+    "src/thd_linproj.c": "4930cb35268d380935d44a76966889c41be1a4da229594afada23ad5a04f84d1",
+    "src/thd_linproj.h": "703cc1830989c1cbb544a36b3969022cad5a238febc052df39b6e22486323ee4",
+    "src/thd_linalg.c": "af29c01232aedaddb59e2472882b8bbaae5546d1bcc0ffc89fa87dca8f8d78b9",
+    "src/thd_linalg.h": "d4f97ec28398512b7476f3d2c2c0bb3e983d19536f741c673a0729de01b83cd3",
+    "src/Makefile.INCLUDE": "dbb951a09910cce7b48661ba53865d419bff4fad05b075d27a489921dcd7458c",
+    "tests/CMakeLists.txt": "1a33b4b4c5a4b788abda1e6c3519e463b89dd7e48d604ed116211a44c8af8836",
+    "src/pmolfese/tests/test_linproj.c": "333f9f7c166feda031b0f2c5b1ab6f5a62aa8fc98f16dd3fd0c352b6bdf9f1d6",
+    "src/pmolfese/tests/pls_audit/test_cca_ridge_cli.py": "f8fdbf146ae212e75f7e011c027fc192205dc48322147b38b286f3539e3ae9b3",
+    "src/pmolfese/tests/pls_audit/test_cca_evaluation_cli.py": "92fd4c6964245227606c9389acd3059d7c01956cc879a2804c1fd3fd90245345",
+    "src/pmolfese/3dCCA_PLAN.md": "95576d791ebea788abe8ae71d932f867ebeda91eb6609dde837c1bd497bde7f6"
+  },
+  "logs": [
+    {
+      "path": "/tmp/cca-m9a-cli-make.log",
+      "sha256": "53709d18caace69ada2aa9bd1708ef60fc53f22ad0e270c25bdcc03dcc0930be"
+    },
+    {
+      "path": "/tmp/cca-m9a-cli-cmake-full-test.log",
+      "sha256": "ac1985a7196359d3418714e92c35f47718bbdb3582739e823924d96eeeb94258"
+    },
+    {
+      "path": "/tmp/cca-m9a-cli-ctest.log",
+      "sha256": "e92d62cfa98d25410950225acac435ab278880862aa24933f57770a4974a7991"
+    },
+    {
+      "path": "/tmp/cca-m9a-cli-ctest-rerun.log",
+      "sha256": "1ac704554f81219d0e4519e8e61b13d5783cefea1705556bf9b2f56eb11f18ed"
+    },
+    {
+      "path": "/tmp/cca-m9a-cli-make-suite.log",
+      "sha256": "b6124a3ffd00248943699b5378f123cd78be130bc5aed5363c1b18fc0a3b964a"
+    },
+    {
+      "path": "/tmp/cca-m9a-cli-make-suite-resume.log",
+      "sha256": "60efd73e43309546a68fe2d1c3116364fa52e12d5b6a5542c4fb92e53aeb41a1"
+    },
+    {
+      "path": "/tmp/cca-m9a-cli-asan.log",
+      "sha256": "11ff87a27857a419f9da9bab4ecd3c231880ef84000317adcccf11c41231b4f5"
+    },
+    {
+      "path": "/tmp/cca-m9a-cli-legacy-make.log",
+      "sha256": "00e7a73c5015e18846b7266210405ce240f911b827ad9f441ba718e2adda0f8c"
+    },
+    {
+      "path": "/tmp/cca-m9a-cli-legacy-cmake.log",
+      "sha256": "00e7a73c5015e18846b7266210405ce240f911b827ad9f441ba718e2adda0f8c"
+    },
+    {
+      "path": "/tmp/cca-m9a-cli-c2-legacy.log",
+      "sha256": "64181191315a8af25fb84a83ce293c0954e88172df77a83aabda7213c25638af"
+    },
+    {
+      "path": "/tmp/cca-linproj-make.log",
+      "sha256": "4ac6fca4003183cdbbb22417e1e1d1d60d9c24d0642471b53ae168b98e97b794"
+    },
+    {
+      "path": "/tmp/cca-linproj-cmake.log",
+      "sha256": "d41754b631e947a2d444b4327ddcff10a051a61ed276f3360be43b14f6d923fc"
+    },
+    {
+      "path": "/tmp/cca-linproj-asan.log",
+      "sha256": "4ac6fca4003183cdbbb22417e1e1d1d60d9c24d0642471b53ae168b98e97b794"
+    },
+    {
+      "path": "/tmp/cca-m9a-cli-final-make-build.log",
+      "sha256": "d186cc9cad3e2481bc95fa1f87b2ba20d3924d54a69dcb8b4da2c0847e725f16"
+    },
+    {
+      "path": "/tmp/cca-m9a-cli-final-cmake-build.log",
+      "sha256": "beb1148ee042ee0a89f776cafb3de26e2948accd5fee90cc5a0665476a97269a"
+    }
+  ],
+  "limitations": [
+    "Linux Make/CMake remains C3 release work",
+    "Pinned public-data comparison and release review pending",
+    "No new null/FWER calibration; ridge inference requires a separate null/full-retuning contract",
+    "Strict replay may reject cross-build roundoff",
+    "Stored model/score memory is not globally capped at 256 MiB"
+  ]
+}

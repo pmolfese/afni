@@ -1,0 +1,238 @@
+{
+  "date": "2026-12-06",
+  "status": "M8d CLI enabled for validated equal-size cluster scope",
+  "program_version": "M8d",
+  "options": [
+    "-cluster",
+    "-cluster_order",
+    "-member_role",
+    "-role_order",
+    "-row_id",
+    "-cluster_intercepts",
+    "-cluster_nuisance",
+    "-cluster_drop"
+  ],
+  "scope": {
+    "design": "Complete explicitly ordered cluster/member-role cells; unique row IDs; repeated Subj cannot cross clusters; one Group; varying Condition only as declared role",
+    "ordinary": "Whole original clusters with global centering",
+    "nuisance": "D=C kron I_m, double cluster covariates and role-specific intercepts/slopes, iid Gaussian common-covariance cluster errors",
+    "replay": "Strict 3dCCA_CLUSTERS 1; legacy independent-row formats unchanged",
+    "excluded": [
+      "Unequal clusters",
+      "Arbitrary nesting",
+      "Within-cluster shuffles",
+      "Arbitrary row nuisance",
+      "Separate X/Y nuisance"
+    ]
+  },
+  "outputs": {
+    "added": "PREFIX.cca_rows.1D",
+    "json": "clusters object with schema/orders, raw/normalized C, selector, full basis, rank/dimension/coordinate and score/loading semantics, assumptions, original/canonical row identities"
+  },
+  "source_sha256": {
+    "src/3dCCA.c": "2242918e8a6887a2adcf1b718ab66f47b746b1ab5d53c64a7c93d1d7b92e269b",
+    "src/pmolfese/3dCCA_PLAN.md": "a1f0a104928b246096b54d0e5d1a4962b97ea1bf886e2a781cbc2e255729f267",
+    "src/pmolfese/tests/pls_audit/test_cca_cluster_cli.py": "f4c4633f2b685ed67fac91f148e933158ec8cc046a574ea32ebe7a7e7d5e1dff",
+    "src/pmolfese/tests/pls_audit/test_cca_command.py": "93af849e47cbe0f3d091668d67b92ac0ba1d5b22cb122867e4d6241e5a7218d2",
+    "tests/scripts/test_3dCCA.py": "3af3de5fcaf71b6f051579ca86289809b748f96719d335a69b547d442dc223ef",
+    "tests/CMakeLists.txt": "289016a68210725b1f18ea0ffd3a6e6d87552f0110272487977ade1c78276fcb"
+  },
+  "unchanged_sha256": {
+    "src/thd_cca.c": "86f1ee7dcc35fac29e6abec406153301de4e5d4105149d1200b46b25b8fc55c7",
+    "src/thd_cca.h": "0675decbcfe39d5d5a109e4493e609456000bd5b3b24e775b721bf6610fdb914",
+    "src/thd_cca_io.c": "8b10d617046c067b3a32196c21c9977e6ce3e8acf36e5ee6825b54eed575b581",
+    "src/thd_cca_io.h": "42a2cbad20a6858aab98b87d6dc1765dccea3a29e3423e7b1eb17b0de5ec88b4",
+    "src/pmolfese/tests/pls_audit/cca_restricted_calibration_protocol.json": "f3092e18ca2fbc7c4898c0344c84bc0f4a2d7d123b319bd04b0d6af39541f8e1"
+  },
+  "validation": {
+    "exact_fixtures": [
+      {
+        "name": "full-equal",
+        "arrangements": 24,
+        "passed": true
+      },
+      {
+        "name": "full-x-wide",
+        "arrangements": 24,
+        "passed": true
+      },
+      {
+        "name": "full-y-wide",
+        "arrangements": 24,
+        "passed": true
+      },
+      {
+        "name": "full-three-roles",
+        "arrangements": 24,
+        "passed": true
+      },
+      {
+        "name": "partial-role-intercepts",
+        "arrangements": 24,
+        "passed": true
+      },
+      {
+        "name": "partial-x-wide",
+        "arrangements": 24,
+        "passed": true
+      },
+      {
+        "name": "partial-y-wide",
+        "arrangements": 24,
+        "passed": true
+      },
+      {
+        "name": "partial-three-roles",
+        "arrangements": 24,
+        "passed": true
+      },
+      {
+        "name": "partial-pca",
+        "arrangements": 24,
+        "passed": true
+      },
+      {
+        "name": "partial-deficient",
+        "arrangements": 24,
+        "passed": true
+      },
+      {
+        "name": "partial-alternate-selection",
+        "arrangements": 24,
+        "passed": true
+      },
+      {
+        "name": "full-three-modes",
+        "arrangements": 24,
+        "passed": true
+      },
+      {
+        "name": "partial-three-modes",
+        "arrangements": 24,
+        "passed": true
+      },
+      {
+        "name": "full-independent",
+        "arrangements": 24,
+        "passed": true
+      }
+    ],
+    "arrangements": 336,
+    "sequential_statistics": 744,
+    "rtol": 1e-09,
+    "atol": 1e-10,
+    "counts_probabilities_flags": "exact agreement",
+    "negative_checks": [
+      "missing--cluster",
+      "missing--cluster_order",
+      "missing--member_role",
+      "missing--role_order",
+      "missing--row_id",
+      "mixed-nuisance",
+      "redundant-nuisance-options",
+      "duplicate-switch",
+      "duplicate-argument",
+      "test-without-maps",
+      "generation-without-save",
+      "invalid--cluster_order",
+      "invalid--role_order",
+      "invalid--cluster_drop",
+      "invalid--cluster_drop",
+      "invalid--cluster_drop",
+      "invalid--row_id",
+      "invalid--cluster_nuisance",
+      "invalid--rank_tol",
+      "duplicate-cell",
+      "unknown-role",
+      "unknown-cluster",
+      "duplicate-ID",
+      "varying-C",
+      "nonfinite-C",
+      "missing-member",
+      "subject-split-across-clusters",
+      "multiple-Group",
+      "multiple-Condition",
+      "changed-row-ID",
+      "changed-input-order",
+      "replay--cluster_drop",
+      "replay--role_order",
+      "replay--cca_pca_x",
+      "replay--rank_tol",
+      "tampered-basis_row ",
+      "tampered-map 2 ",
+      "tampered-dropped ",
+      "trailing",
+      "truncated",
+      "wrong-format",
+      "output-collision-.cca_rows.1D",
+      "output-collision-.cca.json",
+      "output-collision-.cca_weight.nii",
+      "legacy-to-cluster-ordinary",
+      "cluster-to-legacy-ordinary",
+      "legacy-to-cluster-partial",
+      "cluster-to-legacy-partial",
+      "existing-index",
+      "same-load-save"
+    ],
+    "negative_count": 50,
+    "worked_example_variants": 3,
+    "cmake_tests_passed": 8,
+    "make_existing_command_audits": [
+      "fit",
+      "inference",
+      "partial",
+      "command"
+    ],
+    "legacy_cases_per_build": 23,
+    "legacy_allowance": "Only JSON program_version M8c -> M8d; table/map/index values and map geometry unchanged",
+    "sanitizer": "Cluster CLI suite passes ASan/UBSan with command, thd_cca_io, thd_multivar_io, thd_cca and thd_linalg instrumented; dataset/permutation backend not instrumented; detect_leaks=0 (unsupported on this macOS runtime)",
+    "linux": "not run"
+  },
+  "calibration": {
+    "rerun": false,
+    "reason": "Frontend wiring only; numerical core, alignment/replay implementation, reference fixtures and frozen calibration protocol unchanged",
+    "reference_manifest": "cca_restricted_implementation_manifest.json",
+    "reference_manifest_sha256": "2762a7b44dfa81b043eea18335b79d18b8ca6f06df443cfac17b58f6c0a9c670",
+    "limitations": "Previously observed 4.4%-6.4% rates; passed prespecified inflation screen for bounded scenarios, not universal FWER proof"
+  },
+  "builds": {
+    "make": {
+      "binary": "/Users/molfesepj/Documents/Programming/afni/src/3dCCA",
+      "binary_sha256": "de296e018a8af745de6774c7f7ef758c069da8c9d7a6ea3d7f23c37f769ccc8b",
+      "compiler": "GCC 14.4.0 -O1",
+      "report": "/tmp/cca-m8d-cli-make.json",
+      "report_sha256": "2036e39f40924baaf3c72a9c62c574999a980d697b2b0c61628566645341a8cc",
+      "baseline": "/tmp/cca-m8d-cli-baseline/3dCCA-make",
+      "baseline_sha256": "f9f8db164b91b2f0d2ed8a7feb7aadd0e6253cd02d350ef0efe832db777b69ac"
+    },
+    "cmake": {
+      "binary": "/Users/molfesepj/Documents/Programming/afni/build/macos-arm64/targets_built/3dCCA",
+      "binary_sha256": "4f990af7df0b151032975626c4c488fc8c1e2e6a3856bfd9ada005dd2372ceee",
+      "compiler": "Clang 23.1.5 Release -O3 -DNDEBUG",
+      "report": "/tmp/cca-m8d-cli-cmake.json",
+      "report_sha256": "2036e39f40924baaf3c72a9c62c574999a980d697b2b0c61628566645341a8cc",
+      "baseline": "/tmp/cca-m8d-cli-baseline/3dCCA-cmake",
+      "baseline_sha256": "a6d55d971e1a56b3398d64f58620270c01de3531418a9c593866d632bb1b6395"
+    },
+    "asan": {
+      "binary": "/tmp/3dCCA-m8d-asan",
+      "binary_sha256": "890e8add934266df2f0ab7bd2e66b051dd073e0dda1140f68e2679b6161ebc7d",
+      "compiler": "Apple Clang 21.0.0 -O1 ASan/UBSan",
+      "report": "/tmp/cca-m8d-cli-asan.json",
+      "report_sha256": "2036e39f40924baaf3c72a9c62c574999a980d697b2b0c61628566645341a8cc"
+    }
+  },
+  "local_evidence_sha256": {
+    "/tmp/cca-m8d-cli-ctest.log": "89a36d4e635a3471e2a7a27e41e50651c5d800c0e4971503c87a7875d36df7db",
+    "/tmp/cca-m8d-cli-make-build.log": "8eef6586fb4d985085bbd94cc90aae113ca64573cc206b9f4a4cf403fa55b715",
+    "/tmp/cca-m8d-cli-cmake-build.log": "0589ed70cd5f25de69ba32cf814190791da19a0833204c6bad771d73652ea15f",
+    "/tmp/cca-m8d-cli-legacy-make.log": "06f55e8884ac265641cac995a71e68c45b7a1dff6e011fdba287232eeeea52e4",
+    "/tmp/cca-m8d-cli-legacy-cmake.log": "06f55e8884ac265641cac995a71e68c45b7a1dff6e011fdba287232eeeea52e4",
+    "/tmp/cca-m8d-cli-asan-build.log": "1efd4350d86b12afe6365929856abb2c7950b5183750dbe8a13ddce81be5f1a1",
+    "/tmp/cca-m8d-cli-asan-command.json": "eff5ee025112b0d6d64d45b83951d9802ba50b9240125e136a8eb6fdfef1499e",
+    "/tmp/cca-m8d-cli-make-fit.log": "993f17b306b112d0dd64b49d2a38572913a2d2fb8571dfb8cdd2cd35a25d0044",
+    "/tmp/cca-m8d-cli-make-inference.log": "0584220b9eff76e2e4fa48724c5f054ebfb4302691720fa9bcfd51f532d0c774",
+    "/tmp/cca-m8d-cli-make-partial.log": "02f5a6795c1d2d13f8012d330c0cec70943740192ae378b6aa30eafe762c77e2",
+    "/tmp/cca-m8d-cli-make-command.log": "7e26ca19d25609468d2cf69cd5b422e96cb9a052606ccdcc49c528229d184bfc"
+  }
+}

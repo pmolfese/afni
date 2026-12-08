@@ -354,6 +354,7 @@ struct THD_regression {
    int *group;
    double *coef, *intercept, *xm, *ym, *xx, *yy, *residual, *norm, *dual;
    double *weight, *old, *score, *loading, *response, *rotation, *loadings;
+   double *pls_weights, *pls_scores, *pls_responses, *pls_ss;
    THD_ridge_workspace *linear;
    THD_regression_diagnostic *diagnostic;
 };
@@ -380,6 +381,10 @@ void THD_regression_free(THD_regression *m)
    free(m->response);
    free(m->rotation);
    free(m->loadings);
+   free(m->pls_weights);
+   free(m->pls_scores);
+   free(m->pls_responses);
+   free(m->pls_ss);
    free(m->diagnostic);
    THD_ridge_free(m->linear);
    free(m);
@@ -776,6 +781,177 @@ static int reg_svr(THD_regression *m, int candidate, char *err, int nerr)
    }
    return 1;
 }
+/* Capture is opt-in and allocated outside fitting. On failure the model keeps
+   its original uncaptured state and all partial buffers are released. */
+int THD_regression_enable_pls_state(THD_regression *m, char *err, int nerr)
+{
+   size_t d;
+   int i, requested = 0;
+   double *weights = NULL, *scores = NULL, *responses = NULL, *ss = NULL;
+   if (!m || m->config.method != THD_REG_PLS || m->fitted)
+      return reg_error(err, nerr, "enable PLS state before fitting a PLS model");
+   if (m->pls_weights)
+      return 1;
+   for (i = 0; i < m->config.ncandidate; i++)
+      if (m->parameter[2 * i] > requested)
+         requested = (int)m->parameter[2 * i];
+   d = m->maxn - 1 < m->maxp ? m->maxn - 1 : m->maxp;
+   if (d > (size_t)requested)
+      d = requested;
+   /* The original model allocation already bounds n*p, n*q and p*q.
+      Only the new component-by-observation score buffer needs another check. */
+   if (d > SIZE_MAX / sizeof(double) / (size_t)m->maxn)
+      return reg_error(err, nerr, "PLS score storage overflow");
+   weights = calloc(d * (size_t)m->maxp, sizeof(double));
+   scores = calloc(d * (size_t)m->maxn, sizeof(double));
+   responses = calloc(d * (size_t)m->maxq, sizeof(double));
+   ss = calloc(d * (size_t)m->maxq, sizeof(double));
+   if (!weights || !scores || !responses || !ss) {
+      free(weights);
+      free(scores);
+      free(responses);
+      free(ss);
+      return reg_error(err, nerr, "cannot allocate PLS component state");
+   }
+   m->pls_weights = weights;
+   m->pls_scores = scores;
+   m->pls_responses = responses;
+   m->pls_ss = ss;
+   return 1;
+}
+
+/* Publish a borrowed view with the latest successful fit's active strides. */
+int THD_regression_get_pls_state(const THD_regression *m,
+                                THD_plsr_state *s, char *err, int nerr)
+{
+   if (s)
+      memset(s, 0, sizeof(*s));
+   if (!s || !m || !m->fitted || !m->pls_weights)
+      return reg_error(err, nerr, "PLS state requires a captured fitted PLS model");
+   s->n = m->n;
+   s->p = m->p;
+   s->q = m->q;
+   s->k = m->diagnostic[0].components;
+   s->weights = m->pls_weights;
+   s->scores = m->pls_scores;
+   s->responses = m->pls_responses;
+   s->response_ss = m->pls_ss;
+   s->loadings = m->loadings;
+   s->rotations = m->rotation;
+   return 1;
+}
+
+/* Weight each component's squared predictor weight by its explained Y SS.
+   Preserve component/response summation order for reproducible VIP values. */
+int THD_regression_pls_vip(const THD_regression *m, double *vip,
+                           char *err, int nerr)
+{
+   THD_plsr_state state;
+   int component, response, feature;
+   double total = 0;
+   if (!vip || !THD_regression_get_pls_state(m, &state, err, nerr))
+      return reg_error(err, nerr, "VIP requires output and captured PLS state");
+   for (component = 0; component < state.k; component++)
+      for (response = 0; response < state.q; response++)
+         total += state.response_ss[(size_t)component * state.q + response];
+   for (feature = 0; feature < state.p; feature++) {
+      double value = 0;
+      for (component = 0; component < state.k; component++)
+         for (response = 0; response < state.q; response++) {
+            double weight = state.weights[(size_t)component * state.p + feature];
+            value += state.response_ss[(size_t)component * state.q + response] * weight * weight;
+         }
+      vip[feature] = total > 0 ? sqrt(state.p * value / total) : NAN;
+   }
+   return 1;
+}
+
+/* Release all moment/result buffers, including partially allocated results. */
+void THD_plsr_bootstrap_free(THD_plsr_bootstrap *b)
+{
+   if (!b) return;
+   free(b->mean);
+   free(b->m2);
+   free(b->se);
+   free(b);
+}
+
+/* Reserve O(p*q) storage; no bootstrap maps or coefficient draws are retained. */
+THD_plsr_bootstrap *THD_plsr_bootstrap_alloc(int p, int q, int nboot,
+   int observed_components, char *err, int nerr)
+{
+   THD_plsr_bootstrap *b;
+   size_t count;
+   if (p < 1 || q < 1 || nboot < 2 || observed_components < 0 ||
+       observed_components > p ||
+       (size_t)p + 1 > SIZE_MAX / sizeof(double) / (size_t)q) {
+      reg_error(err, nerr, "invalid PLS bootstrap dimensions");
+      return NULL;
+   }
+   count = ((size_t)p + 1) * q;
+   b = calloc(1, sizeof(*b));
+   if (b) {
+      b->p = p; b->q = q; b->nboot = nboot;
+      b->observed_components = observed_components;
+      b->mean = calloc(count, sizeof(double));
+      b->m2 = calloc(count, sizeof(double));
+      b->se = calloc(count, sizeof(double));
+   }
+   if (!b || !b->mean || !b->m2 || !b->se) {
+      THD_plsr_bootstrap_free(b);
+      reg_error(err, nerr, "cannot allocate PLS bootstrap moments");
+      return NULL;
+   }
+   return b;
+}
+
+/* Add one paired refit's original-coordinate coefficients using Welford's
+   update. Effective-count changes invalidate SEs without discarding draws. */
+int THD_plsr_bootstrap_add(THD_plsr_bootstrap *b, const THD_regression *fit,
+                           char *err, int nerr)
+{
+   size_t index, coefficients, count;
+   if (!b) return reg_error(err, nerr, "missing PLS bootstrap accumulator");
+   if (b->failed || b->finished || b->count >= b->nboot || !fit ||
+       !fit->fitted || fit->config.method != THD_REG_PLS ||
+       fit->p != b->p || fit->q != b->q) {
+      b->failed = 1;
+      return reg_error(err, nerr, "invalid PLS bootstrap fit or accumulator state");
+   }
+   coefficients = (size_t)b->p * b->q;
+   count = coefficients + b->q;
+   for (index = 0; index < count; index++) {
+      double value = index < coefficients ? fit->coef[index] : fit->intercept[index - coefficients];
+      if (!isfinite(value)) {
+         b->failed = 1;
+         return reg_error(err, nerr, "nonfinite PLS bootstrap coefficient");
+      }
+   }
+   b->count++;
+   b->changed_components += fit->diagnostic[0].components != b->observed_components;
+   for (index = 0; index < count; index++) {
+      double value = index < coefficients ? fit->coef[index] : fit->intercept[index - coefficients];
+      double delta = value - b->mean[index];
+      b->mean[index] += delta / b->count;
+      b->m2[index] += delta * (value - b->mean[index]);
+   }
+   return 1;
+}
+
+/* Finalize sample SD only after every requested draw; retain M2 separately
+   so the accumulator never silently changes the meaning of a storage field. */
+int THD_plsr_bootstrap_finish(THD_plsr_bootstrap *b, char *err, int nerr)
+{
+   size_t index, count;
+   if (!b || b->failed || b->finished || b->count != b->nboot)
+      return reg_error(err, nerr, "PLS bootstrap requires all requested fits exactly once");
+   count = ((size_t)b->p + 1) * b->q;
+   for (index = 0; index < count; index++)
+      b->se[index] = b->changed_components ? NAN : sqrt(b->m2[index] / (b->nboot - 1));
+   b->finished = 1;
+   return 1;
+}
+
 /* Extract latent components using alternating predictor/response directions
    (NIPALS-style iteration). Each component yields a score vector in observation
    space and loadings in predictor/response space. Remove its explained part
@@ -906,6 +1082,12 @@ static int reg_pls(THD_regression *m, int candidate, char *err, int nerr)
          for (o = 0; o < q; o++)
             m->coef[(size_t)j * q + o] +=
                 m->rotation[(size_t)k * p + j] * m->response[o];
+      if (m->pls_weights) {
+         memcpy(m->pls_weights+(size_t)k*p,m->weight,(size_t)p*sizeof(double));
+         memcpy(m->pls_scores+(size_t)k*n,m->score,(size_t)n*sizeof(double));
+         memcpy(m->pls_responses+(size_t)k*q,m->response,(size_t)q*sizeof(double));
+         for (o=0;o<q;o++) m->pls_ss[(size_t)k*q+o]=tt*m->response[o]*m->response[o];
+      }
       for (i = 0; i < n; i++) {
          for (j = 0; j < p; j++)
             m->xx[(size_t)i * p + j] -= m->score[i] * m->loading[j];

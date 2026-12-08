@@ -1,0 +1,90 @@
+{
+  "stage": "C2 contract/reference and leakage tests completed; production held-out evaluation and CLI pending",
+  "date": "2026-12-06",
+  "protocol_sha256": "572fae93707018a7befffe5e334bfee3cff151c69d34d4773d74eccb63fa4c1c",
+  "environment": {
+    "system": "Darwin",
+    "architecture": "arm64",
+    "python": "3.13.18",
+    "numpy": "2.5.5",
+    "scipy": "1.18.1"
+  },
+  "source_sha256": {
+    "src/pmolfese/tests/pls_audit/cca_heldout_protocol.json": "572fae93707018a7befffe5e334bfee3cff151c69d34d4773d74eccb63fa4c1c",
+    "src/pmolfese/tests/pls_audit/cca_heldout_reference.py": "d11b997deafa099e9c8e09c5452a7b46ef1cb2862262bcddcd27c6e82e83eaf1",
+    "src/pmolfese/tests/pls_audit/test_cca_heldout.py": "7a93cc524763fa37c292d994163071790c4d4b81b4fcf0294a4ae33bdae56e61",
+    "src/pmolfese/tests/pls_audit/test_cca.py": "dc8d8296ec7c929611815d79a771882337e2549da74b80f22b8dc53b5cf89e96",
+    "src/pmolfese/tests/pls_audit/test_cca_partial_cli.py": "1c878ea809d6a5c29b698a6b186c6339c5e6555138dd75a89b3dd3c754d6eb21",
+    "src/pmolfese/tests/pls_audit/test_cli.py": "f9a376a0a5c1ecf8d916dc5afc6b9b8357266de5fd21ee1fc67c51ae4673a057"
+  },
+  "results": {
+    "macos_make_training_compatibility": {
+      "protocol_sha256": "572fae93707018a7befffe5e334bfee3cff151c69d34d4773d74eccb63fa4c1c",
+      "checks": [
+        "16 train/new-row comparisons to QR nuisance and covariance CCA",
+        "40 held-out X/Y/Z poisons freeze complete target-fold state and opposite scores",
+        "batch, reorder, subset and extra-row projection invariance; immutable state",
+        "pooled mean/nuisance/PCA and held-out recentering canaries; training positive control",
+        "10 invalid fold/identity guards; fixed/unequal units; outer-test isolation from inner fits",
+        "defensive fold-index, row-count and evaluation-request guards",
+        "rank-deficient nuisance estimability, excluded features and invalid numeric inputs",
+        "ties, zero/unit roots, missing modes, small/constant tests, failed-fold coverage",
+        "held-out sign selection and pooled-score correlation canaries; equal-fold aggregation",
+        "16 existing production training fits (ordinary/nuisance, full/PCA); no C2 CLI"
+      ],
+      "production_heldout_implementation_tested": false,
+      "training_binary": {
+        "path": "src/3dCCA",
+        "sha256": "de296e018a8af745de6774c7f7ef758c069da8c9d7a6ea3d7f23c37f769ccc8b",
+        "cases": 16,
+        "maximum_absolute_weight_error": 1.7881529590368928e-14
+      }
+    },
+    "macos_cmake_training_compatibility": {
+      "protocol_sha256": "572fae93707018a7befffe5e334bfee3cff151c69d34d4773d74eccb63fa4c1c",
+      "checks": [
+        "16 train/new-row comparisons to QR nuisance and covariance CCA",
+        "40 held-out X/Y/Z poisons freeze complete target-fold state and opposite scores",
+        "batch, reorder, subset and extra-row projection invariance; immutable state",
+        "pooled mean/nuisance/PCA and held-out recentering canaries; training positive control",
+        "10 invalid fold/identity guards; fixed/unequal units; outer-test isolation from inner fits",
+        "defensive fold-index, row-count and evaluation-request guards",
+        "rank-deficient nuisance estimability, excluded features and invalid numeric inputs",
+        "ties, zero/unit roots, missing modes, small/constant tests, failed-fold coverage",
+        "held-out sign selection and pooled-score correlation canaries; equal-fold aggregation",
+        "16 existing production training fits (ordinary/nuisance, full/PCA); no C2 CLI"
+      ],
+      "production_heldout_implementation_tested": false,
+      "training_binary": {
+        "path": "build/macos-arm64/targets_built/3dCCA",
+        "sha256": "4f990af7df0b151032975626c4c488fc8c1e2e6a3856bfd9ada005dd2372ceee",
+        "cases": 16,
+        "maximum_absolute_weight_error": 2.9226621123257246e-14
+      }
+    }
+  },
+  "ctest": {
+    "passed": [
+      "thd_cca:unit",
+      "3dCCA:heldout-contract",
+      "3dCCA:cluster",
+      "3dCCA:restricted-rows-replay",
+      "3dCCA:restricted-reference",
+      "3dCCA:fit",
+      "3dCCA:inference",
+      "3dCCA:partial",
+      "3dCCA:command"
+    ],
+    "commands": [
+      "ctest --test-dir build/macos-arm64 -R '^3dCCA:' --output-on-failure",
+      "ctest --test-dir build/macos-arm64 -R '^(thd_cca:unit|3dCCA:heldout-contract)$' --output-on-failure"
+    ]
+  },
+  "limits": [
+    "No production C source or CLI option changed; existing binaries were tested without rebuilding.",
+    "All held-out transforms/evaluation are Python reference code; --bin checks current production training fits only.",
+    "No new permutation/FWER validity, tuning, stability interval or M8d role-design projection claim.",
+    "Long null/FWER calibration and sanitizer runs were not repeated for this reference-only change.",
+    "Linux validation remains in C3."
+  ]
+}

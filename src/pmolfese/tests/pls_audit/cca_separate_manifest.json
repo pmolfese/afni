@@ -1,0 +1,235 @@
+{
+  "date": "2026-12-07",
+  "protocol": "c1_separate_nuisance_reference_v1",
+  "protocol_sha256": "709658177052f9d70ca977b297b97d8152bcef2bf01e2610548c75a563092a82",
+  "status": "C1 reference stage passed; production and inference validation/calibration pending",
+  "scope": {
+    "production_api": false,
+    "cli_enabled": false,
+    "heldout": false,
+    "restricted": false,
+    "ridge": false,
+    "null_fwer_calibration": false,
+    "native_unequal_basis_permutation_loop_validated": false
+  },
+  "reference": {
+    "commit": "f08f686c3cf47742320a0707e03effca8b896ebf",
+    "sha256": "61902bc80dcc0e30a28301db251a721f2a4475ff0c8c8ae917aa55501a77ad60",
+    "unmodified": true,
+    "url": "https://github.com/andersonwinkler/PermCCA/blob/f08f686c3cf47742320a0707e03effca8b896ebf/permcca.m",
+    "comparison": "Native separate-nuisance roots; independent nP=1 calls on each supplied lifted tail. Single Sel cannot synchronize unequal bases; native permutation-loop parity remains pending.",
+    "matlab_version": "26.1.0.3276743 (R2026a) Update 3",
+    "results": [
+      {
+        "name": "part-x",
+        "passed": true,
+        "arrangements": 24,
+        "statistics": 24,
+        "max_statistic_error": 3.3306690738754696e-16
+      },
+      {
+        "name": "part-y",
+        "passed": true,
+        "arrangements": 120,
+        "statistics": 120,
+        "max_statistic_error": 5.329070518200751e-15
+      },
+      {
+        "name": "unequal-x-smaller",
+        "passed": true,
+        "arrangements": 24,
+        "statistics": 48,
+        "max_statistic_error": 7.105427357601002e-15
+      },
+      {
+        "name": "unequal-y-smaller",
+        "passed": true,
+        "arrangements": 120,
+        "statistics": 240,
+        "max_statistic_error": 2.6201263381153694e-14
+      },
+      {
+        "name": "equal-rank-distinct",
+        "passed": true,
+        "arrangements": 24,
+        "statistics": 48,
+        "max_statistic_error": 1.7763568394002505e-15
+      },
+      {
+        "name": "ordinary",
+        "passed": true,
+        "arrangements": 40,
+        "statistics": 80,
+        "max_statistic_error": 1.1102230246251565e-15
+      },
+      {
+        "name": "bipartial-pca",
+        "passed": true,
+        "arrangements": 40,
+        "statistics": 80,
+        "max_statistic_error": 6.661338147750939e-16
+      },
+      {
+        "name": "common",
+        "passed": true,
+        "arrangements": 40,
+        "statistics": 120,
+        "max_statistic_error": 1.1102230246251565e-15
+      },
+      {
+        "name": "nested",
+        "passed": true,
+        "arrangements": 40,
+        "statistics": 120,
+        "max_statistic_error": 1.9984014443252818e-15
+      },
+      {
+        "name": "redundant",
+        "passed": true,
+        "arrangements": 40,
+        "statistics": 120,
+        "max_statistic_error": 1.6653345369377348e-15
+      }
+    ]
+  },
+  "validation": {
+    "python_executable": "/tmp/cca-m8d-env/bin/python",
+    "numpy": "2.5.5",
+    "scipy": "1.18.1",
+    "fixture_seed": 2026120723,
+    "rtol": 1e-09,
+    "atol": 1e-10,
+    "fixtures": [
+      {
+        "name": "part-x",
+        "dx": 4,
+        "dy": 5,
+        "exact": true,
+        "arrangements": 24,
+        "statistics": 24,
+        "max_statistic_error": 1.5543122344752192e-15
+      },
+      {
+        "name": "part-y",
+        "dx": 5,
+        "dy": 4,
+        "exact": true,
+        "arrangements": 120,
+        "statistics": 120,
+        "max_statistic_error": 6.661338147750939e-15
+      },
+      {
+        "name": "unequal-x-smaller",
+        "dx": 4,
+        "dy": 5,
+        "exact": true,
+        "arrangements": 24,
+        "statistics": 48,
+        "max_statistic_error": 7.993605777301127e-15
+      },
+      {
+        "name": "unequal-y-smaller",
+        "dx": 5,
+        "dy": 4,
+        "exact": true,
+        "arrangements": 120,
+        "statistics": 240,
+        "max_statistic_error": 6.306066779870889e-14
+      },
+      {
+        "name": "equal-rank-distinct",
+        "dx": 4,
+        "dy": 4,
+        "exact": true,
+        "arrangements": 24,
+        "statistics": 48,
+        "max_statistic_error": 2.6645352591003757e-15
+      },
+      {
+        "name": "ordinary",
+        "dx": 23,
+        "dy": 23,
+        "exact": false,
+        "arrangements": 40,
+        "statistics": 80,
+        "max_statistic_error": 1.1102230246251565e-15
+      },
+      {
+        "name": "bipartial-pca",
+        "dx": 29,
+        "dy": 28,
+        "exact": false,
+        "arrangements": 40,
+        "statistics": 80,
+        "max_statistic_error": 5.551115123125783e-16
+      },
+      {
+        "name": "common",
+        "dx": 21,
+        "dy": 21,
+        "exact": false,
+        "arrangements": 40,
+        "statistics": 120,
+        "max_statistic_error": 2.220446049250313e-15
+      },
+      {
+        "name": "nested",
+        "dx": 22,
+        "dy": 20,
+        "exact": false,
+        "arrangements": 40,
+        "statistics": 120,
+        "max_statistic_error": 4.218847493575595e-15
+      },
+      {
+        "name": "redundant",
+        "dx": 21,
+        "dy": 20,
+        "exact": false,
+        "arrangements": 40,
+        "statistics": 120,
+        "max_statistic_error": 2.3314683517128287e-15
+      }
+    ],
+    "arrangements": 512,
+    "exhaustive_arrangements": 312,
+    "sequential_statistics": 1000,
+    "counts_raw_closed_p": "Exact agreement in Python and external supplied-tail comparisons",
+    "guards": "passed",
+    "cmake_cca_ctests_passed": 17,
+    "make_partial_cli": "passed",
+    "diff_check": "passed",
+    "build_targets": "make -C src 3dCCA and cmake --build build/macos-arm64 --target 3dCCA --parallel 4 succeeded; both already up to date",
+    "linux_tested": false
+  },
+  "sources_sha256": {
+    "src/pmolfese/tests/pls_audit/cca_separate_protocol.json": "709658177052f9d70ca977b297b97d8152bcef2bf01e2610548c75a563092a82",
+    "src/pmolfese/tests/pls_audit/cca_separate_reference.py": "4249cd8f1d22c67921f6d0592a160a17468f16437e9a7ae7800983323e3a9502",
+    "src/pmolfese/tests/pls_audit/test_cca_separate.py": "441faf867b6b32dae4b4097ab86f9d0d6810784ba9c29c1b564d3a12dd96ec49",
+    "src/pmolfese/tests/pls_audit/cca_separate_permcca_reference.m": "c3794b50ff6581e5cee8641fef66917119a59c91afb3c264aec9c421edd17987",
+    "src/pmolfese/3dCCA_PLAN.md": "0d633de5239a8bca7884c7d84aea97a3f01e3f0618d2f32365153bb766709bec",
+    "tests/CMakeLists.txt": "8f5a43c190fccb7094a9e1965d61848fa494eb45e9fbfa4bafce008573d297fd"
+  },
+  "unchanged_sources_sha256": {
+    "src/thd_cca.c": "63a4be2c05f4a0d5dd8ec6facee045c5f6aaac3b55af3dbaa48ee3d00e20431c",
+    "src/thd_cca.h": "01fb07a0c7135dc624ffb5011f712d95ad18aaa314156db9a54bc261aabdd82c",
+    "src/3dCCA.c": "954731c43e93fa45b81b92058d94c84c0157437353cdce0feb9158bac43b06a0",
+    "src/pmolfese/tests/pls_audit/cca_heldout_reference.py": "d11b997deafa099e9c8e09c5452a7b46ef1cb2862262bcddcd27c6e82e83eaf1"
+  },
+  "binaries_sha256": {
+    "src/3dCCA": "41c075b82e716f8dbe6d92d789468952b09f7ba9590651cc9e1d1aac87b21be7",
+    "build/macos-arm64/targets_built/3dCCA": "1a5a527c01de7ef563506899b53b8d549d84bd7a4af8f4cd7a39fada365b566f"
+  },
+  "local_evidence_directory": "/tmp/cca-c1-reference",
+  "evidence_sha256": {
+    "python.json": "0b7be22f83fbe5342745550f3d1cfff5cb9639ff3744b6bffa22eca2079518d5",
+    "matlab.json": "f4990f9c69e481d10d44d9bb4f3ec2cd521c17433fe682224f2e4f7217601373",
+    "matlab.log": "8acf6fb305e099fd616d74ac45feac59fbbf3c51d64f221139bb591c897e0220",
+    "fixtures.mat": "28b7b14c9da3df53228df1fa6044bd465562f594e04b1272ea70d63b1ad3012b",
+    "ctest.log": "62ebddf52a5f202ad2c8ed697de14ef7a223616e3a16335e9e507b5acd702dbc",
+    "make-partial.log": "9c478fa8f3687ed0e7b5e8d022c8aed00be48f975600dc35bcb5afaf6dbb52e0",
+    "make-build.log": "13c12cdda3f67d33accbfd641fbeb503ad863609a3877dec229b6b2e4f5327de",
+    "cmake-build.log": "8c35b1682f73592d30612d7b0fabdb384fcfff35cb5a076cb48b85b1368aa794",
+    "cmake-configure.log": "2b400f7801cd1d3dfa1f148105b82fb9fe0137c8d4f5cb5029d173110547f5d1"
+  }
+}

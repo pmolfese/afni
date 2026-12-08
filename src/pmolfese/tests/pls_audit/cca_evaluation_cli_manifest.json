@@ -1,0 +1,271 @@
+{
+  "date": "2026-12-07",
+  "stage": "C2 scoped CLI/help/examples, serialized output and strict replay completed",
+  "protocol_sha256": "572fae93707018a7befffe5e334bfee3cff151c69d34d4773d74eccb63fa4c1c",
+  "frozen_reference_sources_unchanged": true,
+  "environment": {
+    "system": "Darwin",
+    "architecture": "arm64",
+    "python": "3.13.18",
+    "python_executable": "/opt/homebrew/Cellar/python@3.13/3.13.18/Frameworks/Python.framework/Versions/3.13/bin/python3.13",
+    "numpy": "2.5.5",
+    "scipy": "1.18.1",
+    "make": "Homebrew GCC 14.4.0, local -O1",
+    "cmake": "Homebrew Clang 23.1.5, Release -O3 -DNDEBUG"
+  },
+  "source_sha256": {
+    "src/3dCCA.c": "fe307f7adde845ae52677092e56c5b917d3fe78efc2dd4d987fc24e6dc18b0d5",
+    "src/thd_cca_io.c": "257e8b368713c1850fdcc81fadde871e180b93bee3d76079eb7fb92f8ce98053",
+    "src/thd_cca_io.h": "8b2fe9a130fa12708121bd5fd12fba939b1e2fc01886c54543dc93dfbdc18351",
+    "src/thd_cca.c": "2db96beea62bffeb18964d31ebd2837c8f9d6e9f434f68b437929385b1c22e5f",
+    "src/thd_cca.h": "737fc49b49c08744468e622bbaf19ce2a81db6978eb5039b9faad269b948d0f8",
+    "src/pmolfese/3dCCA_PLAN.md": "df65250d4eec075b303b0e47950fed7bf8ccb674f922ff9812429698dd284311",
+    "src/pmolfese/tests/pls_audit/test_cca_evaluation_cli.py": "b9457cb7682c0be9cf91d7d728f47db877d5cd6958cdb4cf2f97b128ac702070",
+    "src/pmolfese/tests/pls_audit/test_cca_command.py": "a9feec3a1ab513481fa2f57f8b2ce0ad74ce2afaea9d80abe73eeeeb8e1b07a1",
+    "src/pmolfese/tests/pls_audit/test_cca_cluster_cli.py": "6be98eecd5b19fb61ac1f2ff441971a514907a39481d745ad3509da82b512dcb",
+    "src/pmolfese/tests/pls_audit/test_cca_evaluation.py": "e989c6a1d07cac58d8b0f8a3ac38d13e76239f8c5dbbdb226d3cdd1c5f6e7962",
+    "src/pmolfese/tests/pls_audit/cca_evaluation_driver.c": "ced08af7855cd8f45ce09f65835f1a50127cff241e8353c4da21f50559cffed0",
+    "src/pmolfese/tests/pls_audit/cca_heldout_protocol.json": "572fae93707018a7befffe5e334bfee3cff151c69d34d4773d74eccb63fa4c1c",
+    "src/pmolfese/tests/pls_audit/cca_heldout_reference.py": "d11b997deafa099e9c8e09c5452a7b46ef1cb2862262bcddcd27c6e82e83eaf1",
+    "src/Makefile.INCLUDE": "814cc9c86eb7ec3117c8712bd1cb67ec4292b5789355434e3e0b2ebfa0fdc189",
+    "src/CMakeLists_binaries.txt": "f60fc8f5271206c54c9264541815c053c8dec893175f9bbcf53575268f3e0952",
+    "tests/CMakeLists.txt": "7d242f2f7203b57be01d06662bfe03cbad5e23d9e3674ddec5e383ebb49e9ef6",
+    "tests/scripts/test_3dCCA.py": "186a6df0d36c85447878143c865cc44786c3759081761b0a60e4508b93be987b"
+  },
+  "cli_results": {
+    "make": {
+      "binary": "/Users/molfesepj/Documents/Programming/afni/src/3dCCA",
+      "binary_sha256": "3ecaa9b3d0c2f6bdd2a5cf476a453e1ce5d5e7c5fd2ad87a63bcdc960c545af1",
+      "protocol_sha256": "572fae93707018a7befffe5e334bfee3cff151c69d34d4773d74eccb63fa4c1c",
+      "commands": 134,
+      "negative_cases": 64,
+      "exact_replays": 11,
+      "heldout_poisons": 40,
+      "help_examples": 3,
+      "maximum_absolute_score_error": 5.8548721426632255e-12
+    },
+    "cmake": {
+      "binary": "/Users/molfesepj/Documents/Programming/afni/build/macos-arm64/targets_built/3dCCA",
+      "binary_sha256": "c0b87ebdb2e35f2d19b6a4306edc93f10c82f17ce3192515bfbe246f5b1ea48b",
+      "protocol_sha256": "572fae93707018a7befffe5e334bfee3cff151c69d34d4773d74eccb63fa4c1c",
+      "commands": 134,
+      "negative_cases": 64,
+      "exact_replays": 11,
+      "heldout_poisons": 40,
+      "help_examples": 3,
+      "maximum_absolute_score_error": 2.7142732506035827e-12
+    },
+    "asan": {
+      "binary": "/private/tmp/cca-c2-cli-sanitize/3dCCA",
+      "binary_sha256": "41f322eb5361bd9fd2faaf52d915760fc51b2d3fd74a429fd78593b914addcfa",
+      "protocol_sha256": "572fae93707018a7befffe5e334bfee3cff151c69d34d4773d74eccb63fa4c1c",
+      "commands": 134,
+      "negative_cases": 64,
+      "exact_replays": 11,
+      "heldout_poisons": 40,
+      "help_examples": 3,
+      "maximum_absolute_score_error": 2.7142732506035827e-12
+    }
+  },
+  "legacy_replay_results": {
+    "make": {
+      "independent_and_partial_cases": 23,
+      "restricted_cases": 14,
+      "baseline_binary_sha256": "f5cebe9f7dd3e1ad1c9b3ec391eae5827da35e8833ae3707eed14fe4180b1dd3",
+      "log": "/tmp/cca-c2-cli-legacy-make.log",
+      "log_sha256": "704d95417a958a9a3602de0297fb028fe6974283538d87e83c52df6286162629",
+      "passed": true
+    },
+    "cmake": {
+      "independent_and_partial_cases": 23,
+      "restricted_cases": 14,
+      "baseline_binary_sha256": "950e717a30c712644a9f8340769b4ceae7772e4b16dd9fc0099c10bbc259f120",
+      "log": "/tmp/cca-c2-cli-legacy-cmake.log",
+      "log_sha256": "704d95417a958a9a3602de0297fb028fe6974283538d87e83c52df6286162629",
+      "passed": true
+    }
+  },
+  "suite_results": {
+    "cmake": {
+      "tests": 12,
+      "passed": true,
+      "log": "/tmp/cca-c2-cli-ctest.log"
+    },
+    "make": {
+      "tests": 12,
+      "passed": true,
+      "commands": [
+        {
+          "name": "thd_cca:unit",
+          "command": [
+            "/Users/molfesepj/Documents/Programming/afni/src/pmolfese/tests/bin/thd_cca_unit"
+          ],
+          "passed": true
+        },
+        {
+          "name": "3dCCA:evaluation-cli",
+          "command": [
+            "/tmp/cca-m8d-env/bin/python",
+            "/Users/molfesepj/Documents/Programming/afni/src/pmolfese/tests/pls_audit/test_cca_evaluation_cli.py",
+            "--bin",
+            "/Users/molfesepj/Documents/Programming/afni/src/3dCCA"
+          ],
+          "passed": true
+        },
+        {
+          "name": "3dCCA:grouped-evaluation",
+          "command": [
+            "/tmp/cca-m8d-env/bin/python",
+            "/Users/molfesepj/Documents/Programming/afni/src/pmolfese/tests/pls_audit/test_cca_evaluation.py",
+            "--driver",
+            "/Users/molfesepj/Documents/Programming/afni/src/pmolfese/tests/bin/thd_cca_evaluation_audit",
+            "--alloc-driver",
+            "/Users/molfesepj/Documents/Programming/afni/src/pmolfese/tests/bin/thd_cca_evaluation_alloc"
+          ],
+          "passed": true
+        },
+        {
+          "name": "3dCCA:heldout-production",
+          "command": [
+            "/tmp/cca-m8d-env/bin/python",
+            "/Users/molfesepj/Documents/Programming/afni/src/pmolfese/tests/pls_audit/test_cca_heldout_production.py",
+            "--driver",
+            "/Users/molfesepj/Documents/Programming/afni/src/pmolfese/tests/bin/thd_cca_heldout_audit"
+          ],
+          "passed": true
+        },
+        {
+          "name": "3dCCA:heldout-contract",
+          "command": [
+            "/tmp/cca-m8d-env/bin/python",
+            "/Users/molfesepj/Documents/Programming/afni/src/pmolfese/tests/pls_audit/test_cca_heldout.py",
+            "--bin",
+            "/Users/molfesepj/Documents/Programming/afni/src/3dCCA"
+          ],
+          "passed": true
+        },
+        {
+          "name": "3dCCA:cluster",
+          "command": [
+            "/tmp/cca-m8d-env/bin/python",
+            "/Users/molfesepj/Documents/Programming/afni/tests/scripts/test_3dCCA.py",
+            "--bin",
+            "/Users/molfesepj/Documents/Programming/afni/src/3dCCA",
+            "--case",
+            "cluster"
+          ],
+          "passed": true
+        },
+        {
+          "name": "3dCCA:restricted-rows-replay",
+          "command": [
+            "/tmp/cca-m8d-env/bin/python",
+            "/Users/molfesepj/Documents/Programming/afni/src/pmolfese/tests/pls_audit/test_cca_rows.py",
+            "--driver",
+            "/Users/molfesepj/Documents/Programming/afni/src/pmolfese/tests/bin/thd_cca_rows_audit",
+            "--numeric-driver",
+            "/Users/molfesepj/Documents/Programming/afni/src/pmolfese/tests/bin/thd_pls_calibration"
+          ],
+          "passed": true
+        },
+        {
+          "name": "3dCCA:restricted-reference",
+          "command": [
+            "/tmp/cca-m8d-env/bin/python",
+            "/Users/molfesepj/Documents/Programming/afni/src/pmolfese/tests/pls_audit/test_cca_restricted_production.py",
+            "--driver",
+            "/Users/molfesepj/Documents/Programming/afni/src/pmolfese/tests/bin/thd_pls_calibration"
+          ],
+          "passed": true
+        },
+        {
+          "name": "3dCCA:fit",
+          "command": [
+            "/tmp/cca-m8d-env/bin/python",
+            "/Users/molfesepj/Documents/Programming/afni/tests/scripts/test_3dCCA.py",
+            "--bin",
+            "/Users/molfesepj/Documents/Programming/afni/src/3dCCA",
+            "--case",
+            "fit"
+          ],
+          "passed": true
+        },
+        {
+          "name": "3dCCA:inference",
+          "command": [
+            "/tmp/cca-m8d-env/bin/python",
+            "/Users/molfesepj/Documents/Programming/afni/tests/scripts/test_3dCCA.py",
+            "--bin",
+            "/Users/molfesepj/Documents/Programming/afni/src/3dCCA",
+            "--case",
+            "inference"
+          ],
+          "passed": true
+        },
+        {
+          "name": "3dCCA:partial",
+          "command": [
+            "/tmp/cca-m8d-env/bin/python",
+            "/Users/molfesepj/Documents/Programming/afni/tests/scripts/test_3dCCA.py",
+            "--bin",
+            "/Users/molfesepj/Documents/Programming/afni/src/3dCCA",
+            "--case",
+            "partial"
+          ],
+          "passed": true
+        },
+        {
+          "name": "3dCCA:command",
+          "command": [
+            "/tmp/cca-m8d-env/bin/python",
+            "/Users/molfesepj/Documents/Programming/afni/tests/scripts/test_3dCCA.py",
+            "--bin",
+            "/Users/molfesepj/Documents/Programming/afni/src/3dCCA",
+            "--case",
+            "command"
+          ],
+          "passed": true
+        }
+      ],
+      "log": "/tmp/cca-c2-cli-make-suite.log"
+    }
+  },
+  "allocation_regression": {
+    "protocol_sha256": "572fae93707018a7befffe5e334bfee3cff151c69d34d4773d74eccb63fa4c1c",
+    "driver": "/Users/molfesepj/Documents/Programming/afni/src/pmolfese/tests/bin/thd_cca_evaluation_audit",
+    "driver_sha256": "f67d34c71b2d7f53d4c934b15c9e019e224692fcdd192bf1f6babd475f491fc7",
+    "evaluations": 106,
+    "negative_cases": 45,
+    "maximum_absolute_score_error": 5.8548721426632255e-12,
+    "production_grouped_evaluation_metrics_and_binding_tested": true,
+    "allocation_failure_result": "PASS C2 evaluation 319 and provenance-check 283 local allocation failures; zero live allocations"
+  },
+  "sanitizer": {
+    "passed": true,
+    "instrumentation": "AddressSanitizer and UndefinedBehaviorSanitizer, authored 3dCCA/thd_cca/thd_cca_io/thd_multivar_io/thd_pls/thd_linalg/thd_datatable/thd_sampleset/thd_permute/thd_crossval sources",
+    "commands": "/tmp/cca-c2-cli-sanitize/commands.json",
+    "linked_libraries_not_instrumented": "MRI/EISPACK/f2c/NIfTI and other existing linked libraries",
+    "leak_sanitizer_enabled": false,
+    "log": "/tmp/cca-c2-cli-asan.log"
+  },
+  "semantics": {
+    "format": "3dCCA_EVALUATION",
+    "version": 1,
+    "protocol": "c2_heldout_reference_v1",
+    "output": "PREFIX.cca_eval.json",
+    "replay": "Recompute same controls/inputs, byte-verify deterministic JSON through EOF before output; no cached model import",
+    "binding": "Ordered identities/schema/folds/source/grid and actual delivered float32 X/Y/Z values plus full frozen model/result state",
+    "invalid_image_floats": "Standard AFNI scaling and invalid-float handling retained, including zero replacement; binding is not a raw file checksum",
+    "portability": "Strict replay rejects cross-build numerical roundoff; not guaranteed portable",
+    "counting": "134 managed commands excludes two direct collision checks and three help-example commands; 64 negatives includes collision checks; 11 explicit replays plus help example replay"
+  },
+  "limitations": [
+    "macOS ARM64 only; Linux Make/CMake remains C3",
+    "No new null/FWER calibration: inference arithmetic/protocols unchanged",
+    "No nested tuning, M8d role-specific projection, separate X/Y nuisance, intervals or inferential evaluation"
+  ],
+  "diff_check": {
+    "scoped_passed": true,
+    "whole_tree_existing_issue": "Unrelated pre-existing trailing whitespace in src/python_scripts/scripts/align_epi_anat.py:3388 preserved"
+  }
+}

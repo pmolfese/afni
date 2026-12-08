@@ -1,0 +1,436 @@
+{
+  "date": "2026-12-07",
+  "stage": "M9a frozen C ridge fit/project completed; production nested orchestration/provenance and CLI pending",
+  "protocol_sha256": "9aa0e47a33dbd4f2e15f4f33b88a1c9a9b2cd6a9589a3f61e9766f91fb35c9c3",
+  "environment": {
+    "system": "Darwin",
+    "architecture": "arm64",
+    "python": "3.13.18",
+    "numpy": "2.5.5",
+    "scipy": "1.18.1",
+    "make_compiler": "Homebrew GCC 14.4.0; local -O1 configuration",
+    "cmake_compiler": "Homebrew Clang 23.1.5; Release -O3 -DNDEBUG",
+    "threads": 1
+  },
+  "source_sha256": {
+    "src/thd_cca.c": "fb60da8479003bed2b0b6e65c9e8ed18410602bbce1df6c78a6ff548ea28f0c2",
+    "src/thd_cca.h": "c73682e196ace0b9baeffaade5f44f6a348313f8dabcd53635f4b0a634f4adfe",
+    "src/pmolfese/tests/test_cca.c": "2c1b00c3f15d8f4fa2924ee2d781eab27ff9446827ecc60ea23188b12fe202a6",
+    "src/pmolfese/tests/pls_audit/cca_ridge_driver.c": "b69a78b572281dea9a83d5c2bf466f7451a6ea64e0415f034da1cf684aa08c9c",
+    "src/pmolfese/tests/pls_audit/test_cca_ridge_production.py": "f13499477886384299e80ad2abbcc45adda274ba63a9fb6d279f21348b984172",
+    "src/Makefile.INCLUDE": "01e5683aa7bfd7382ea9f2dc0012ac366bba0cf0e05d2f115ad4f578e2706ad6",
+    "tests/CMakeLists.txt": "b618e300cf41726c37a4f66ce4ce787636429f536647d6d25bb802c7f52b51f5",
+    "src/pmolfese/3dCCA_PLAN.md": "785e60d3a535dbd901e89abce571ffbe22ebd15455e969241ce8f570c1b13f31"
+  },
+  "frozen_reference_sources_unchanged": true,
+  "frozen_reference_sha256": {
+    "src/pmolfese/tests/pls_audit/cca_ridge_protocol.json": "9aa0e47a33dbd4f2e15f4f33b88a1c9a9b2cd6a9589a3f61e9766f91fb35c9c3",
+    "src/pmolfese/tests/pls_audit/cca_ridge_reference.py": "9b812581fa357480e1606186069602dcfde987a4f5148ca8148c38f7ab8849a9",
+    "src/pmolfese/tests/pls_audit/test_cca_ridge.py": "1cba1fee6fbf1d70a6d6b3087e311011c30ddf9ad7b6ae127f3739522274cfb4",
+    "src/pmolfese/tests/pls_audit/cca_heldout_protocol.json": "572fae93707018a7befffe5e334bfee3cff151c69d34d4773d74eccb63fa4c1c",
+    "src/pmolfese/tests/pls_audit/cca_heldout_reference.py": "d11b997deafa099e9c8e09c5452a7b46ef1cb2862262bcddcd27c6e82e83eaf1"
+  },
+  "results": {
+    "make": {
+      "protocol_sha256": "9aa0e47a33dbd4f2e15f4f33b88a1c9a9b2cd6a9589a3f61e9766f91fb35c9c3",
+      "driver": "src/pmolfese/tests/bin/thd_cca_ridge_audit",
+      "driver_sha256": "58414c3c93c5a7cb7136beb1de9a9ba3f0eb8261f4998f59a53afd5e13a4a264",
+      "calls": 9600,
+      "state_comparisons": 3201,
+      "checks": [
+        "60 ordinary/nuisance/PCA/wide/deficient/tied/zero/scalar primal-dual-generalized-eigen cases and KKT constraints",
+        "immutable frozen ridge projection is batch/reorder invariant",
+        "analytic scalar roots versus Pearson, penalized score units, block scaling, zero padding, df conversion and large-ridge directional limit",
+        "40 outer-test poisons freeze all inner scores/state/selection and refit; 150 inner-validation poisons freeze candidate training state",
+        "all four ordinary/nuisance/full/PCA nested runs match dual selection and fresh direct outer-training refits",
+        "pooled mean/nuisance/PCA/penalty-scale, outer-score selection and training-change positive-control canaries",
+        "ineligible wide zero-ridge candidates retained; unequal inner folds use equal-fold selection",
+        "invalid penalties/grid/controls/data/parent/identity guards, deterministic signed selection, fixed/unequal folds, missing modes and retained failure coverage"
+      ],
+      "reference_cases": 60,
+      "outer_poisons": 40,
+      "inner_poisons": 150,
+      "maximum_absolute_comparison_error": 2.384185791015625e-07,
+      "maximum_projection_formula_error": 1.1368683772161603e-13,
+      "production_ridge_fit_project_tested": true,
+      "production_tuning_tested": false,
+      "cli_added": false
+    },
+    "cmake": {
+      "protocol_sha256": "9aa0e47a33dbd4f2e15f4f33b88a1c9a9b2cd6a9589a3f61e9766f91fb35c9c3",
+      "driver": "build/macos-arm64/src/pmolfese/tests/bin/thd_cca_ridge_audit",
+      "driver_sha256": "d12d685cdeb4ff7cb3cbcf4c7214ccbe69e55795d3267c8b38bf4e814f93bc48",
+      "calls": 9600,
+      "state_comparisons": 3201,
+      "checks": [
+        "60 ordinary/nuisance/PCA/wide/deficient/tied/zero/scalar primal-dual-generalized-eigen cases and KKT constraints",
+        "immutable frozen ridge projection is batch/reorder invariant",
+        "analytic scalar roots versus Pearson, penalized score units, block scaling, zero padding, df conversion and large-ridge directional limit",
+        "40 outer-test poisons freeze all inner scores/state/selection and refit; 150 inner-validation poisons freeze candidate training state",
+        "all four ordinary/nuisance/full/PCA nested runs match dual selection and fresh direct outer-training refits",
+        "pooled mean/nuisance/PCA/penalty-scale, outer-score selection and training-change positive-control canaries",
+        "ineligible wide zero-ridge candidates retained; unequal inner folds use equal-fold selection",
+        "invalid penalties/grid/controls/data/parent/identity guards, deterministic signed selection, fixed/unequal folds, missing modes and retained failure coverage"
+      ],
+      "reference_cases": 60,
+      "outer_poisons": 40,
+      "inner_poisons": 150,
+      "maximum_absolute_comparison_error": 3.5762786865234375e-07,
+      "maximum_projection_formula_error": 5.684341886080802e-14,
+      "production_ridge_fit_project_tested": true,
+      "production_tuning_tested": false,
+      "cli_added": false
+    },
+    "asan": {
+      "protocol_sha256": "9aa0e47a33dbd4f2e15f4f33b88a1c9a9b2cd6a9589a3f61e9766f91fb35c9c3",
+      "driver": "/private/tmp/cca-m9a-impl-sanitize/thd_cca_ridge_audit",
+      "driver_sha256": "76b46ba9d2909b33ab000a992a81f0526ecb99fa0440b48a81fbf7d7b7597cfb",
+      "calls": 9600,
+      "state_comparisons": 3201,
+      "checks": [
+        "60 ordinary/nuisance/PCA/wide/deficient/tied/zero/scalar primal-dual-generalized-eigen cases and KKT constraints",
+        "immutable frozen ridge projection is batch/reorder invariant",
+        "analytic scalar roots versus Pearson, penalized score units, block scaling, zero padding, df conversion and large-ridge directional limit",
+        "40 outer-test poisons freeze all inner scores/state/selection and refit; 150 inner-validation poisons freeze candidate training state",
+        "all four ordinary/nuisance/full/PCA nested runs match dual selection and fresh direct outer-training refits",
+        "pooled mean/nuisance/PCA/penalty-scale, outer-score selection and training-change positive-control canaries",
+        "ineligible wide zero-ridge candidates retained; unequal inner folds use equal-fold selection",
+        "invalid penalties/grid/controls/data/parent/identity guards, deterministic signed selection, fixed/unequal folds, missing modes and retained failure coverage"
+      ],
+      "reference_cases": 60,
+      "outer_poisons": 40,
+      "inner_poisons": 150,
+      "maximum_absolute_comparison_error": 3.5762786865234375e-07,
+      "maximum_projection_formula_error": 5.684341886080802e-14,
+      "production_ridge_fit_project_tested": true,
+      "production_tuning_tested": false,
+      "cli_added": false
+    }
+  },
+  "numerical_tolerances": {
+    "rtol": 1e-09,
+    "atol": 1e-10,
+    "large_ridge_directional_limit": "Unchanged frozen reference tolerance; separate finite-alpha asymptotic check",
+    "absolute_error_note": "Overall absolute errors mix physical units, including lambda at alpha=1e8. They pass relative tolerance and are not score errors. Projection formula errors are recorded separately."
+  },
+  "units": {
+    "local_ridge_fit_allocation_failures": 37,
+    "zero_live_allocations_after_each_failure": true,
+    "projection_scratch_failure": true,
+    "extreme_block_scales": [
+      "2^-80",
+      "2^80"
+    ],
+    "extreme_alpha": 1e+300,
+    "unrepresentable_penalty_rejected": true
+  },
+  "legacy_parity": {
+    "make": {
+      "binary": "src/3dCCA",
+      "sha256": "52c77e34e8ca32b6e2e6ec743710197e2c7b43fa8492adb68bf58d5d17f05dbb",
+      "baseline_sha256": "3ecaa9b3d0c2f6bdd2a5cf476a453e1ce5d5e7c5fd2ad87a63bcdc960c545af1",
+      "exact_classical_partial_cluster_comparisons": 37,
+      "c2_prechange_fresh_and_strict_replay_cases": 5,
+      "log_sha256": "704d95417a958a9a3602de0297fb028fe6974283538d87e83c52df6286162629"
+    },
+    "cmake": {
+      "binary": "build/macos-arm64/targets_built/3dCCA",
+      "sha256": "5b813bbad1eeeb5b1bded8e3dc4d06edf6572143dd0fc777f162180d078d5eee",
+      "baseline_sha256": "c0b87ebdb2e35f2d19b6a4306edc93f10c82f17ce3192515bfbe246f5b1ea48b",
+      "exact_classical_partial_cluster_comparisons": 37,
+      "c2_prechange_fresh_and_strict_replay_cases": 5,
+      "log_sha256": "704d95417a958a9a3602de0297fb028fe6974283538d87e83c52df6286162629"
+    }
+  },
+  "c2_prechange_cases": [
+    {
+      "build": "make",
+      "case": "grouped",
+      "nuisance": false,
+      "px": 0,
+      "py": 0,
+      "byte_identical": true
+    },
+    {
+      "build": "make",
+      "case": "grouped",
+      "nuisance": false,
+      "px": 2,
+      "py": 2,
+      "byte_identical": true
+    },
+    {
+      "build": "make",
+      "case": "grouped",
+      "nuisance": true,
+      "px": 0,
+      "py": 0,
+      "byte_identical": true
+    },
+    {
+      "build": "make",
+      "case": "grouped",
+      "nuisance": true,
+      "px": 2,
+      "py": 2,
+      "byte_identical": true
+    },
+    {
+      "build": "make",
+      "case": "fixed",
+      "nuisance": true,
+      "px": 0,
+      "py": 0,
+      "byte_identical": true
+    },
+    {
+      "build": "cmake",
+      "case": "grouped",
+      "nuisance": false,
+      "px": 0,
+      "py": 0,
+      "byte_identical": true
+    },
+    {
+      "build": "cmake",
+      "case": "grouped",
+      "nuisance": false,
+      "px": 2,
+      "py": 2,
+      "byte_identical": true
+    },
+    {
+      "build": "cmake",
+      "case": "grouped",
+      "nuisance": true,
+      "px": 0,
+      "py": 0,
+      "byte_identical": true
+    },
+    {
+      "build": "cmake",
+      "case": "grouped",
+      "nuisance": true,
+      "px": 2,
+      "py": 2,
+      "byte_identical": true
+    },
+    {
+      "build": "cmake",
+      "case": "fixed",
+      "nuisance": true,
+      "px": 0,
+      "py": 0,
+      "byte_identical": true
+    }
+  ],
+  "passed_test_entries": [
+    "thd_cca:unit",
+    "3dCCA:ridge-contract",
+    "3dCCA:evaluation-cli",
+    "3dCCA:grouped-evaluation",
+    "3dCCA:heldout-production",
+    "3dCCA:heldout-contract",
+    "3dCCA:cluster",
+    "3dCCA:restricted-rows-replay",
+    "3dCCA:restricted-reference",
+    "3dCCA:fit",
+    "3dCCA:inference",
+    "3dCCA:partial",
+    "3dCCA:command",
+    "3dCCA:ridge-production"
+  ],
+  "test_execution": "13 CTest entries plus direct ridge-production with JSON report; all equivalent commands run against explicit Make binaries. Unit binaries rebuilt/rerun after correcting an integer literal compiler warning in the new test.",
+  "make_suite": [
+    {
+      "name": "thd_cca:unit",
+      "command": [
+        "src/pmolfese/tests/bin/thd_cca_unit"
+      ],
+      "passed": true
+    },
+    {
+      "name": "3dCCA:ridge-contract",
+      "command": [
+        "/tmp/cca-m8d-env/bin/python",
+        "src/pmolfese/tests/pls_audit/test_cca_ridge.py",
+        "--bin",
+        "src/3dCCA"
+      ],
+      "passed": true
+    },
+    {
+      "name": "3dCCA:evaluation-cli",
+      "command": [
+        "/tmp/cca-m8d-env/bin/python",
+        "src/pmolfese/tests/pls_audit/test_cca_evaluation_cli.py",
+        "--bin",
+        "src/3dCCA"
+      ],
+      "passed": true
+    },
+    {
+      "name": "3dCCA:grouped-evaluation",
+      "command": [
+        "/tmp/cca-m8d-env/bin/python",
+        "src/pmolfese/tests/pls_audit/test_cca_evaluation.py",
+        "--driver",
+        "src/pmolfese/tests/bin/thd_cca_evaluation_audit",
+        "--alloc-driver",
+        "src/pmolfese/tests/bin/thd_cca_evaluation_alloc"
+      ],
+      "passed": true
+    },
+    {
+      "name": "3dCCA:heldout-production",
+      "command": [
+        "/tmp/cca-m8d-env/bin/python",
+        "src/pmolfese/tests/pls_audit/test_cca_heldout_production.py",
+        "--driver",
+        "src/pmolfese/tests/bin/thd_cca_heldout_audit"
+      ],
+      "passed": true
+    },
+    {
+      "name": "3dCCA:heldout-contract",
+      "command": [
+        "/tmp/cca-m8d-env/bin/python",
+        "src/pmolfese/tests/pls_audit/test_cca_heldout.py",
+        "--bin",
+        "src/3dCCA"
+      ],
+      "passed": true
+    },
+    {
+      "name": "3dCCA:cluster",
+      "command": [
+        "/tmp/cca-m8d-env/bin/python",
+        "tests/scripts/test_3dCCA.py",
+        "--bin",
+        "src/3dCCA",
+        "--case",
+        "cluster"
+      ],
+      "passed": true
+    },
+    {
+      "name": "3dCCA:restricted-rows-replay",
+      "command": [
+        "/tmp/cca-m8d-env/bin/python",
+        "src/pmolfese/tests/pls_audit/test_cca_rows.py",
+        "--driver",
+        "src/pmolfese/tests/bin/thd_cca_rows_audit",
+        "--numeric-driver",
+        "src/pmolfese/tests/bin/thd_pls_calibration"
+      ],
+      "passed": true
+    },
+    {
+      "name": "3dCCA:restricted-reference",
+      "command": [
+        "/tmp/cca-m8d-env/bin/python",
+        "src/pmolfese/tests/pls_audit/test_cca_restricted_production.py",
+        "--driver",
+        "src/pmolfese/tests/bin/thd_pls_calibration"
+      ],
+      "passed": true
+    },
+    {
+      "name": "3dCCA:fit",
+      "command": [
+        "/tmp/cca-m8d-env/bin/python",
+        "tests/scripts/test_3dCCA.py",
+        "--bin",
+        "src/3dCCA",
+        "--case",
+        "fit"
+      ],
+      "passed": true
+    },
+    {
+      "name": "3dCCA:inference",
+      "command": [
+        "/tmp/cca-m8d-env/bin/python",
+        "tests/scripts/test_3dCCA.py",
+        "--bin",
+        "src/3dCCA",
+        "--case",
+        "inference"
+      ],
+      "passed": true
+    },
+    {
+      "name": "3dCCA:partial",
+      "command": [
+        "/tmp/cca-m8d-env/bin/python",
+        "tests/scripts/test_3dCCA.py",
+        "--bin",
+        "src/3dCCA",
+        "--case",
+        "partial"
+      ],
+      "passed": true
+    },
+    {
+      "name": "3dCCA:command",
+      "command": [
+        "/tmp/cca-m8d-env/bin/python",
+        "tests/scripts/test_3dCCA.py",
+        "--bin",
+        "src/3dCCA",
+        "--case",
+        "command"
+      ],
+      "passed": true
+    }
+  ],
+  "sanitizers": {
+    "unit_and_full_ridge_harness_passed": true,
+    "compiler": "Homebrew Clang 23.1.5; -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer",
+    "ASAN_OPTIONS": "detect_leaks=0",
+    "UBSAN_OPTIONS": "halt_on_error=1",
+    "instrumented": [
+      "thd_cca.c",
+      "thd_linalg.c",
+      "test_cca.c",
+      "cca_ridge_driver.c"
+    ],
+    "limits": "Linked EISPACK/f2c backend not instrumented; leak sanitizer disabled on macOS; local CCA allocation counter separately checks cleanup."
+  },
+  "log_sha256": {
+    "cca-m9a-impl-make-build.log": "f1beebca23eae5015b3f89cb698c387d27a8816f27909d4be05536d9aa6544b4",
+    "cca-m9a-impl-cmake-build.log": "58dad32f21108799cfed35db61380439c5f3dd284bc64263698d7ac66216e232",
+    "cca-m9a-impl-sanitize-build.log": "cbbb5fb477eeea12500120187068d58dae77e5b014430e731f0ea5a0778b4c57",
+    "cca-m9a-impl-make.log": "2250fee3d62c497c1d5da4d7f8195a7912967e3e7ceba8bf626bb7b8679ab51a",
+    "cca-m9a-impl-cmake.log": "3a7ae211c79b200b262cf9ecb1793ffaf467f6b8cbc47d4a9fa567eeee6a4847",
+    "cca-m9a-impl-asan.log": "5da7db68388ee1b4bd9ba3a857f504979c9f2801dcc791320e20f5fab9f981a8",
+    "cca-m9a-impl-make-suite.log": "a46ff686bb5de00de05f701178fbb8ded83a1ea7ae770c8871afa83dfa2485cf",
+    "cca-m9a-impl-ctest.log": "9615a9123c7d3e5ebcf1f8d0c23b379df53846ccd3f1ef8430be43f46551d7d6",
+    "cca-m9a-impl-legacy-make.log": "704d95417a958a9a3602de0297fb028fe6974283538d87e83c52df6286162629",
+    "cca-m9a-impl-legacy-cmake.log": "704d95417a958a9a3602de0297fb028fe6974283538d87e83c52df6286162629",
+    "cca-m9a-impl-c2-legacy.log": "64181191315a8af25fb84a83ce293c0954e88172df77a83aabda7213c25638af",
+    "cca-m9a-impl-unit-asan.log": "dfce4a3fa76ebf6edc98bf455b9d81423a07ab2064236fc6ed9661a415968e7a",
+    "cca-m9a-impl-unit-final-make.log": "b34d8f8d9f16d7207f5370349c6600afdb3414d759f0c8661d06d9f6fb63db70",
+    "cca-m9a-impl-unit-final-cmake.log": "2bac6528a4fdff6f6957bb24d68e3f3769e7f48f301c32b11e59a317b3bd983e"
+  },
+  "reproduce": [
+    "make -C src 3dCCA thd_cca_unit thd_cca_ridge_audit",
+    "cmake --build build/macos-arm64 --target 3dCCA thd_cca_unit thd_cca_ridge_audit --parallel 4",
+    "python src/pmolfese/tests/pls_audit/test_cca_ridge_production.py --driver /absolute/path/to/thd_cca_ridge_audit --report REPORT.json",
+    "ctest --test-dir build/macos-arm64 -L 3dCCA --output-on-failure",
+    "python src/pmolfese/tests/pls_audit/test_cca_command.py --bin /absolute/path/to/3dCCA --baseline /absolute/path/to/pre-change-3dCCA --cluster-baseline /absolute/path/to/pre-change-3dCCA"
+  ],
+  "limitations": [
+    "Nested fold/grid/metric selection in the harness is reference Python, not production C tuning.",
+    "No ridge CLI, grouped orchestration, row/schema/parent/grid provenance, serialization or inference added.",
+    "Common numeric nuisance only; no separate X/Y or M8d role-design transform extension.",
+    "No long null/FWER calibration rerun; fixed/tuned ridge inference remains separately gated.",
+    "Linux Make/CMake validation remains C3 work."
+  ],
+  "diff_check": "Task source/docs/build files and whole-tree git diff --check pass after the separately requested local whitespace fix.",
+  "merge_context": {
+    "merge_commit": "186def0be",
+    "upstream_commit": "4b8e32a84df4cba7f7130c8565a52a13ecf182b0",
+    "validation": "Numerical/build runs preceded this separately requested merge; all CCA numerical sources, audit files and tested binaries are byte-identical across the merge. History conflict resolution compiled with GCC/Clang; alignment Python parsed. No full build of unrelated upstream changes was attempted."
+  }
+}

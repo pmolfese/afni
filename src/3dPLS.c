@@ -1,10 +1,12 @@
-/* Whole-mask behavioral/task PLSC. AFNI I/O and table roles are kept here;
-   thd_pls owns dataset-independent fitting and projection. */
+/* Whole-mask PLSC and PLS regression frontend: parse AFNI inputs and write
+   outputs. Shared thd_pls/thd_regression modules own the numerical methods. */
 #include "mrilib.h"
 #include "thd_datatable.h"
 #include "thd_pls.h"
 #include "thd_permute.h"
 #include "thd_sampleset.h"
+#include "thd_mvpa.h"
+#include "thd_multivar_io.h"
 #include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -14,19 +16,26 @@
 #include <unistd.h>
 
 #define PROGRAM "3dPLS"
-#define PLS_VERSION "M5f"
+#define PLS_VERSION "M8c"
 
 static char *options[]={"-help","-h","-ver","-method","-mode","-behav",
    "-normalization","-rank_tol","-mask","-prefix",
    "-dataTable","-dataTableFile","-contrast","-permute","-permute_exact",
    "-permute_seed","-permute_save","-permute_load","-permute_test",
    "-bootstrap","-bootstrap_seed","-bootstrap_save","-bootstrap_load",
-   "-bootstrap_gap_tol","-bootstrap_match_tol","-bootstrap_interval","-bootstrap_inner","-cv_fold","-split_half",NULL};
+   "-bootstrap_gap_tol","-bootstrap_match_tol","-bootstrap_interval","-bootstrap_inner","-cv_fold","-split_half",
+   "-pls_components","-pls_components_grid","-inner_cv_fold","-reg_tol","-reg_max_iter",NULL};
 
+/* Describe supported designs, option semantics and limits on inference. */
 static void help(void)
 {
    printf(
-"3dPLS: partial least squares correlation (PLSC) ~1~\n"
+"3dPLS: PLS correlation (PLSC), regression (PLSR) ~1~\n"
+"\n"
+"Choose -method pls for joint association/task patterns, or -method plsr\n"
+"for supervised regression of -behav responses on masked brain features.\n"
+"For canonical correlation analysis, use 3dCCA.\n"
+"The PLSC options below apply to -method pls; PLSR has a separate section.\n"
 "\n"
 "Find patterns across a whole volume mask that relate to measured behaviors\n"
 "or distinguish task conditions. Each input table row supplies one subject's\n"
@@ -64,10 +73,10 @@ static void help(void)
 "ANALYSIS OPTIONS: choosing and fitting the model ~1~\n"
 "------------------------------------------------------------------------\n"
 "\n"
-"  -method pls\n"
-"    Required. Select PLS correlation (PLSC), the only supported method here.\n"
-"    This decomposes associations or condition means; it does not fit a\n"
-"    predictive regression model. For PLS regression, see 3dMVPA -method pls.\n"
+"  -method pls|plsr\n"
+"    Required. pls selects PLS correlation (PLSC): joint associations or\n"
+"    condition means. plsr selects supervised PLS regression; see its own\n"
+"    options/output section below. Use 3dCCA for canonical correlation analysis.\n"
 "\n"
 "  -mode behavior ~2~\n"
 "    Use when the question concerns brain-behavior association across subjects,\n"
@@ -178,6 +187,74 @@ static void help(void)
 "    and do not receive p-values; norms are not significance statistics.\n"
 "\n"
 "------------------------------------------------------------------------\n"
+"PLS REGRESSION: -method plsr -mode behavior ~1~\n"
+"------------------------------------------------------------------------\n"
+"\n"
+"Predict one or several -behav responses jointly using the SAME NIPALS\n"
+"PLS1/PLS2 regression engine as 3dMVPA -method pls. Inputs are pooled across\n"
+"table rows and training-centered; neither X nor Y is SD-scaled. Response\n"
+"units affect joint components. Group/Condition define bootstrap subject\n"
+"profiles, not separate regression fits or group effects. Complete subject\n"
+"condition tables and the explicit same-grid mask are required as for PLSC.\n"
+"All in-mask features remain in the regression, including constant columns.\n"
+"For direct 3dMVPA comparison use -scale none and identical rows, responses,\n"
+"component counts and solver tolerances. 3dMVPA remains the broader predictive\n"
+"workflow (encoding, preprocessing, feature selection and spatial domains).\n"
+"\n"
+"  -pls_components K        Fixed full-data count [2]; also fixed CV count\n"
+"                           when no grid is supplied. Effective count clips\n"
+"                           to min(n-1,p) and covariance exhaustion.\n"
+"  -reg_tol T               Weight-vector change tolerance [1e-9],\n"
+"                           accepted range [1e-12,1e-2].\n"
+"  -reg_max_iter N          Power-iteration limit per component [50000].\n"
+"                           Nonconvergence fails the fit.\n"
+"  -cv_fold COLUMN          Leave each label out, keeping subjects intact.\n"
+"  -pls_components_grid K,...  Tune components inside each outer training\n"
+"                           set using the shared 3dMVPA nested engine.\n"
+"  -inner_cv_fold COLUMN    Inner grouping labels, subject-consistent;\n"
+"                           default: leave each training subject out.\n"
+"                           Requires a grid; a grid requires -cv_fold.\n"
+"Inner losses average response-wise normalized MSE over pooled held-out rows;\n"
+"ties select the first supplied candidate. Each fold refits training means.\n"
+"The full-data descriptive fit ALWAYS uses -pls_components, not a vote over\n"
+"outer folds. Its fitted values are in-sample, not validation predictions.\n"
+"\n"
+"  -bootstrap B, -bootstrap_seed, -bootstrap_save/-bootstrap_load\n"
+"                           Resample whole subjects within group, with all\n"
+"                           conditions paired, at the fixed full-data K.\n"
+"Report coefficient/intercept bootstrap means and sample standard errors.\n"
+"These SEs are descriptive: no confidence intervals, BSRs or p-values. If\n"
+"ANY draw changes the observed effective component count, ALL SEs are\n"
+"undefined (text NaN, map zero with validity zero); never drop/redraw a fit.\n"
+"Zero SE is valid. A failed solver aborts. This does not quantify tuning\n"
+"uncertainty. PLSC normalization/rank, contrasts, permutation inference,\n"
+"split-half and bootstrap interval/alignment options are rejected for PLSR.\n"
+"\n"
+"PLSR outputs use separate .plsr_* names and .plsr.json:\n"
+"  coef               response coefficient maps in input units\n"
+"  weight/loading/rotation  component maps (absent at effective count zero)\n"
+"  vip, vip_valid     joint-response VIP and its validity mask\n"
+"  coefficients.1D    double coefficients with original voxel/response IDs\n"
+"  components.1D      Y loadings and explained centered Y sum of squares\n"
+"  scores.1D          centered-X component scores (not PLSC LVs)\n"
+"  predictions.1D     observed, fitted, held-out values and fold IDs\n"
+"  cv.1D, tuning.1D   optional fold diagnostics and inner candidate losses\n"
+"  bootstrap.1D       optional coefficient/intercept means, SEs and validity\n"
+"  bootstrap_draws.1D effective component count and validity of each draw\n"
+"  coef_se, coef_se_valid  optional bootstrap coefficient SE/validity maps\n"
+"JSON includes intercepts, training means, requested/effective counts and\n"
+"voxel/response identities. VIP_j=sqrt(p*sum_h SSY_h*w_jh^2/sum_h SSY_h),\n"
+"with unit X weights and SSY_h=||t_h||^2*sum_y Q_yh^2. Unscaled response SS\n"
+"weights the responses; zero explained SS gives undefined VIP. Constant Y\n"
+"or exhausted covariance can give an intercept-only fit; no invented modes.\n"
+"Tied/weak component directions need not be unique. No component uncertainty\n"
+"or significance is claimed; no map receives a statistical distribution code.\n"
+"\n"
+"Example: -method plsr -mode behavior -behav Memory,RT -pls_components 2\n"
+"         -cv_fold Fold -pls_components_grid 1,2,3 -inner_cv_fold InnerFold\n"
+"         -dataTableFile subjects.txt -mask mask.nii.gz -prefix regression\n"
+"\n"
+"------------------------------------------------------------------------\n"
 "INPUT OPTIONS: table, images, and mask ~1~\n"
 "------------------------------------------------------------------------\n"
 "\n"
@@ -274,8 +351,8 @@ static void help(void)
 "    A zero fitted matrix succeeds with rank=0, NaN fractions and no salience\n"
 "    dataset; score rows then contain row IDs only. Without -permute_test there is\n"
 "    no inference. No maps receive statistic codes; outputs are never overwritten.\n"
-"    PLS regression, CCA, nuisance adjustment and CV are not\n"
-"    implemented here. For predictive PLS regression see 3dMVPA -method pls.\n"
+"    PLS regression uses separate outputs (see above).\n"
+"    Nuisance adjustment is not implemented.\n"
 "\n"
 "------------------------------------------------------------------------\n"
 "SUBJECT EVALUATION OPTIONS: stability and held-out association ~1~\n"
@@ -621,68 +698,6 @@ static void help(void)
 "Implementation version: %s; AFNI: %s\n",PLS_VERSION,AFNI_VERSION_LABEL);
 }
 
-static void *allocate(size_t n, size_t size)
-{
-   void *p;
-   if (!n || n>SIZE_MAX/size || !(p=calloc(n,size))) ERROR_exit(PROGRAM ": allocation failed or size overflow");
-   return p;
-}
-
-static char *path_name(const char *stem, const char *suffix, const char *ext)
-{
-   size_t n=strlen(stem)+strlen(suffix)+strlen(ext)+1;
-   char *p=allocate(n,1);
-   snprintf(p,n,"%s%s%s",stem,suffix,ext); return p;
-}
-
-/* Parse the ordered behavior list, preserving names for the shared validator. */
-static char **behavior_names(const char *text, int *q)
-{
-   char *copy=strdup(text), *start, *end, *comma;
-   char **names; int count=1,i=0;
-   const char *p;
-   if (!copy) ERROR_exit(PROGRAM ": cannot copy behavioral columns");
-   for (p=text;*p;p++) if (*p==',') count++;
-   names=allocate(count,sizeof(*names)); start=copy;
-   do {
-      comma=strchr(start,','); if (comma) *comma='\0';
-      while (isspace((unsigned char)*start)) start++;
-      end=start+strlen(start); while (end>start && isspace((unsigned char)end[-1])) *--end='\0';
-      if (!*start) ERROR_exit(PROGRAM ": -behav contains an empty column name");
-      names[i++]=strdup(start); if (!names[i-1]) ERROR_exit(PROGRAM ": cannot copy behavior name");
-      start=comma ? comma+1 : NULL;
-   } while (start);
-   free(copy); *q=i; return names;
-}
-
-/* AFNI geometry machinery supplies the actual oblique voxel-to-DICOM affine.
-   The 1e-4 absolute tolerance admits header roundoff, not a changed grid. */
-static void check_grid(THD_3dim_dataset *d, THD_3dim_dataset *ref, const char *name)
-{
-   mat44 a,b; int i,j;
-   if (DSET_IS_1D(d) || DSET_IS_GIFTI(d) || DSET_IS_NIML(d) || DSET_IS_NI_SURF_DSET(d))
-      ERROR_exit(PROGRAM ": volume input required: %s",name);
-   if (!EQUIV_GRIDS(d,ref)) ERROR_exit(PROGRAM ": grid mismatch: %s",name);
-   a=DSET_CMAT(d,1); b=DSET_CMAT(ref,1);
-   for (i=0;i<3;i++) for (j=0;j<4;j++)
-      if (!isfinite(a.m[i][j]) || !isfinite(b.m[i][j]) || fabs(a.m[i][j]-b.m[i][j])>1e-4)
-         ERROR_exit(PROGRAM ": affine mismatch: %s (no automatic resampling)",name);
-}
-
-/* Use the standard AFNI loader/extractor. Verify loading succeeded first:
-   THD_extract_float_brick can otherwise return a zero-filled image after a
-   failed load. The returned image is caller-owned and follows AFNI's normal
-   scaling and invalid-value conventions. */
-static MRI_IMAGE *load_float_brick(THD_3dim_dataset *d, int brick)
-{
-   MRI_IMAGE *im;
-   if (!DSET_ARRAY(d,brick)) DSET_load(d);
-   if (!DSET_ARRAY(d,brick))
-      ERROR_exit(PROGRAM ": cannot load dataset %s brick %d",DSET_HEADNAME(d),brick);
-   im=THD_extract_float_brick(brick,d);
-   if (!im) ERROR_exit(PROGRAM ": cannot extract dataset %s brick %d",DSET_HEADNAME(d),brick);
-   return im;
-}
 
 #if 0 /* Automatic masking disabled: every analysis now requires -mask. */
 /* Match 3dShuffle's automask construction, streaming the selected scaled
@@ -693,13 +708,13 @@ static byte *automatic_mask(const THD_sampleset *ss, int *nbad)
 {
    THD_3dim_dataset *ref=ss->dset[0];
    MRI_IMAGE *avg=mri_new_vol(DSET_NX(ref),DSET_NY(ref),DSET_NZ(ref),MRI_float);
-   double *sum=allocate(ss->nvox,sizeof(double));
-   byte *bad=allocate(ss->nvox,sizeof(byte)), *mask;
+   double *sum=THD_mva_allocate(ss->nvox,sizeof(double));
+   byte *bad=THD_mva_allocate(ss->nvox,sizeof(byte)), *mask;
    float *a; int i,j;
-   if (!avg) ERROR_exit(PROGRAM ": cannot allocate automask image");
+   if (!avg) ERROR_exit(PROGRAM ": cannot THD_mva_allocate automask image");
    WARNING_message(PROGRAM ": automask of effect maps may have unreliable coverage; inspect the saved .mask dataset");
    for (i=0;i<ss->nsample;i++) {
-      MRI_IMAGE *im=load_float_brick(ss->dset[ss->sample_dset[i]],ss->sample_brick[i]);
+      MRI_IMAGE *im=THD_mva_load_float_brick(ss->dset[ss->sample_dset[i]],ss->sample_brick[i]);
       a=MRI_FLOAT_PTR(im);
       for (j=0;j<ss->nvox;j++) {
          if (!isfinite(a[j])) bad[j]=1;
@@ -719,39 +734,38 @@ static byte *automatic_mask(const THD_sampleset *ss, int *nbad)
 }
 #endif
 
-static void encode_role(const THD_sampleset *ss, const char *name,
-   int **code, char ***labels, int *count)
-{
-   char err[512];
-   if (THD_datatable_column(ss->metadata,(char *)name)>=0) {
-      if (!THD_sampleset_encode_column(ss,name,code,labels,count,err,sizeof(err))) ERROR_exit(PROGRAM ": %s",err);
-   } else {
-      *code=allocate(ss->nsample,sizeof(int)); *labels=allocate(1,sizeof(char *));
-      (*labels)[0]=strdup("All"); *count=1;
-      if (!(*labels)[0]) ERROR_exit(PROGRAM ": cannot allocate role label");
-   }
-}
-
 /* Tokenize one symbolic term in place, allowing quoted labels with spaces.
    Quotes and backslash escapes are removed inside the enclosing expression. */
 static char *contrast_term(char **cursor)
 {
-   char *read=*cursor,*start,*write,quote=0;
-   while(isspace((unsigned char)*read)) read++;
-   if(!*read) { *cursor=read; return NULL; }
-   start=write=read;
-   while(*read && (quote || !isspace((unsigned char)*read))) {
-      char ch=*read++;
-      if(ch=='\\') {
-         if(!*read) ERROR_exit(PROGRAM ": trailing escape in contrast expression");
-         *write++=*read++;
-      } else if(quote) {
-         if(ch==quote) quote=0; else *write++=ch;
-      } else if(ch=='\'' || ch=='"') quote=ch;
-      else *write++=ch;
+   char *read = *cursor, *start, *write, quote = 0;
+   while (isspace((unsigned char)*read))
+      read++;
+   if (!*read) {
+      *cursor = read;
+      return NULL;
    }
-   if(quote) ERROR_exit(PROGRAM ": unmatched quote in contrast expression");
-   *cursor=*read?read+1:read; *write='\0';
+   start = write = read;
+   while (*read && (quote || !isspace((unsigned char)*read))) {
+      char ch = *read++;
+      if (ch == '\\') {
+         if (!*read)
+            ERROR_exit(PROGRAM ": trailing escape in contrast expression");
+         *write++ = *read++;
+      } else if (quote) {
+         if (ch == quote)
+            quote = 0;
+         else
+            *write++ = ch;
+      } else if (ch == '\'' || ch == '"')
+         quote = ch;
+      else
+         *write++ = ch;
+   }
+   if (quote)
+      ERROR_exit(PROGRAM ": unmatched quote in contrast expression");
+   *cursor = *read ? read + 1 : read;
+   *write = '\0';
    return start;
 }
 
@@ -760,258 +774,69 @@ static char *contrast_term(char **cursor)
    designs. Resolve whole tokens against labels (never split labels on '-').
    Ambiguous composed labels, repeated cells and malformed terms are errors.
    Return owned cell-major coefficients; the fitter normalizes/validates rank. */
-static double *inline_contrasts(char **specs, char **names, int k,
-   char **groups, int ng, char **conditions, int nc)
+static double *inline_contrasts(char **specs, char **names, int k, char **groups, int ng,
+                                char **conditions, int nc)
 {
    double *coefficient;
-   int j,g,c;
-   if (k>32760 || k>ng*(nc-1)) ERROR_exit(PROGRAM ": too many contrasts for this design");
-   coefficient=allocate((size_t)ng*nc*k,sizeof(double));
-   for (j=0;j<k;j++) {
-      char *copy=strdup(specs[j]),*text,*token;
-      byte *seen=allocate((size_t)ng*nc,sizeof(byte));
-      int terms=0;
-      if (!copy) ERROR_exit(PROGRAM ": cannot copy contrast expression");
-      text=copy; while(isspace((unsigned char)*text)) text++;
-      if (strncmp(text,"SYM:",4)) ERROR_exit(PROGRAM ": -contrast %s requires 'SYM: +condition -condition'",names[j]);
-      text+=4;
-      while((token=contrast_term(&text))!=NULL) {
-         char *label=token+1,*star,*end;
-         double value=token[0]=='-'?-1.:1.;
-         int cell=-1,matches=0;
-         if (token[0]!='+' && token[0]!='-') ERROR_exit(PROGRAM ": contrast %s term '%s' needs + or -",names[j],token);
-         star=strchr(label,'*');
-         if(star) {
-            *star='\0'; errno=0; value=strtod(token,&end);
-            if(errno || end==token || *end || !isfinite(value))
-               ERROR_exit(PROGRAM ": contrast %s needs finite numeric weights",names[j]);
-            label=star+1;
+   int j, g, c;
+   if (k > 32760 || k > ng * (nc - 1))
+      ERROR_exit(PROGRAM ": too many contrasts for this design");
+   coefficient = THD_mva_allocate((size_t)ng * nc * k, sizeof(double));
+   for (j = 0; j < k; j++) {
+      char *copy = strdup(specs[j]), *text, *token;
+      byte *seen = THD_mva_allocate((size_t)ng * nc, sizeof(byte));
+      int terms = 0;
+      if (!copy)
+         ERROR_exit(PROGRAM ": cannot copy contrast expression");
+      text = copy;
+      while (isspace((unsigned char)*text))
+         text++;
+      if (strncmp(text, "SYM:", 4))
+         ERROR_exit(PROGRAM ": -contrast %s requires 'SYM: +condition -condition'", names[j]);
+      text += 4;
+      while ((token = contrast_term(&text)) != NULL) {
+         char *label = token + 1, *star, *end;
+         double value = token[0] == '-' ? -1. : 1.;
+         int cell = -1, matches = 0;
+         if (token[0] != '+' && token[0] != '-')
+            ERROR_exit(PROGRAM ": contrast %s term '%s' needs + or -", names[j], token);
+         star = strchr(label, '*');
+         if (star) {
+            *star = '\0';
+            errno = 0;
+            value = strtod(token, &end);
+            if (errno || end == token || *end || !isfinite(value))
+               ERROR_exit(PROGRAM ": contrast %s needs finite numeric weights", names[j]);
+            label = star + 1;
          }
-         if(!*label) ERROR_exit(PROGRAM ": empty cell label in contrast %s",names[j]);
-         for(g=0;g<ng;g++) for(c=0;c<nc;c++) {
-            size_t len=strlen(groups[g]);
-            int qualified=!strncmp(label,groups[g],len) && label[len]=='/' && !strcmp(label+len+1,conditions[c]);
-            if(qualified || (ng==1 && !strcmp(label,conditions[c]))) { cell=g*nc+c; matches++; }
-         }
-         if(matches!=1) ERROR_exit(PROGRAM ": unknown/ambiguous cell '%s' in contrast %s; use Group/Condition for multiple groups",label,names[j]);
-         if(seen[cell]) ERROR_exit(PROGRAM ": repeated cell '%s' in contrast %s",label,names[j]);
-         seen[cell]=1; coefficient[(size_t)cell*k+j]=value; terms++;
+         if (!*label)
+            ERROR_exit(PROGRAM ": empty cell label in contrast %s", names[j]);
+         for (g = 0; g < ng; g++)
+            for (c = 0; c < nc; c++) {
+               size_t len = strlen(groups[g]);
+               int qualified = !strncmp(label, groups[g], len) && label[len] == '/' &&
+                               !strcmp(label + len + 1, conditions[c]);
+               if (qualified || (ng == 1 && !strcmp(label, conditions[c]))) {
+                  cell = g * nc + c;
+                  matches++;
+               }
+            }
+         if (matches != 1)
+            ERROR_exit(PROGRAM ": unknown/ambiguous cell '%s' in contrast %s; use Group/Condition "
+                               "for multiple groups",
+                       label, names[j]);
+         if (seen[cell])
+            ERROR_exit(PROGRAM ": repeated cell '%s' in contrast %s", label, names[j]);
+         seen[cell] = 1;
+         coefficient[(size_t)cell * k + j] = value;
+         terms++;
       }
-      if(!terms) ERROR_exit(PROGRAM ": empty contrast %s",names[j]);
-      free(seen); free(copy);
+      if (!terms)
+         ERROR_exit(PROGRAM ": empty contrast %s", names[j]);
+      free(seen);
+      free(copy);
    }
    return coefficient;
-}
-
-/* Preflight both dataset files before any output is written, even when the
-   user's global AFNI settings would normally allow overwrites. */
-static THD_3dim_dataset *new_map(THD_3dim_dataset *ref, const char *name, int nbrick,
-   int argc, char **argv)
-{
-   THD_3dim_dataset *out=EDIT_empty_copy(ref); char *compressed;
-   if (!out) ERROR_exit(PROGRAM ": cannot allocate output dataset");
-   EDIT_dset_items(out,ADN_prefix,name,ADN_nvals,nbrick,ADN_ntt,0,
-      ADN_type,HEAD_FUNC_TYPE,ADN_func_type,FUNC_BUCK_TYPE,ADN_none);
-   if (THD_is_file(DSET_HEADNAME(out)) || THD_is_file(DSET_BRIKNAME(out)))
-      ERROR_exit(PROGRAM ": output already exists: %s",name);
-   compressed=path_name(DSET_BRIKNAME(out),".gz","");
-   if (THD_is_file(compressed)) ERROR_exit(PROGRAM ": output already exists: %s",compressed);
-   free(compressed);
-   tross_Copy_History(ref,out); tross_Make_History(PROGRAM,argc,argv,out);
-   return out;
-}
-
-static void map_brick(THD_3dim_dataset *out, int brick, const char *label)
-{
-   EDIT_substitute_brick(out,brick,MRI_float,NULL);
-   if (!DSET_ARRAY(out,brick)) ERROR_exit(PROGRAM ": cannot allocate map brick");
-   memset(DSET_ARRAY(out,brick),0,(size_t)DSET_NVOX(out)*sizeof(float));
-   EDIT_BRICK_LABEL(out,brick,(char *)label); EDIT_BRICK_FACTOR(out,brick,0.0f);
-   EDIT_BRICK_TO_NOSTAT(out,brick);
-}
-
-static FILE *new_text(const char *name)
-{
-   int fd=open(name,O_WRONLY|O_CREAT|O_EXCL,0666); FILE *fp;
-   if (fd<0) ERROR_exit(PROGRAM ": cannot create %s: %s",name,strerror(errno));
-   fp=fdopen(fd,"w"); if (!fp) { close(fd); ERROR_exit(PROGRAM ": cannot open stream %s",name); }
-   return fp;
-}
-
-static void close_text(FILE *fp, const char *name)
-{
-   int bad=ferror(fp);
-   if (fclose(fp)!=0 || bad) ERROR_exit(PROGRAM ": error writing %s",name);
-}
-
-/* JSON strings preserve argument/identifier bytes and escape control chars. */
-static void json_string(FILE *fp, const char *s)
-{
-   const unsigned char *p=(const unsigned char *)(s?s:"");
-   fputc('"',fp);
-   for (;*p;p++) {
-      if (*p=='"' || *p=='\\') { fputc('\\',fp); fputc(*p,fp); }
-      else if (*p<32) fprintf(fp,"\\u%04x",*p);
-      else fputc(*p,fp);
-   }
-   fputc('"',fp);
-}
-
-static void json_doubles(FILE *fp, const double *v, size_t n)
-{
-   size_t i; fputc('[',fp);
-   for (i=0;i<n;i++) {
-      if (i) fputc(',',fp);
-      if (isfinite(v[i])) fprintf(fp,"%.17g",v[i]); else fputs("null",fp);
-   }
-   fputc(']',fp);
-}
-
-/* M4a stores only mappings, not inferential statistics. The generator version
-   identifies the current thd_permute enumeration/RNG convention; change it if
-   that convention changes. Replay deliberately compares identities and indices
-   directly, with no hashes of input files or design metadata. */
-#define PLS_PERM_ENGINE "afni-perm-v1"
-#define PLS_PERM_MAX_EXACT 200000
-#define PLS_PERM_MEMORY ((size_t)256*1024*1024)
-typedef struct {
-   int mode, exact_requested, draws, seed, nperm, is_exact;
-   long long group_size;
-   int *rows;
-} PLS_permutations;
-
-/* Parse bounded nonnegative decimal controls without accepting overflow,
-   fractional values, signs or platform-dependent long widths. */
-static int permutation_integer(const char *text, int minimum, const char *name)
-{
-   const unsigned char *p=(const unsigned char *)text;
-   unsigned long value=0;
-   if (!p || !*p) ERROR_exit(PROGRAM ": empty %s",name);
-   for (;*p;p++) {
-      if (*p<'0' || *p>'9' || value>((unsigned long)INT_MAX-(*p-'0'))/10)
-         ERROR_exit(PROGRAM ": %s must be a decimal integer in %d..%d",name,minimum,INT_MAX);
-      value=value*10+(*p-'0');
-   }
-   if (value<(unsigned long)minimum) ERROR_exit(PROGRAM ": %s must be >=%d",name,minimum);
-   return (int)value;
-}
-
-/* Read only the bounded generation header. All remaining bytes, including the
-   header's canonical spelling, are verified against regenerated output below. */
-static void permutation_header(FILE *fp, PLS_permutations *p)
-{
-   char line[256],magic[32],version[32],mode[32],engine[32],kind[32],draws[32],seed[32],extra;
-   if (!fgets(line,sizeof(line),fp) || !strchr(line,'\n') ||
-       sscanf(line,"%31s %31s %31s %31s %31s %31s %31s %c",magic,version,mode,engine,kind,draws,seed,&extra)!=7 ||
-       strcmp(magic,"3dPLS_PERMUTATIONS") || strcmp(version,"1") || strcmp(engine,PLS_PERM_ENGINE) ||
-       (strcmp(mode,"behavior") && strcmp(mode,"task")) || (strcmp(kind,"auto") && strcmp(kind,"exact")))
-      ERROR_exit(PROGRAM ": invalid/unsupported permutation replay header");
-   if ((!strcmp(mode,"task"))!=(p->mode==THD_PLS_TASK))
-      ERROR_exit(PROGRAM ": permutation replay mode differs from current analysis");
-   p->exact_requested=!strcmp(kind,"exact");
-   p->draws=permutation_integer(draws,p->exact_requested?0:1,"recorded draws");
-   p->seed=permutation_integer(seed,0,"recorded seed");
-   if (p->draws==INT_MAX || (p->exact_requested && (p->draws || p->seed)))
-      ERROR_exit(PROGRAM ": invalid permutation replay counts/seed");
-   rewind(fp);
-}
-
-/* Construct the set once, serially, because thd_permute uses process-global
-   drand48 state. Keep row maps immutable for future parallel statistic work.
-   Check peak mapping storage before entering the materializing shared API. */
-static void permutation_build(PLS_permutations *p, const THD_pls_design *d)
-{
-   int nu=p->mode==THD_PLS_BEHAVIOR ? d->nsubject : d->nrow;
-   int *blocks=p->mode==THD_PLS_BEHAVIOR ? d->subject_group : d->row_subject;
-   int count; size_t bytes_per; char err[512];
-   PERM_scheme *scheme=THD_perm_scheme_new(nu);
-   PERM_set *set;
-   if (!scheme || !THD_perm_scheme_set_blocks(scheme,blocks))
-      ERROR_exit(PROGRAM ": cannot construct permutation scheme");
-   scheme->exchange=PERM_EE; scheme->blockmode=PERM_WITHIN_BLOCK;
-   scheme->exact=p->exact_requested; scheme->nperm=p->draws+1; scheme->seed=p->seed;
-   p->group_size=THD_perm_group_size(scheme);
-   if (p->group_size==0 || (p->exact_requested &&
-       (p->group_size<0 || p->group_size>PLS_PERM_MAX_EXACT)))
-      ERROR_exit(PROGRAM ": exact permutation group is invalid or exceeds %d arrangements",PLS_PERM_MAX_EXACT);
-   count=scheme->nperm;
-   if (p->group_size>0 && p->group_size<=PLS_PERM_MAX_EXACT &&
-       (p->exact_requested || count>=p->group_size)) count=(int)p->group_size;
-   /* Bound shared unit indices/signs, expanded rows, and generous per-unit
-      scratch for block lists, validation and the generator. */
-   bytes_per=(size_t)nu*(sizeof(int)+sizeof(signed char))+(size_t)d->nrow*sizeof(int);
-   if ((size_t)nu>PLS_PERM_MEMORY/128 ||
-       (size_t)count>(PLS_PERM_MEMORY-(size_t)nu*128)/bytes_per)
-      ERROR_exit(PROGRAM ": permutation mappings exceed 256 MiB budget; request fewer random draws");
-   set=THD_perm_set_build(scheme); THD_perm_scheme_free(scheme);
-   if (!set || set->nperm!=count) ERROR_exit(PROGRAM ": permutation generator failed/count mismatch");
-   p->nperm=set->nperm; p->is_exact=set->is_exact;
-   if (p->exact_requested && !p->is_exact) ERROR_exit(PROGRAM ": exact permutation request was not fulfilled");
-   p->rows=allocate((size_t)p->nperm*d->nrow,sizeof(int));
-   if (!THD_pls_permutation_rows(d,p->mode,p->nperm,set->perm,p->rows,err,sizeof(err)))
-      ERROR_exit(PROGRAM ": %s",err);
-   THD_perm_set_free(set);
-}
-
-/* One canonical text stream supports both writing and verification. Verification
-   reads bounded chunks and requires byte-for-byte equality, so extra/truncated
-   rows, altered metadata, arbitrary mappings and changed identity order fail. */
-static void permutation_piece(FILE *fp, int verify, const char *text)
-{
-   size_t n=strlen(text); char input[256];
-   if (n>=sizeof(input)) ERROR_exit(PROGRAM ": internal resampling index text overflow");
-   if (verify) {
-      if (fread(input,1,n,fp)!=n || memcmp(input,text,n))
-         ERROR_exit(PROGRAM ": replay differs from recorded generation or current subject/group/condition rows");
-   } else if (fwrite(text,1,n,fp)!=n) ERROR_exit(PROGRAM ": cannot write resampling index file");
-}
-
-/* Percent-encode only token-unsafe bytes (including percent itself). Plain
-   identifiers remain readable; spaces, quotes and UTF-8 bytes round-trip
-   exactly without trusting a second table parser's quoting conventions. */
-static void permutation_label(FILE *fp, int verify, const char *label)
-{
-   const unsigned char *p=(const unsigned char *)label; char token[4];
-   for (;*p;p++) {
-      if ((*p>='a' && *p<='z') || (*p>='A' && *p<='Z') ||
-          (*p>='0' && *p<='9') || *p=='_' || *p=='-' || *p=='.') {
-         token[0]=(char)*p; token[1]=0;
-      } else snprintf(token,sizeof(token),"%%%02X",*p);
-      permutation_piece(fp,verify,token);
-   }
-}
-
-/* Row descriptors are the full design identity, not a file-content checksum.
-   Original row order is intentional: reorder the table and replay must fail.
-   Source-row indices and arrangement identifiers in the file are one-based. */
-static void permutation_text(FILE *fp, int verify, const PLS_permutations *p,
-   const THD_pls_design *d, const THD_sampleset *ss, char **groups, char **conditions)
-{
-   int i,j; char line[256];
-   snprintf(line,sizeof(line),"3dPLS_PERMUTATIONS 1 %s %s %s %d %d\n",
-            p->mode==THD_PLS_TASK?"task":"behavior",PLS_PERM_ENGINE,
-            p->exact_requested?"exact":"auto",p->draws,p->seed);
-   permutation_piece(fp,verify,line);
-   snprintf(line,sizeof(line),"dimensions %d %d %d %d\nsampling %s %d %lld\n",
-            d->nrow,d->nsubject,d->ngroup,d->ncondition,p->is_exact?"exact":"monte_carlo",p->nperm,p->group_size);
-   permutation_piece(fp,verify,line);
-   permutation_piece(fp,verify,"direction destination_to_source\nlabels percent_encoded_utf8\n");
-   for (i=0;i<d->nrow;i++) {
-      int cell=d->row_cell[i];
-      snprintf(line,sizeof(line),"row %d ",i+1); permutation_piece(fp,verify,line);
-      permutation_label(fp,verify,ss->subject_label[d->row_subject[i]]); permutation_piece(fp,verify," ");
-      permutation_label(fp,verify,groups[cell/d->ncondition]); permutation_piece(fp,verify," ");
-      permutation_label(fp,verify,conditions[cell%d->ncondition]); permutation_piece(fp,verify,"\n");
-   }
-   for (i=0;i<p->nperm;i++) {
-      snprintf(line,sizeof(line),"map %d",i+1); permutation_piece(fp,verify,line);
-      for (j=0;j<d->nrow;j++) {
-         snprintf(line,sizeof(line)," %d",p->rows[(size_t)i*d->nrow+j]+1); permutation_piece(fp,verify,line);
-      }
-      permutation_piece(fp,verify,"\n");
-   }
-   permutation_piece(fp,verify,"end\n");
-   if (verify && (fgetc(fp)!=EOF || ferror(fp))) ERROR_exit(PROGRAM ": trailing/unreadable permutation replay data");
 }
 
 #define PLS_BOOT_ENGINE "afni-bootstrap-v1"
@@ -1029,112 +854,151 @@ typedef struct {
    seeded levels; inner sources address destination slots in each outer draw. */
 static void bootstrap_header(FILE *fp, PLS_bootstraps *b)
 {
-   char line[256],magic[32],version[32],mode[32],engine[32],draws[32],seed[32],inner[32],iseed[32],extra;
+   char line[256], magic[32], version[32], mode[32], engine[32], draws[32], seed[32], inner[32],
+       iseed[32], extra;
    int nested;
-   if (!fgets(line,sizeof(line),fp) || !strchr(line,'\n') ||
-       sscanf(line,"%31s %31s",magic,version)!=2 || strcmp(magic,"3dPLS_BOOTSTRAPS") ||
-       (strcmp(version,"1") && strcmp(version,"2")))
+   if (!fgets(line, sizeof(line), fp) || !strchr(line, '\n') ||
+       sscanf(line, "%31s %31s", magic, version) != 2 || strcmp(magic, "3dPLS_BOOTSTRAPS") ||
+       (strcmp(version, "1") && strcmp(version, "2")))
       ERROR_exit(PROGRAM ": invalid/unsupported bootstrap replay header");
-   nested=!strcmp(version,"2");
-   if ((!nested && sscanf(line,"%31s %31s %31s %31s %31s %31s %c",magic,version,mode,engine,draws,seed,&extra)!=6) ||
-       (nested && sscanf(line,"%31s %31s %31s %31s %31s %31s %31s %31s %c",magic,version,mode,engine,draws,seed,inner,iseed,&extra)!=8) ||
-       strcmp(engine,nested?PLS_NESTED_ENGINE:PLS_BOOT_ENGINE) ||
-       (strcmp(mode,"behavior") && strcmp(mode,"task")))
+   nested = !strcmp(version, "2");
+   if ((!nested && sscanf(line, "%31s %31s %31s %31s %31s %31s %c", magic, version, mode, engine,
+                          draws, seed, &extra) != 6) ||
+       (nested && sscanf(line, "%31s %31s %31s %31s %31s %31s %31s %31s %c", magic, version, mode,
+                         engine, draws, seed, inner, iseed, &extra) != 8) ||
+       strcmp(engine, nested ? PLS_NESTED_ENGINE : PLS_BOOT_ENGINE) ||
+       (strcmp(mode, "behavior") && strcmp(mode, "task")))
       ERROR_exit(PROGRAM ": invalid/unsupported bootstrap replay header");
-   if ((!strcmp(mode,"task"))!=(b->mode==THD_PLS_TASK)) ERROR_exit(PROGRAM ": bootstrap replay mode differs");
-   b->draws=permutation_integer(draws,2,"bootstrap draws");
-   b->seed=permutation_integer(seed,0,"bootstrap seed");
+   if ((!strcmp(mode, "task")) != (b->mode == THD_PLS_TASK))
+      ERROR_exit(PROGRAM ": bootstrap replay mode differs");
+   b->draws = THD_mva_decimal_integer(draws, 2, "bootstrap draws");
+   b->seed = THD_mva_decimal_integer(seed, 0, "bootstrap seed");
    if (nested) {
-      b->inner_draws=permutation_integer(inner,2,"inner draws");
-      b->inner_seed=permutation_integer(iseed,0,"inner seed");
-      if (b->inner_seed!=(int)(((unsigned)b->seed^PLS_NESTED_SEED_XOR)%2147483647u))
+      b->inner_draws = THD_mva_decimal_integer(inner, 2, "inner draws");
+      b->inner_seed = THD_mva_decimal_integer(iseed, 0, "inner seed");
+      if (b->inner_seed != (int)(((unsigned)b->seed ^ PLS_NESTED_SEED_XOR) % 2147483647u))
          ERROR_exit(PROGRAM ": nested bootstrap seed stream mismatch");
    }
    rewind(fp);
 }
 
+/* Generate paired subject maps within groups, bounding outer/inner storage. */
 static void bootstrap_build(PLS_bootstraps *b, const THD_pls_design *d)
 {
-   size_t scratch,draws=(size_t)b->draws;
+   size_t scratch, draws = (size_t)b->draws;
    if (b->inner_draws) {
-      if (draws>INT_MAX/(size_t)b->inner_draws) ERROR_exit(PROGRAM ": nested draw count overflow");
-      draws*=1+(size_t)b->inner_draws;
+      if (draws > INT_MAX / (size_t)b->inner_draws)
+         ERROR_exit(PROGRAM ": nested draw count overflow");
+      draws *= 1 + (size_t)b->inner_draws;
    }
-   if ((size_t)d->nsubject>PLS_PERM_MEMORY/128 || (size_t)d->nrow>PLS_PERM_MEMORY/sizeof(int))
+   if ((size_t)d->nsubject > THD_MVA_PERM_MEMORY / 128 ||
+       (size_t)d->nrow > THD_MVA_PERM_MEMORY / sizeof(int))
       ERROR_exit(PROGRAM ": bootstrap design exceeds mapping budget");
-   scratch=(size_t)d->nsubject*128+(size_t)d->nrow*sizeof(int);
-   if (scratch>=PLS_PERM_MEMORY ||
-       draws>(PLS_PERM_MEMORY-scratch)/sizeof(int)/(size_t)d->nsubject)
+   scratch = (size_t)d->nsubject * 128 + (size_t)d->nrow * sizeof(int);
+   if (scratch >= THD_MVA_PERM_MEMORY ||
+       draws > (THD_MVA_PERM_MEMORY - scratch) / sizeof(int) / (size_t)d->nsubject)
       ERROR_exit(PROGRAM ": bootstrap mappings exceed 256 MiB budget; request fewer draws");
-   b->set=THD_resample_set_build_stratified(d->nsubject,b->draws,b->seed,d->subject_group);
-   if (!b->set || b->set->nresample!=b->draws || b->set->nobs!=d->nsubject)
+   b->set = THD_resample_set_build_stratified(d->nsubject, b->draws, b->seed, d->subject_group);
+   if (!b->set || b->set->nresample != b->draws || b->set->nobs != d->nsubject)
       ERROR_exit(PROGRAM ": bootstrap generator failed/count mismatch");
    if (b->inner_draws) {
-      b->inner_set=THD_resample_set_build_stratified(d->nsubject,b->draws*b->inner_draws,b->inner_seed,d->subject_group);
-      if (!b->inner_set) ERROR_exit(PROGRAM ": inner bootstrap generator failed");
+      b->inner_set = THD_resample_set_build_stratified(d->nsubject, b->draws * b->inner_draws,
+                                                       b->inner_seed, d->subject_group);
+      if (!b->inner_set)
+         ERROR_exit(PROGRAM ": inner bootstrap generator failed");
    }
 }
 
 /* Both explicit subject and original-row identities are serialized, without
    input hashes. Regeneration plus bytewise comparison rejects hand-edited
    mappings, reordered designs, truncation and arbitrary sampling claims. */
-static void bootstrap_text(FILE *fp, int verify, const PLS_bootstraps *b,
-   const THD_pls_design *d, const THD_sampleset *ss, char **groups, char **conditions)
+static void bootstrap_text(FILE *fp, int verify, const PLS_bootstraps *b, const THD_pls_design *d,
+                           const THD_sampleset *ss, char **groups, char **conditions)
 {
-   int i,j,*rows=allocate(d->nrow,sizeof(int)); char line[256],err[512];
+   int i, j, *rows = THD_mva_allocate(d->nrow, sizeof(int));
+   char line[256], err[512];
    if (b->inner_draws)
-      snprintf(line,sizeof(line),"3dPLS_BOOTSTRAPS 2 %s %s %d %d %d %d\n",
-         b->mode==THD_PLS_TASK?"task":"behavior",PLS_NESTED_ENGINE,b->draws,b->seed,b->inner_draws,b->inner_seed);
-   else snprintf(line,sizeof(line),"3dPLS_BOOTSTRAPS 1 %s %s %d %d\n",
-      b->mode==THD_PLS_TASK?"task":"behavior",PLS_BOOT_ENGINE,b->draws,b->seed);
-   permutation_piece(fp,verify,line);
-   snprintf(line,sizeof(line),"dimensions %d %d %d %d\n",d->nrow,d->nsubject,d->ngroup,d->ncondition);
-   permutation_piece(fp,verify,line);
-   permutation_piece(fp,verify,"sampling stratified_subject_with_replacement\ndirection destination_to_source\nlabels percent_encoded_utf8\n");
-   for (i=0;i<d->nsubject;i++) {
-      snprintf(line,sizeof(line),"subject %d ",i+1); permutation_piece(fp,verify,line);
-      permutation_label(fp,verify,ss->subject_label[i]); permutation_piece(fp,verify," ");
-      permutation_label(fp,verify,groups[d->subject_group[i]]); permutation_piece(fp,verify,"\n");
+      snprintf(line, sizeof(line), "3dPLS_BOOTSTRAPS 2 %s %s %d %d %d %d\n",
+               b->mode == THD_PLS_TASK ? "task" : "behavior", PLS_NESTED_ENGINE, b->draws, b->seed,
+               b->inner_draws, b->inner_seed);
+   else
+      snprintf(line, sizeof(line), "3dPLS_BOOTSTRAPS 1 %s %s %d %d\n",
+               b->mode == THD_PLS_TASK ? "task" : "behavior", PLS_BOOT_ENGINE, b->draws, b->seed);
+   THD_mva_permutation_piece(fp, verify, line);
+   snprintf(line, sizeof(line), "dimensions %d %d %d %d\n", d->nrow, d->nsubject, d->ngroup,
+            d->ncondition);
+   THD_mva_permutation_piece(fp, verify, line);
+   THD_mva_permutation_piece(fp, verify,
+                     "sampling stratified_subject_with_replacement\ndirection "
+                     "destination_to_source\nlabels percent_encoded_utf8\n");
+   for (i = 0; i < d->nsubject; i++) {
+      snprintf(line, sizeof(line), "subject %d ", i + 1);
+      THD_mva_permutation_piece(fp, verify, line);
+      THD_mva_permutation_label(fp, verify, ss->subject_label[i]);
+      THD_mva_permutation_piece(fp, verify, " ");
+      THD_mva_permutation_label(fp, verify, groups[d->subject_group[i]]);
+      THD_mva_permutation_piece(fp, verify, "\n");
    }
-   for (i=0;i<d->nrow;i++) {
-      int cell=d->row_cell[i];
-      snprintf(line,sizeof(line),"row %d ",i+1); permutation_piece(fp,verify,line);
-      permutation_label(fp,verify,ss->subject_label[d->row_subject[i]]); permutation_piece(fp,verify," ");
-      permutation_label(fp,verify,groups[cell/d->ncondition]); permutation_piece(fp,verify," ");
-      permutation_label(fp,verify,conditions[cell%d->ncondition]); permutation_piece(fp,verify,"\n");
+   for (i = 0; i < d->nrow; i++) {
+      int cell = d->row_cell[i];
+      snprintf(line, sizeof(line), "row %d ", i + 1);
+      THD_mva_permutation_piece(fp, verify, line);
+      THD_mva_permutation_label(fp, verify, ss->subject_label[d->row_subject[i]]);
+      THD_mva_permutation_piece(fp, verify, " ");
+      THD_mva_permutation_label(fp, verify, groups[cell / d->ncondition]);
+      THD_mva_permutation_piece(fp, verify, " ");
+      THD_mva_permutation_label(fp, verify, conditions[cell % d->ncondition]);
+      THD_mva_permutation_piece(fp, verify, "\n");
    }
-   for (i=0;i<b->draws;i++) {
-      const int *subjects=b->set->index+(size_t)i*d->nsubject;
-      if (!THD_pls_bootstrap_rows(d,1,subjects,rows,err,sizeof(err))) ERROR_exit(PROGRAM ": %s",err);
-      snprintf(line,sizeof(line),"draw %d",i+1); permutation_piece(fp,verify,line);
-      for (j=0;j<d->nsubject;j++) { snprintf(line,sizeof(line)," %d",subjects[j]+1); permutation_piece(fp,verify,line); }
-      snprintf(line,sizeof(line),"\nmap %d",i+1); permutation_piece(fp,verify,line);
-      for (j=0;j<d->nrow;j++) { snprintf(line,sizeof(line)," %d",rows[j]+1); permutation_piece(fp,verify,line); }
-      permutation_piece(fp,verify,"\n");
+   for (i = 0; i < b->draws; i++) {
+      const int *subjects = b->set->index + (size_t)i * d->nsubject;
+      if (!THD_pls_bootstrap_rows(d, 1, subjects, rows, err, sizeof(err)))
+         ERROR_exit(PROGRAM ": %s", err);
+      snprintf(line, sizeof(line), "draw %d", i + 1);
+      THD_mva_permutation_piece(fp, verify, line);
+      for (j = 0; j < d->nsubject; j++) {
+         snprintf(line, sizeof(line), " %d", subjects[j] + 1);
+         THD_mva_permutation_piece(fp, verify, line);
+      }
+      snprintf(line, sizeof(line), "\nmap %d", i + 1);
+      THD_mva_permutation_piece(fp, verify, line);
+      for (j = 0; j < d->nrow; j++) {
+         snprintf(line, sizeof(line), " %d", rows[j] + 1);
+         THD_mva_permutation_piece(fp, verify, line);
+      }
+      THD_mva_permutation_piece(fp, verify, "\n");
    }
    if (b->inner_draws) {
-      permutation_piece(fp,verify,"inner_direction destination_to_outer_position\n");
-      for (i=0;i<b->inner_set->nresample;i++) {
-         snprintf(line,sizeof(line),"inner %d %d",i/b->inner_draws+1,i%b->inner_draws+1);
-         permutation_piece(fp,verify,line);
-         for (j=0;j<d->nsubject;j++) {
-            snprintf(line,sizeof(line)," %d",b->inner_set->index[(size_t)i*d->nsubject+j]+1);
-            permutation_piece(fp,verify,line);
+      THD_mva_permutation_piece(fp, verify, "inner_direction destination_to_outer_position\n");
+      for (i = 0; i < b->inner_set->nresample; i++) {
+         snprintf(line, sizeof(line), "inner %d %d", i / b->inner_draws + 1,
+                  i % b->inner_draws + 1);
+         THD_mva_permutation_piece(fp, verify, line);
+         for (j = 0; j < d->nsubject; j++) {
+            snprintf(line, sizeof(line), " %d",
+                     b->inner_set->index[(size_t)i * d->nsubject + j] + 1);
+            THD_mva_permutation_piece(fp, verify, line);
          }
-         permutation_piece(fp,verify,"\n");
+         THD_mva_permutation_piece(fp, verify, "\n");
       }
    }
-   permutation_piece(fp,verify,"end\n"); free(rows);
-   if (verify && (fgetc(fp)!=EOF || ferror(fp))) ERROR_exit(PROGRAM ": trailing/unreadable bootstrap replay data");
+   THD_mva_permutation_piece(fp, verify, "end\n");
+   free(rows);
+   if (verify && (fgetc(fp) != EOF || ferror(fp)))
+      ERROR_exit(PROGRAM ": trailing/unreadable bootstrap replay data");
 }
 
+/* Parse an optional bootstrap tolerance while preserving its documented range. */
 static double bootstrap_tolerance(const char *text, double fallback, const char *name)
 {
-   double value; char *end;
-   if (!text) return fallback;
-   errno=0; value=strtod(text,&end);
-   if (errno || end==text || *end || !isfinite(value) || value<0 || value>=1)
-      ERROR_exit(PROGRAM ": %s must be finite in [0,1)",name);
+   double value;
+   char *end;
+   if (!text)
+      return fallback;
+   errno = 0;
+   value = strtod(text, &end);
+   if (errno || end == text || *end || !isfinite(value) || value < 0 || value >= 1)
+      ERROR_exit(PROGRAM ": %s must be finite in [0,1)", name);
    return value;
 }
 
@@ -1144,267 +1008,410 @@ static double bootstrap_tolerance(const char *text, double fallback, const char 
 static float bootstrap_float(double value)
 {
    float out;
-   if (!isfinite(value)) return 0;
-   if (fabs(value)>FLT_MAX) ERROR_exit(PROGRAM ": bootstrap value exceeds float output range");
-   out=(float)value;
-   if (value && !out) ERROR_exit(PROGRAM ": bootstrap value underflows float output range");
+   if (!isfinite(value))
+      return 0;
+   if (fabs(value) > FLT_MAX)
+      ERROR_exit(PROGRAM ": bootstrap value exceeds float output range");
+   out = (float)value;
+   if (value && !out)
+      ERROR_exit(PROGRAM ": bootstrap value underflows float output range");
    return out;
-}
-
-/* Compare prospective paths through their existing parent directories, so
-   ./name and absolute/symlinked-directory aliases cannot evade preflight. */
-static int same_output(const char *a, const char *b)
-{
-   char *ac=strdup(a),*bc=strdup(b),*as,*bs,*ad,*bd;
-   char ar[PATH_MAX],br[PATH_MAX]; int same;
-   if (!ac || !bc) ERROR_exit(PROGRAM ": cannot allocate output path check");
-   as=strrchr(ac,'/'); bs=strrchr(bc,'/');
-   ad=as?ac:"."; bd=bs?bc:".";
-   if (as) { *as++=0; if (!*ac) ad="/"; } else as=ac;
-   if (bs) { *bs++=0; if (!*bc) bd="/"; } else bs=bc;
-   same=!strcmp(a,b) || (!strcmp(as,bs) && realpath(ad,ar) && realpath(bd,br) && !strcmp(ar,br));
-   free(ac); free(bc); return same;
 }
 
 /* Save algorithm choices, strict validity policy and all diagnostic counts.
    BSRs are descriptive stability summaries, never voxelwise z/p statistics. */
-static void bootstrap_provenance(FILE *fp, const PLS_bootstraps *b,
-   const THD_pls_bootstrap *r, const char *load, const char *save)
+static void bootstrap_provenance(FILE *fp, const PLS_bootstraps *b, const THD_pls_bootstrap *r,
+                                 const char *load, const char *save)
 {
    int j;
-   if (!r) { fputs("null",fp); return; }
-   fprintf(fp,"{\"engine\":\"%s\",\"draws\":%d,\"seed\":%d,\"identity_inserted\":false,"
-      "\"unit\":\"subject_within_group\",\"paired_X_Y\":true,\"load\":",PLS_BOOT_ENGINE,b->draws,b->seed);
-   if (load) json_string(fp,load); else fputs("null",fp);
-   fputs(",\"save\":",fp); if (save) json_string(fp,save); else fputs("null",fp);
-   fprintf(fp,",\"gap_tolerance\":%.17g,\"match_tolerance\":%.17g,"
-      "\"alignment\":\"optimal_absolute_joint_U_V_cosine_with_joint_sign\","
-      "\"salience\":\"unit_V\",\"sd_denominator\":\"B-1\","
-      "\"y_intervals\":{\"salience\":\"unit_U\",\"level\":0.95,",b->gap_tol,b->match_tol);
+   if (!r) {
+      fputs("null", fp);
+      return;
+   }
+   fprintf(fp,
+           "{\"engine\":\"%s\",\"draws\":%d,\"seed\":%d,\"identity_inserted\":false,"
+           "\"unit\":\"subject_within_group\",\"paired_X_Y\":true,\"load\":",
+           PLS_BOOT_ENGINE, b->draws, b->seed);
+   if (load)
+      THD_mva_json_string(fp, load);
+   else
+      fputs("null", fp);
+   fputs(",\"save\":", fp);
+   if (save)
+      THD_mva_json_string(fp, save);
+   else
+      fputs("null", fp);
+   fprintf(fp,
+           ",\"gap_tolerance\":%.17g,\"match_tolerance\":%.17g,"
+           "\"alignment\":\"optimal_absolute_joint_U_V_cosine_with_joint_sign\","
+           "\"salience\":\"unit_V\",\"sd_denominator\":\"B-1\","
+           "\"y_intervals\":{\"salience\":\"unit_U\",\"level\":0.95,",
+           b->gap_tol, b->match_tol);
    if (r->ninner) {
       fputs("\"method\":\"nested_cone_projection_linear_type7\","
-         "\"scope\":\"coordinates_within_one_U_mode\",\"cosine_threshold\":",fp);
-      json_doubles(fp,r->u_cosine,r->k);
-      fputs(",\"calibrated_level\":",fp); json_doubles(fp,r->calibrated_level,r->k);
-      fprintf(fp,",\"inner_draws_per_outer\":%d,\"inner_seed\":%d,\"inner_engine\":\"%s\","
-         "\"inner_index_direction\":\"destination_to_outer_position\","
-         "\"policy\":\"all_outer_and_inner_fits_valid_per_mode_no_redraw\","
-         "\"undefined\":\"NaN_bounds_valid_0\",\"numerical_flags\":[",r->ninner,b->inner_seed,PLS_NESTED_ENGINE);
-      for (j=0;j<r->k;j++) fprintf(fp,"%s%d",j?",":"",r->u_flags[j]);
-      fputs("],\"tail_unresolved\":[",fp);
-      for (j=0;j<r->k;j++) fprintf(fp,"%s%d",j?",":"",r->tail_unresolved[j]);
-      fputs("],\"tail_policy\":\"no_clipping_or_extrapolation_not_assessed_if_numerically_invalid\","
-         "\"sample_storage_cap_MiB\":256,"
-         "\"coverage\":\"research_m5_nested_cone_v1_first_two_population_modes_only\"},",fp);
-   } else
-   if (r->interval_method==THD_PLS_INTERVAL_CONE) {
+            "\"scope\":\"coordinates_within_one_U_mode\",\"cosine_threshold\":",
+            fp);
+      THD_mva_json_doubles(fp, r->u_cosine, r->k);
+      fputs(",\"calibrated_level\":", fp);
+      THD_mva_json_doubles(fp, r->calibrated_level, r->k);
+      fprintf(fp,
+              ",\"inner_draws_per_outer\":%d,\"inner_seed\":%d,\"inner_engine\":\"%s\","
+              "\"inner_index_direction\":\"destination_to_outer_position\","
+              "\"policy\":\"all_outer_and_inner_fits_valid_per_mode_no_redraw\","
+              "\"undefined\":\"NaN_bounds_valid_0\",\"numerical_flags\":[",
+              r->ninner, b->inner_seed, PLS_NESTED_ENGINE);
+      for (j = 0; j < r->k; j++)
+         fprintf(fp, "%s%d", j ? "," : "", r->u_flags[j]);
+      fputs("],\"tail_unresolved\":[", fp);
+      for (j = 0; j < r->k; j++)
+         fprintf(fp, "%s%d", j ? "," : "", r->tail_unresolved[j]);
+      fputs(
+          "],\"tail_policy\":\"no_clipping_or_extrapolation_not_assessed_if_numerically_invalid\","
+          "\"sample_storage_cap_MiB\":256,"
+          "\"coverage\":\"research_m5_nested_cone_v1_first_two_population_modes_only\"},",
+          fp);
+   } else if (r->interval_method == THD_PLS_INTERVAL_CONE) {
       fputs("\"probabilities\":[0.05],\"method\":\"cone_projection_linear_type7\","
-         "\"scope\":\"coordinates_within_one_U_mode\",\"cosine_threshold\":",fp);
-      json_doubles(fp,r->u_cosine,r->k);
+            "\"scope\":\"coordinates_within_one_U_mode\",\"cosine_threshold\":",
+            fp);
+      THD_mva_json_doubles(fp, r->u_cosine, r->k);
       fputs(",\"policy\":\"all_draws_valid_per_mode_no_redraw\","
-         "\"undefined\":\"NaN_bounds_valid_0\",\"constant_identified\":\"unchanged_whole_vector_zero_width\","
-         "\"sample_storage_cap_MiB\":256,\"coverage\":\"failed_m5_cone_gaussian_v1\"},",fp);
-   } else fputs("\"probabilities\":[0.025,0.975],"
-      "\"method\":\"percentile_linear_type7\",\"scope\":\"pointwise\",\"policy\":\"all_draws_valid_per_mode_no_redraw\","
-      "\"undefined\":\"NaN_bounds_valid_0\",\"constant_identified\":\"valid_zero_width\","
-      "\"sample_storage_cap_MiB\":256,\"coverage\":\"failed_m5_gaussian_v1\"},",fp);
+            "\"undefined\":\"NaN_bounds_valid_0\",\"constant_identified\":\"unchanged_whole_vector_"
+            "zero_width\","
+            "\"sample_storage_cap_MiB\":256,\"coverage\":\"failed_m5_cone_gaussian_v1\"},",
+            fp);
+   } else
+      fputs("\"probabilities\":[0.025,0.975],"
+            "\"method\":\"percentile_linear_type7\",\"scope\":\"pointwise\",\"policy\":\"all_draws_"
+            "valid_per_mode_no_redraw\","
+            "\"undefined\":\"NaN_bounds_valid_0\",\"constant_identified\":\"valid_zero_width\","
+            "\"sample_storage_cap_MiB\":256,\"coverage\":\"failed_m5_gaussian_v1\"},",
+            fp);
    fprintf(fp,
-      "\"policy\":\"all_draws_valid_per_mode_no_redraw\",\"coverage\":\"not_validated\","
-      "\"maps_undefined\":\"zero_where_bsr_valid_is_zero\",\"statistic_codes\":false,"
-      "\"refit_counts\":[%d,%d,%d,%d],\"refit_status_order\":[\"ok\",\"constant_X\",\"constant_Y\",\"rank_loss\"],"
-      "\"mode_flags\":[",r->refit_count[0],r->refit_count[1],r->refit_count[2],r->refit_count[3]);
-   for (j=0;j<r->k;j++) fprintf(fp,"%s%d",j?",":"",r->mode_flags[j]);
-   fputs("],\"mode_counts\":[",fp);
-   for (j=0;j<r->k;j++) fprintf(fp,"%s%d",j?",":"",r->mode_count[j]);
-   fprintf(fp,"],\"flag_bits\":{\"reference_gap\":1,\"draw_gap\":2,\"ambiguous_match\":4,\"refit_degeneracy\":8},"
-      "\"subspace_valid_draws\":%d,\"subspace_scope\":\"full_retained_space_conditional_on_valid_draws\","
-      "\"subspace_U_V\":",r->subspace_count);
-   { double overlap[]={r->subspace_u,r->subspace_v}; json_doubles(fp,overlap,2); }
-   fputc('}',fp);
+           "\"policy\":\"all_draws_valid_per_mode_no_redraw\",\"coverage\":\"not_validated\","
+           "\"maps_undefined\":\"zero_where_bsr_valid_is_zero\",\"statistic_codes\":false,"
+           "\"refit_counts\":[%d,%d,%d,%d],\"refit_status_order\":[\"ok\",\"constant_X\","
+           "\"constant_Y\",\"rank_loss\"],"
+           "\"mode_flags\":[",
+           r->refit_count[0], r->refit_count[1], r->refit_count[2], r->refit_count[3]);
+   for (j = 0; j < r->k; j++)
+      fprintf(fp, "%s%d", j ? "," : "", r->mode_flags[j]);
+   fputs("],\"mode_counts\":[", fp);
+   for (j = 0; j < r->k; j++)
+      fprintf(fp, "%s%d", j ? "," : "", r->mode_count[j]);
+   fprintf(fp,
+           "],\"flag_bits\":{\"reference_gap\":1,\"draw_gap\":2,\"ambiguous_match\":4,\"refit_"
+           "degeneracy\":8},"
+           "\"subspace_valid_draws\":%d,\"subspace_scope\":\"full_retained_space_conditional_on_"
+           "valid_draws\","
+           "\"subspace_U_V\":",
+           r->subspace_count);
+   {
+      double overlap[] = {r->subspace_u, r->subspace_v};
+      THD_mva_json_doubles(fp, overlap, 2);
+   }
+   fputc('}', fp);
 }
 
 /* Explicit subject partitions, fixed before fitting. Each owned fold model
    learns all data-dependent state from its training subjects only. */
 typedef struct {
    int split, nfold, *row_fold, *subject_fold, *ntest, **rows, **flags;
-   char **labels; const char *column;
+   char **labels;
+   const char *column;
    THD_pls_model **fit;
    double **xs, **ys;
+   /* Held-out metrics use cell-major (behavior) or contrast/group-major (task)
+      rows, each with the fold's active LV stride. */
+   double **metric, *u_cosine, *v_cosine;
+   int **metric_count, **metric_valid;
    THD_pls_alignment *alignment;
 } PLS_evaluation;
 
+/* Release fold models, projected scores, labels and optional split-half alignment. */
 static void evaluation_free(PLS_evaluation *e)
 {
    int f;
-   if (!e) return;
-   for (f=0;f<e->nfold;f++) {
-      THD_pls_free(e->fit[f]); free(e->rows[f]); free(e->xs[f]); free(e->ys[f]); free(e->flags[f]);
+   if (!e)
+      return;
+   for (f = 0; f < e->nfold; f++) {
+      THD_pls_free(e->fit[f]);
+      free(e->rows[f]);
+      free(e->xs[f]);
+      free(e->ys[f]);
+      free(e->flags[f]);
+      if (e->metric)
+         free(e->metric[f]);
+      if (e->metric_count)
+         free(e->metric_count[f]);
+      if (e->metric_valid)
+         free(e->metric_valid[f]);
    }
    THD_pls_alignment_free(e->alignment);
-   THD_sampleset_free_levels(e->labels,e->nfold);
-   free(e->row_fold); free(e->subject_fold); free(e->ntest); free(e->rows);
-   free(e->fit); free(e->xs); free(e->ys); free(e->flags); free(e);
+   THD_sampleset_free_levels(e->labels, e->nfold);
+   free(e->row_fold);
+   free(e->subject_fold);
+   free(e->ntest);
+   free(e->rows);
+   free(e->fit);
+   free(e->xs);
+   free(e->ys);
+   free(e->flags);
+   free(e->metric);
+   free(e->metric_count);
+   free(e->metric_valid);
+   free(e->u_cosine);
+   free(e->v_cosine);
+   free(e);
 }
 
 /* Complete profiles must share a partition. Split halves fit their own
    subjects; CV trains on the complement and projects only the excluded fold. */
 static PLS_evaluation *evaluation_fit(const THD_sampleset *ss, const THD_pls_design *d,
-   const char *column, int split, int mode, int normalization, const float *x,
-   int p, const float *y, int q, double tol)
+                                      const char *column, int split, int mode, int normalization,
+                                      const float *x, int p, const float *y, int q, double tol)
 {
-   PLS_evaluation *e=allocate(1,sizeof(*e));
-   unsigned char *selected=allocate(d->nsubject,1);
-   int f,i,j,s,n; char err[512];
-   e->split=split; e->column=column;
-   if (!THD_sampleset_encode_column(ss,column,&e->row_fold,&e->labels,&e->nfold,err,sizeof(err))) ERROR_exit(PROGRAM ": %s",err);
-   if (e->nfold<2 || (split && e->nfold!=2)) ERROR_exit(PROGRAM ": evaluation requires %s",split?"exactly two half labels":"at least two fold labels");
-   e->subject_fold=allocate(d->nsubject,sizeof(int));
-   for (s=0;s<d->nsubject;s++) e->subject_fold[s]=-1;
-   for (i=0;i<d->nrow;i++) {
-      s=d->row_subject[i];
-      if (e->subject_fold[s]>=0 && e->subject_fold[s]!=e->row_fold[i]) ERROR_exit(PROGRAM ": subject %s crosses evaluation partitions",ss->subject_label[s]);
-      e->subject_fold[s]=e->row_fold[i];
-   }
-   e->flags=allocate(e->nfold,sizeof(*e->flags));
-   e->fit=allocate(e->nfold,sizeof(*e->fit)); e->ntest=allocate(e->nfold,sizeof(int));
-   e->rows=allocate(e->nfold,sizeof(*e->rows));
-   e->xs=allocate(e->nfold,sizeof(*e->xs)); e->ys=allocate(e->nfold,sizeof(*e->ys));
-   for (f=0;f<e->nfold;f++) {
-      for (s=0;s<d->nsubject;s++) selected[s]=split?(e->subject_fold[s]==f):(e->subject_fold[s]!=f);
-      e->fit[f]=THD_pls_subject_fit(d,mode,normalization,x,p,y,q,tol,selected,err,sizeof(err));
-      if (!e->fit[f]) ERROR_exit(PROGRAM ": evaluation partition %s: %s",e->labels[f],err);
-      if(e->fit[f]->svd->rank) {
-         const THD_svd *sv=e->fit[f]->svd;
-         e->flags[f]=allocate(sv->rank,sizeof(int));
-         for(i=0;i<sv->rank;i++) for(j=0;j<sv->r;j++)
-            if(i!=j && fabs(sv->s[i]-sv->s[j])<=THD_PLS_ALIGN_GAP_TOL*sv->s[0]) e->flags[f][i]=THD_PLS_ALIGN_REFERENCE_GAP;
+   PLS_evaluation *e = THD_mva_allocate(1, sizeof(*e));
+   unsigned char *selected = THD_mva_allocate(d->nsubject, 1);
+   int f, i, j, s, n;
+   char err[512];
+   e->split = split;
+   e->column = column;
+   if (!THD_sampleset_subject_partition(ss, column, &e->row_fold, &e->subject_fold, &e->labels,
+                                        &e->nfold, err, sizeof(err)))
+      ERROR_exit(PROGRAM ": %s", err);
+   if (e->nfold < 2 || (split && e->nfold != 2))
+      ERROR_exit(PROGRAM ": evaluation requires %s",
+                 split ? "exactly two half labels" : "at least two fold labels");
+   e->flags = THD_mva_allocate(e->nfold, sizeof(*e->flags));
+   e->fit = THD_mva_allocate(e->nfold, sizeof(*e->fit));
+   e->ntest = THD_mva_allocate(e->nfold, sizeof(int));
+   e->rows = THD_mva_allocate(e->nfold, sizeof(*e->rows));
+   e->xs = THD_mva_allocate(e->nfold, sizeof(*e->xs));
+   e->ys = THD_mva_allocate(e->nfold, sizeof(*e->ys));
+   for (f = 0; f < e->nfold; f++) {
+      for (s = 0; s < d->nsubject; s++)
+         selected[s] = split ? (e->subject_fold[s] == f) : (e->subject_fold[s] != f);
+      e->fit[f] =
+          THD_pls_subject_fit(d, mode, normalization, x, p, y, q, tol, selected, err, sizeof(err));
+      if (!e->fit[f])
+         ERROR_exit(PROGRAM ": evaluation partition %s: %s", e->labels[f], err);
+      if (e->fit[f]->svd->rank) {
+         const THD_svd *sv = e->fit[f]->svd;
+         e->flags[f] = THD_mva_allocate(sv->rank, sizeof(int));
+         THD_pls_reference_flags(sv, THD_PLS_ALIGN_GAP_TOL, e->flags[f]);
       }
-      for (i=0;i<d->nrow;i++) if (e->row_fold[i]==f) e->ntest[f]++;
-      n=e->ntest[f]; e->rows[f]=allocate(n,sizeof(int));
-      for (i=j=0;i<d->nrow;i++) if (e->row_fold[i]==f) e->rows[f][j++]=i;
+      for (i = 0; i < d->nrow; i++)
+         if (e->row_fold[i] == f)
+            e->ntest[f]++;
+      n = e->ntest[f];
+      e->rows[f] = THD_mva_allocate(n, sizeof(int));
+      for (i = j = 0; i < d->nrow; i++)
+         if (e->row_fold[i] == f)
+            e->rows[f][j++] = i;
       if (!split && e->fit[f]->svd->rank) {
-         int k=e->fit[f]->svd->rank,*cell=allocate(n,sizeof(int));
-         float *tx=allocate((size_t)n*p,sizeof(float)),*ty=y?allocate((size_t)n*q,sizeof(float)):NULL;
-         e->xs[f]=allocate((size_t)n*k,sizeof(double)); if(y)e->ys[f]=allocate((size_t)n*k,sizeof(double));
-         for (i=0;i<n;i++) {
-            int row=e->rows[f][i]; cell[i]=d->row_cell[row];
-            for(j=0;j<p;j++)tx[(size_t)i*p+j]=x[(size_t)row*p+j];
-            if(y)for(j=0;j<q;j++)ty[(size_t)i*q+j]=y[(size_t)row*q+j];
+         int k = e->fit[f]->svd->rank, *cell = THD_mva_allocate(n, sizeof(int));
+         float *tx = THD_mva_allocate((size_t)n * p, sizeof(float)),
+               *ty = y ? THD_mva_allocate((size_t)n * q, sizeof(float)) : NULL;
+         e->xs[f] = THD_mva_allocate((size_t)n * k, sizeof(double));
+         if (y)
+            e->ys[f] = THD_mva_allocate((size_t)n * k, sizeof(double));
+         for (i = 0; i < n; i++) {
+            int row = e->rows[f][i];
+            cell[i] = d->row_cell[row];
+            for (j = 0; j < p; j++)
+               tx[(size_t)i * p + j] = x[(size_t)row * p + j];
+            if (y)
+               for (j = 0; j < q; j++)
+                  ty[(size_t)i * q + j] = y[(size_t)row * q + j];
          }
-         if (!THD_pls_project(e->fit[f],tx,ty,n,cell,e->xs[f],e->ys[f],err,sizeof(err))) ERROR_exit(PROGRAM ": evaluation partition %s: %s",e->labels[f],err);
-         free(tx); free(ty); free(cell);
+         if (!THD_pls_project(e->fit[f], tx, ty, n, cell, e->xs[f], e->ys[f], err, sizeof(err)))
+            ERROR_exit(PROGRAM ": evaluation partition %s: %s", e->labels[f], err);
+         free(tx);
+         free(ty);
+         free(cell);
       }
    }
    free(selected);
    /* First declared half is the reference; unequal/zero ranks are explicit.
       A lower-rank second half cannot identify every reference mode. */
-   if (split && e->fit[0]->svd->rank && e->fit[1]->svd->rank>=e->fit[0]->svd->rank) {
-      e->alignment=THD_pls_align_features(e->fit[0],e->fit[1],THD_PLS_ALIGN_GAP_TOL,THD_PLS_ALIGN_MATCH_TOL,err,sizeof(err));
-      if (!e->alignment) ERROR_exit(PROGRAM ": split-half alignment: %s",err);
+   if (split && e->fit[0]->svd->rank && e->fit[1]->svd->rank >= e->fit[0]->svd->rank) {
+      e->alignment = THD_pls_align_features(e->fit[0], e->fit[1], THD_PLS_ALIGN_GAP_TOL,
+                                            THD_PLS_ALIGN_MATCH_TOL, err, sizeof(err));
+      if (!e->alignment)
+         ERROR_exit(PROGRAM ": split-half alignment: %s", err);
    }
    return e;
+}
+
+/* Compute evaluation summaries before opening outputs; shared numerical
+   routines preserve fold-specific axes, degeneracy flags and missing-cell rules. */
+static void evaluation_summarize(PLS_evaluation *e, const THD_pls_design *d,
+                                 const THD_pls_contrasts *contrast)
+{
+   int fold, cell, component, column, group;
+   if (e->split) {
+      int rank = e->fit[0]->svd->rank;
+      int count = rank ? rank : 1;
+      e->u_cosine = THD_mva_allocate(count, sizeof(double));
+      e->v_cosine = THD_mva_allocate(count, sizeof(double));
+      for (component = 0; component < count; component++)
+         THD_pls_aligned_cosines(e->fit[0], e->fit[1], e->alignment, component,
+                                 &e->u_cosine[component], &e->v_cosine[component]);
+      return;
+   }
+   e->metric = THD_mva_allocate(e->nfold, sizeof(*e->metric));
+   e->metric_count = THD_mva_allocate(e->nfold, sizeof(*e->metric_count));
+   e->metric_valid = THD_mva_allocate(e->nfold, sizeof(*e->metric_valid));
+   for (fold = 0; fold < e->nfold; fold++) {
+      int rank = e->fit[fold]->svd->rank;
+      int behavior = e->fit[fold]->mode == THD_PLS_BEHAVIOR;
+      size_t count = (size_t)rank * (behavior ? d->ncell : (size_t)d->ngroup * contrast->k);
+      if (!rank)
+         continue;
+      e->metric[fold] = THD_mva_allocate(count, sizeof(double));
+      e->metric_count[fold] = THD_mva_allocate(count, sizeof(int));
+      e->metric_valid[fold] = THD_mva_allocate(count, sizeof(int));
+      if (behavior) {
+         for (cell = 0; cell < d->ncell; cell++)
+            for (component = 0; component < rank; component++) {
+               size_t index = (size_t)cell * rank + component;
+               double value = THD_pls_score_correlation(d, e->ntest[fold], e->rows[fold], rank,
+                                                        e->xs[fold], e->ys[fold], cell, component,
+                                                        &e->metric_count[fold][index]);
+               if (e->flags[fold][component])
+                  value = NAN;
+               e->metric[fold][index] = value;
+               e->metric_valid[fold][index] = isfinite(value);
+            }
+      } else {
+         for (column = 0; column < contrast->k; column++)
+            for (group = 0; group < d->ngroup; group++)
+               for (component = 0; component < rank; component++) {
+                  size_t index = ((size_t)column * d->ngroup + group) * rank + component;
+                  int complete;
+                  double value =
+                      THD_pls_score_contrast(d, contrast, e->ntest[fold], e->rows[fold], rank,
+                                             e->xs[fold], group, column, component, &complete);
+                  int valid = !e->flags[fold][component] && complete;
+                  e->metric[fold][index] = valid ? value : NAN;
+                  e->metric_valid[fold][index] = valid;
+               }
+      }
+   }
 }
 
 /* Fold models are exported explicitly to audit training-only transforms and
    reproduce projection. No full-data rank, weights or alignment are reused. */
 static void evaluation_provenance(FILE *fp, const PLS_evaluation *e, const intvec *vox)
 {
-   int f,i;
-   fprintf(fp,"{\"kind\":\"%s\",\"column\":",e->split?"split_half":"subject_grouped_cv"); json_string(fp,e->column);
-   fputs(",\"aggregation\":\"none_report_partitions_separately\",\"test_alignment\":false,\"gap_tolerance\":1e-6,\"match_tolerance\":1e-8,\"models\":[",fp);
-   for (f=0;f<e->nfold;f++) {
-      const THD_pls_model *m=e->fit[f]; const THD_svd *s=m->svd;
-      if(f)fputc(',',fp);
-      fputs("{\"partition\":",fp); json_string(fp,e->labels[f]);
-      fprintf(fp,",\"training_rows\":%d,\"rank\":%d,\"thin_rank\":%d,\"feature_voxel_indices\":[",m->nrow,s->rank,s->r);
-      for(i=0;i<m->p;i++)fprintf(fp,"%s%d",i?",":"",vox->ar[m->feature[i]]);
-      fputs("],\"xmean\":",fp); json_doubles(fp,m->xmean,(size_t)m->ncell*m->p);
-      fputs(",\"xscale\":",fp); json_doubles(fp,m->xscale,(size_t)m->ncell*m->p);
-      if(m->q) {
-         fputs(",\"ymean\":",fp);json_doubles(fp,m->ymean,(size_t)m->ncell*m->q);
-         fputs(",\"yscale\":",fp);json_doubles(fp,m->yscale,(size_t)m->ncell*m->q);
+   int f, i;
+   fprintf(fp, "{\"kind\":\"%s\",\"column\":", e->split ? "split_half" : "subject_grouped_cv");
+   THD_mva_json_string(fp, e->column);
+   fprintf(fp,
+           ",\"aggregation\":\"none_report_partitions_separately\",\"test_alignment\":false,\"gap_"
+           "tolerance\":%.17g,\"match_tolerance\":%.17g,\"models\":[",
+           THD_PLS_ALIGN_GAP_TOL, THD_PLS_ALIGN_MATCH_TOL);
+   for (f = 0; f < e->nfold; f++) {
+      const THD_pls_model *m = e->fit[f];
+      const THD_svd *s = m->svd;
+      if (f)
+         fputc(',', fp);
+      fputs("{\"partition\":", fp);
+      THD_mva_json_string(fp, e->labels[f]);
+      fprintf(fp, ",\"training_rows\":%d,\"rank\":%d,\"thin_rank\":%d,\"feature_voxel_indices\":[",
+              m->nrow, s->rank, s->r);
+      for (i = 0; i < m->p; i++)
+         fprintf(fp, "%s%d", i ? "," : "", vox->ar[m->feature[i]]);
+      fputs("],\"xmean\":", fp);
+      THD_mva_json_doubles(fp, m->xmean, (size_t)m->ncell * m->p);
+      fputs(",\"xscale\":", fp);
+      THD_mva_json_doubles(fp, m->xscale, (size_t)m->ncell * m->p);
+      if (m->q) {
+         fputs(",\"ymean\":", fp);
+         THD_mva_json_doubles(fp, m->ymean, (size_t)m->ncell * m->q);
+         fputs(",\"yscale\":", fp);
+         THD_mva_json_doubles(fp, m->yscale, (size_t)m->ncell * m->q);
       }
-      fputs(",\"mode_flags\":[",fp);
-      for(i=0;i<s->rank;i++)fprintf(fp,"%s%d",i?",":"",e->flags[f][i]);
-      fputs("],\"s\":",fp);json_doubles(fp,s->s,s->r);
-      fputs(",\"U\":",fp);json_doubles(fp,s->u,(size_t)s->n*s->r);
-      fputs(",\"V\":",fp);json_doubles(fp,s->v,(size_t)s->p*s->r);
-      fputc('}',fp);
+      fputs(",\"mode_flags\":[", fp);
+      for (i = 0; i < s->rank; i++)
+         fprintf(fp, "%s%d", i ? "," : "", e->flags[f][i]);
+      fputs("],\"s\":", fp);
+      THD_mva_json_doubles(fp, s->s, s->r);
+      fputs(",\"U\":", fp);
+      THD_mva_json_doubles(fp, s->u, (size_t)s->n * s->r);
+      fputs(",\"V\":", fp);
+      THD_mva_json_doubles(fp, s->v, (size_t)s->p * s->r);
+      fputc('}', fp);
    }
-   fputs("]}",fp);
-}
-
-/* Evaluate centered correlation inside a test cell, never pooled across
-   independently oriented folds. Fewer than two rows or zero variance => NaN. */
-static double evaluation_correlation(const PLS_evaluation *e, const THD_pls_design *d,
-   int f, int cell, int lv, int *count)
-{
-   int i,k=e->fit[f]->svd->rank; double mx=0,my=0,xx=0,yy=0,xy=0;
-   *count=0;
-   for(i=0;i<e->ntest[f];i++) if(d->row_cell[e->rows[f][i]]==cell) {
-      double x=e->xs[f][(size_t)i*k+lv],y=e->ys[f][(size_t)i*k+lv];
-      double dx=x-mx,dy=y-my;
-      (*count)++; mx+=dx/(*count);my+=dy/(*count);
-      xx+=dx*(x-mx);yy+=dy*(y-my);xy+=dx*(y-my);
-   }
-   return *count>=2 && xx>0 && yy>0 ? fmax(-1.,fmin(1.,xy/sqrt(xx)/sqrt(yy))) : NAN;
+   fputs("]}", fp);
 }
 
 /* Explicit membership and per-partition summaries. Split-half signs use both
    independent fits; held-out CV has no such alignment or pooled score metric. */
-static void evaluation_text(FILE *folds, FILE *scores, FILE *metrics,
-   const PLS_evaluation *e, const THD_pls_design *d, const THD_pls_contrasts *ct)
+static void evaluation_text(FILE *folds, FILE *scores, FILE *metrics, const PLS_evaluation *e,
+                            const THD_pls_design *d, const THD_pls_contrasts *ct)
 {
-   int f,i,j,k,c;
-   fputs("# Columns: partition row subject role rank\n# role 0 training, 1 held-out; split halves: 0 own half, 2 excluded.\n",folds);
-   fputs("# Columns: fold row lv X_score Y_score flags\n# Held-out only; task Y_score=NaN. No rows for split halves or rank-zero folds.\n",scores);
-   for(f=0;f<e->nfold;f++) {
-      int rank=e->fit[f]->svd->rank;
-      for(i=0;i<d->nrow;i++) fprintf(folds,"%d %d %d %d %d\n",f+1,i+1,d->row_subject[i]+1,
-         e->split?(e->row_fold[i]==f?0:2):(e->row_fold[i]==f),rank);
-      if(!e->split) for(i=0;i<e->ntest[f];i++) for(k=0;k<rank;k++)
-         fprintf(scores,"%d %d %d %.17g %.17g %d\n",f+1,e->rows[f][i]+1,k+1,e->xs[f][(size_t)i*rank+k],
-            e->ys[f]?e->ys[f][(size_t)i*rank+k]:NAN,e->flags[f][k]);
+   int f, i, j, k, c;
+   fputs("# Columns: partition row subject role rank\n# role 0 training, 1 held-out; split halves: "
+         "0 own half, 2 excluded.\n",
+         folds);
+   fputs("# Columns: fold row lv X_score Y_score flags\n# Held-out only; task Y_score=NaN. No rows "
+         "for split halves or rank-zero folds.\n",
+         scores);
+   for (f = 0; f < e->nfold; f++) {
+      int rank = e->fit[f]->svd->rank;
+      for (i = 0; i < d->nrow; i++)
+         fprintf(folds, "%d %d %d %d %d\n", f + 1, i + 1, d->row_subject[i] + 1,
+                 e->split ? (e->row_fold[i] == f ? 0 : 2) : (e->row_fold[i] == f), rank);
+      if (!e->split)
+         for (i = 0; i < e->ntest[f]; i++)
+            for (k = 0; k < rank; k++)
+               fprintf(scores, "%d %d %d %.17g %.17g %d\n", f + 1, e->rows[f][i] + 1, k + 1,
+                       e->xs[f][(size_t)i * rank + k],
+                       e->ys[f] ? e->ys[f][(size_t)i * rank + k] : NAN, e->flags[f][k]);
    }
-   if(e->split) {
-      const THD_pls_model *a=e->fit[0],*b=e->fit[1]; const THD_pls_alignment *match=e->alignment;
-      fputs("# Columns: reference_lv matched_lv valid flags U_cosine V_cosine subspace_U subspace_V subspace_valid\n"
-            "# First half is reference; flags use bootstrap alignment bits. Rank loss/zero rank => flag 8. No confidence intervals.\n",metrics);
-      for(k=0;k<(a->svd->rank?a->svd->rank:1);k++) {
-         double u=NAN,v=NAN; int valid=match && !match->flags[k],source=match?match->source[k]:-1;
-         if(valid) {
-            u=v=0;
-            for(i=0;i<a->svd->n;i++)u+=a->svd->u[(size_t)i*a->svd->r+k]*b->svd->u[(size_t)i*b->svd->r+source]*match->sign[k];
-            for(i=j=0;i<a->p && j<b->p;) {
-               if(a->feature[i]<b->feature[j])i++;
-               else if(a->feature[i]>b->feature[j])j++;
-               else { v+=a->svd->v[(size_t)i*a->svd->r+k]*b->svd->v[(size_t)j*b->svd->r+source]*match->sign[k];i++;j++; }
+   if (e->split) {
+      const THD_pls_model *a = e->fit[0];
+      const THD_pls_alignment *match = e->alignment;
+      fputs("# Columns: reference_lv matched_lv valid flags U_cosine V_cosine subspace_U "
+            "subspace_V subspace_valid\n"
+            "# First half is reference; flags use bootstrap alignment bits. Rank loss/zero rank => "
+            "flag 8. No confidence intervals.\n",
+            metrics);
+      for (k = 0; k < (a->svd->rank ? a->svd->rank : 1); k++) {
+         double u = e->u_cosine[k], v = e->v_cosine[k];
+         int valid = match && !match->flags[k], source = match ? match->source[k] : -1;
+         fprintf(metrics, "%d %d %d %d %.17g %.17g %.17g %.17g %d\n", a->svd->rank ? k + 1 : 0,
+                 source + 1, valid, match ? match->flags[k] : 8, u, v,
+                 match ? match->subspace_u : NAN, match ? match->subspace_v : NAN,
+                 match ? match->subspace_valid : 0);
+      }
+   } else if (e->fit[0]->mode == THD_PLS_BEHAVIOR) {
+      fputs("# Columns: fold cell lv test_rows correlation valid flags\n# Within-cell held-out X/Y "
+            "score correlation; no pooling, tuning, test alignment or p-values.\n",
+            metrics);
+      for (f = 0; f < e->nfold; f++)
+         for (c = 0; c < d->ncell; c++)
+            for (k = 0; k < e->fit[f]->svd->rank; k++) {
+               size_t index = (size_t)c * e->fit[f]->svd->rank + k;
+               fprintf(metrics, "%d %d %d %d %.17g %d %d\n", f + 1, c + 1, k + 1,
+                       e->metric_count[f][index], e->metric[f][index], e->metric_valid[f][index],
+                       e->flags[f][k]);
             }
-         }
-         fprintf(metrics,"%d %d %d %d %.17g %.17g %.17g %.17g %d\n",a->svd->rank?k+1:0,source+1,valid,match?match->flags[k]:8,u,v,
-            match?match->subspace_u:NAN,match?match->subspace_v:NAN,match?match->subspace_valid:0);
-      }
-   } else if(e->fit[0]->mode==THD_PLS_BEHAVIOR) {
-      fputs("# Columns: fold cell lv test_rows correlation valid flags\n# Within-cell held-out X/Y score correlation; no pooling, tuning, test alignment or p-values.\n",metrics);
-      for(f=0;f<e->nfold;f++) for(c=0;c<d->ncell;c++) for(k=0;k<e->fit[f]->svd->rank;k++) {
-         int n; double r=evaluation_correlation(e,d,f,c,k,&n);
-         if(e->flags[f][k])r=NAN;
-         fprintf(metrics,"%d %d %d %d %.17g %d %d\n",f+1,c+1,k+1,n,r,isfinite(r),e->flags[f][k]);
-      }
    } else {
-      fputs("# Columns: fold group contrast lv effect valid flags\n# Sum of prespecified unit-L2 contrast coefficients times held-out cell mean brain-LV scores within group. No pooled fold effect or p-values.\n",metrics);
-      for(f=0;f<e->nfold;f++) for(j=0;j<ct->k;j++) for(c=0;c<d->ngroup;c++) for(k=0;k<e->fit[f]->svd->rank;k++) {
-         double effect=0;int good=!e->flags[f][k],cc;
-         for(cc=c*d->ncondition;cc<(c+1)*d->ncondition;cc++) {
-            double mean=0; int n=0;
-            for(i=0;i<e->ntest[f];i++) if(d->row_cell[e->rows[f][i]]==cc) {
-               n++;mean+=(e->xs[f][(size_t)i*e->fit[f]->svd->rank+k]-mean)/n;
-            }
-            if(!n)good=0;
-            effect+=ct->coefficient[(size_t)cc*ct->k+j]*mean;
-         }
-         fprintf(metrics,"%d %d %d %d %.17g %d %d\n",f+1,c+1,j+1,k+1,good?effect:NAN,good,e->flags[f][k]);
-      }
+      fputs("# Columns: fold group contrast lv effect valid flags\n# Sum of prespecified unit-L2 "
+            "contrast coefficients times held-out cell mean brain-LV scores within group. No "
+            "pooled fold effect or p-values.\n",
+            metrics);
+      for (f = 0; f < e->nfold; f++)
+         for (j = 0; j < ct->k; j++)
+            for (c = 0; c < d->ngroup; c++)
+               for (k = 0; k < e->fit[f]->svd->rank; k++) {
+                  size_t index = ((size_t)j * d->ngroup + c) * e->fit[f]->svd->rank + k;
+                  fprintf(metrics, "%d %d %d %d %.17g %d %d\n", f + 1, c + 1, j + 1, k + 1,
+                          e->metric[f][index], e->metric_valid[f][index], e->flags[f][k]);
+               }
    }
 }
 
@@ -1413,596 +1420,1552 @@ static void evaluation_text(FILE *folds, FILE *scores, FILE *metrics,
 static void inference_provenance(FILE *fp, const THD_pls_null *test, int task)
 {
    int j;
-   const char *names[]={"omnibus_sum_squares","leading_singular_value"};
-   if (!test) { fputs("null",fp); return; }
-   fprintf(fp,"{\"method\":\"unrotated_global_permutation\",\"calibration\":\"M4d_gaussian_v1\","
-      "\"null\":\"%s\",\"exchangeable_unit\":\"%s\",\"restrictions\":\"%s\","
-      "\"tail\":\"upper\",\"tie_relative_tolerance\":%.17g,\"identity_counted_once\":true,"
-      "\"n_arrangements\":%d,\"is_exact\":%s,\"random_draws\":%d,\"failed_fits\":0,"
-      "\"failure_policy\":\"abort_no_redraw\",\"feature_selection\":\"fixed_observed\","
-      "\"rank_cutoff_applied\":false,\"confirmatory_family\":\"omnibus_only\","
-      "\"contrast_tests\":false,\"voxelwise_tests\":false,"
-      "\"mc_interval\":\"pointwise_95_percent_Wilson_for_random_tail_probability\",\"endpoints\":[",
-      task?"within-subject condition-label exchangeability":"X-Y subject-profile pairing exchangeability within group",
-      task?"condition rows":"complete Y subject profiles",
-      task?"within subject; fixed group":"within group; preserve condition pairing and all Y columns",
-      64*DBL_EPSILON,test->nperm,test->is_exact?"true":"false",test->is_exact?0:test->nperm-1);
-   for (j=0;j<2;j++) {
-      double interval[]={test->mc_low[j],test->mc_high[j]};
-      fprintf(fp,"%s{\"name\":\"%s\",\"role\":\"%s\",\"observed\":%.17g,"
-         "\"exceedances_including_identity\":%d,\"p_value\":%.17g,\"mc_tail_estimate\":",
-         j?",":"",names[j],j?"secondary_exploratory":"primary_confirmatory",
-         test->statistics[j],test->count[j],test->p[j]);
-      if (test->is_exact) fputs("null",fp); else fprintf(fp,"%.17g",test->mc_tail[j]);
-      fputs(",\"mc_tail_interval\":",fp);
-      if (test->is_exact) fputs("null",fp); else json_doubles(fp,interval,2);
-      fputc('}',fp);
+   const char *names[] = {"omnibus_sum_squares", "leading_singular_value"};
+   if (!test) {
+      fputs("null", fp);
+      return;
    }
-   fputs("]}",fp);
+   fprintf(fp,
+           "{\"method\":\"unrotated_global_permutation\",\"calibration\":\"M4d_gaussian_v1\","
+           "\"null\":\"%s\",\"exchangeable_unit\":\"%s\",\"restrictions\":\"%s\","
+           "\"tail\":\"upper\",\"tie_relative_tolerance\":%.17g,\"identity_counted_once\":true,"
+           "\"n_arrangements\":%d,\"is_exact\":%s,\"random_draws\":%d,\"failed_fits\":0,"
+           "\"failure_policy\":\"abort_no_redraw\",\"feature_selection\":\"fixed_observed\","
+           "\"rank_cutoff_applied\":false,\"confirmatory_family\":\"omnibus_only\","
+           "\"contrast_tests\":false,\"voxelwise_tests\":false,"
+           "\"mc_interval\":\"pointwise_95_percent_Wilson_for_random_tail_probability\","
+           "\"endpoints\":[",
+           task ? "within-subject condition-label exchangeability"
+                : "X-Y subject-profile pairing exchangeability within group",
+           task ? "condition rows" : "complete Y subject profiles",
+           task ? "within subject; fixed group"
+                : "within group; preserve condition pairing and all Y columns",
+           64 * DBL_EPSILON, test->nperm, test->is_exact ? "true" : "false",
+           test->is_exact ? 0 : test->nperm - 1);
+   for (j = 0; j < 2; j++) {
+      double interval[] = {test->mc_low[j], test->mc_high[j]};
+      fprintf(fp,
+              "%s{\"name\":\"%s\",\"role\":\"%s\",\"observed\":%.17g,"
+              "\"exceedances_including_identity\":%d,\"p_value\":%.17g,\"mc_tail_estimate\":",
+              j ? "," : "", names[j], j ? "secondary_exploratory" : "primary_confirmatory",
+              test->statistics[j], test->count[j], test->p[j]);
+      if (test->is_exact)
+         fputs("null", fp);
+      else
+         fprintf(fp, "%.17g", test->mc_tail[j]);
+      fputs(",\"mc_tail_interval\":", fp);
+      if (test->is_exact)
+         fputs("null", fp);
+      else
+         THD_mva_json_doubles(fp, interval, 2);
+      fputc('}', fp);
+   }
+   fputs("]}", fp);
 }
 
 /* Persist fitted transforms with their feature and cell axes, so the maps and
    scores have unambiguous coordinates. This is provenance, not a model-loader
    format: projection is exposed through thd_pls, not an apply-model CLI. */
 static void provenance(FILE *fp, const THD_sampleset *ss, const THD_pls_design *d,
-   const THD_pls_model *m, const intvec *vox, char **groups, char **conditions,
-   char **behav, double tol, const char *maskname, int argc, char **argv,
-   const THD_pls_contrasts *ct, char **contrast_specs, char **contrast_names, const PLS_permutations *perm, const char *perm_load, const char *perm_save, const THD_pls_null *test, const PLS_bootstraps *boot, const THD_pls_bootstrap *bs,
-   const char *boot_load, const char *boot_save, const PLS_evaluation *evaluation)
+                       const THD_pls_model *m, const intvec *vox, char **groups, char **conditions,
+                       char **behav, double tol, const char *maskname, int argc, char **argv,
+                       const THD_pls_contrasts *ct, char **contrast_specs, char **contrast_names,
+                       const THD_mva_permutations *perm, const char *perm_load, const char *perm_save,
+                       const THD_pls_null *test, const PLS_bootstraps *boot,
+                       const THD_pls_bootstrap *bs, const char *boot_load, const char *boot_save,
+                       const PLS_evaluation *evaluation)
 {
-   int i,c,task=m->mode==THD_PLS_TASK; mat44 affine=DSET_CMAT(ss->dset[0],1);
-   fprintf(fp,"{\n\"schema_version\":1,\"program\":\"3dPLS\",\"implementation\":\"%s\",\n\"afni_version\":",PLS_VERSION);
-   json_string(fp,AFNI_VERSION_LABEL);
+   int i, c, task = m->mode == THD_PLS_TASK;
+   mat44 affine = DSET_CMAT(ss->dset[0], 1);
+   fprintf(fp,
+           "{\n\"schema_version\":1,\"program\":\"3dPLS\",\"implementation\":\"%s\",\n\"afni_"
+           "version\":",
+           PLS_VERSION);
+   THD_mva_json_string(fp, AFNI_VERSION_LABEL);
    fputs(",\n\"input_reader\":\"AFNI standard dataset/float-brick API\","
-         "\"invalid_input_policy\":\"AFNI loader conventions\"",fp);
-   fprintf(fp,",\n\"method\":\"pls\",\"mode\":\"%s\",\"normalization\":\"%s\",\n",
-           task?"task":"behavior",task?"none":m->normalization==THD_PLS_CORRELATION?"correlation":"covariance");
+         "\"invalid_input_policy\":\"AFNI loader conventions\"",
+         fp);
+   fprintf(fp, ",\n\"method\":\"pls\",\"mode\":\"%s\",\"normalization\":\"%s\",\n",
+           task ? "task" : "behavior",
+           task                                      ? "none"
+           : m->normalization == THD_PLS_CORRELATION ? "correlation"
+                                                     : "covariance");
    if (perm) {
-      fprintf(fp,"\"permutation_mappings\":{\"engine\":\"%s\",\"mode\":\"%s\","
-         "\"scope\":\"%s\",\"exact_requested\":%s,"
-         "\"requested_random_draws\":%d,\"total_arrangements\":%d,\"is_exact\":%s,"
-         "\"group_size\":%lld,\"seed\":%d,\"identity_slot\":0,\"load\":",
-         PLS_PERM_ENGINE,task?"task":"behavior",test?"global_permutation_test":"mappings_only_no_inference",perm->exact_requested?"true":"false",
-         perm->draws,perm->nperm,perm->is_exact?"true":"false",perm->group_size,perm->seed);
-      if (perm_load) json_string(fp,perm_load); else fputs("null",fp);
-      fputs(",\"save\":",fp); if (perm_save) json_string(fp,perm_save); else fputs("null",fp);
-      fputs("},\n",fp);
+      fprintf(fp,
+              "\"permutation_mappings\":{\"engine\":\"%s\",\"mode\":\"%s\","
+              "\"scope\":\"%s\",\"exact_requested\":%s,"
+              "\"requested_random_draws\":%d,\"total_arrangements\":%d,\"is_exact\":%s,"
+              "\"group_size\":%lld,\"seed\":%d,\"identity_slot\":0,\"load\":",
+              THD_MVA_PERM_ENGINE, task ? "task" : "behavior",
+              test ? "global_permutation_test" : "mappings_only_no_inference",
+              perm->exact_requested ? "true" : "false", perm->draws, perm->nperm,
+              perm->is_exact ? "true" : "false", perm->group_size, perm->seed);
+      if (perm_load)
+         THD_mva_json_string(fp, perm_load);
+      else
+         fputs("null", fp);
+      fputs(",\"save\":", fp);
+      if (perm_save)
+         THD_mva_json_string(fp, perm_save);
+      else
+         fputs("null", fp);
+      fputs("},\n", fp);
    }
-   if (task) fputs("\"task_centering\":\"within_group_equal_condition_mean\",\n",fp);
-   fprintf(fp,"\"nrow\":%d,\"nsubject\":%d,\"ncell\":%d,\"n_behavior\":%d,\"n_mask\":%d,\"n_features\":%d,\n",
-           d->nrow,d->nsubject,d->ncell,m->q,vox->nar,m->p);
-   fprintf(fp,"\"rank\":%d,\"rank_tol\":%.17g,\"rank_cutoff\":%.17g,\"status\":\"%s\",\n",
-           m->svd->rank,tol,m->svd->cutoff,m->svd->rank?"ok":task?"zero_centered_means":"zero_cross_covariance");
+   if (task)
+      fputs("\"task_centering\":\"within_group_equal_condition_mean\",\n", fp);
+   fprintf(fp,
+           "\"nrow\":%d,\"nsubject\":%d,\"ncell\":%d,\"n_behavior\":%d,\"n_mask\":%d,\"n_"
+           "features\":%d,\n",
+           d->nrow, d->nsubject, d->ncell, m->q, vox->nar, m->p);
+   fprintf(fp, "\"rank\":%d,\"rank_tol\":%.17g,\"rank_cutoff\":%.17g,\"status\":\"%s\",\n",
+           m->svd->rank, tol, m->svd->cutoff,
+           m->svd->rank ? "ok"
+           : task       ? "zero_centered_means"
+                        : "zero_cross_covariance");
    /* Retain the old zero-valued exclusion counter for schema-1 readers. */
-   fputs("\"cell_weighting\":\"equal\",\"input_precision\":\"float32 adapters\",\"fit_precision\":\"float64\",\n"
-      "\"backend\":\"AFNI EISPACK svd_\",\"seed\":null,\"fit_threads\":1,\n"
-      "\"mask_method\":\"explicit\",\"automask_nonfinite_excluded\":0,\"mask_input\":",fp);
-   json_string(fp,maskname);
-   fputs(",\n\"inference\":",fp); inference_provenance(fp,test,task);
-   if (bs) { fputs(",\n\"bootstrap\":",fp); bootstrap_provenance(fp,boot,bs,boot_load,boot_save); }
-   if (evaluation) { fputs(",\n\"evaluation\":",fp); evaluation_provenance(fp,evaluation,vox); }
-   fprintf(fp,",\n\"grid_shape\":[%d,%d,%d],\"ijk_to_dicom\":[",DSET_NX(ss->dset[0]),DSET_NY(ss->dset[0]),DSET_NZ(ss->dset[0]));
-   for (i=0;i<16;i++) fprintf(fp,"%s%.9g",i?",":"",affine.m[i/4][i%4]);
-   fputs("],\n\"argv\":[",fp);
-   for (i=0;i<argc;i++) { if(i)fputc(',',fp); json_string(fp,argv[i]); }
-   fputs("],\n\"behavior_columns\":[",fp);
-   for (i=0;i<m->q;i++) { if(i)fputc(',',fp); json_string(fp,behav[i]); }
-   fputs("],\n\"feature_voxel_indices\":[",fp);
-   for (i=0;i<m->p;i++) fprintf(fp,"%s%d",i?",":"",vox->ar[m->feature[i]]);
-   fputs("],\n\"singular_values\":",fp); json_doubles(fp,m->svd->s,m->svd->r);
-   fputs(",\n\"squared_norm_fraction\":",fp); json_doubles(fp,m->fraction,m->svd->r);
-   fputs(",\n\"cells\":[",fp);
-   for (c=0;c<d->ncell;c++) {
-      fprintf(fp,"%s{\"cell\":%d,\"group\":",c?",\n":"",c+1); json_string(fp,groups[c/d->ncondition]);
-      fputs(",\"condition\":",fp); json_string(fp,conditions[c%d->ncondition]);
-      fprintf(fp,",\"nsubject\":%d,\"x_mean\":",d->count[c]); json_doubles(fp,m->xmean+(size_t)c*m->p,m->p);
-      fputs(",\"x_scale\":",fp); json_doubles(fp,m->xscale+(size_t)c*m->p,m->p);
-      fputs(",\"y_mean\":",fp); json_doubles(fp,task?NULL:m->ymean+(size_t)c*m->q,m->q);
-      fputs(",\"y_scale\":",fp); json_doubles(fp,task?NULL:m->yscale+(size_t)c*m->q,m->q);
+   fputs("\"cell_weighting\":\"equal\",\"input_precision\":\"float32 "
+         "adapters\",\"fit_precision\":\"float64\",\n"
+         "\"backend\":\"AFNI EISPACK svd_\",\"seed\":null,\"fit_threads\":1,\n"
+         "\"mask_method\":\"explicit\",\"automask_nonfinite_excluded\":0,\"mask_input\":",
+         fp);
+   THD_mva_json_string(fp, maskname);
+   fputs(",\n\"inference\":", fp);
+   inference_provenance(fp, test, task);
+   if (bs) {
+      fputs(",\n\"bootstrap\":", fp);
+      bootstrap_provenance(fp, boot, bs, boot_load, boot_save);
+   }
+   if (evaluation) {
+      fputs(",\n\"evaluation\":", fp);
+      evaluation_provenance(fp, evaluation, vox);
+   }
+   fprintf(fp, ",\n\"grid_shape\":[%d,%d,%d],\"ijk_to_dicom\":[", DSET_NX(ss->dset[0]),
+           DSET_NY(ss->dset[0]), DSET_NZ(ss->dset[0]));
+   for (i = 0; i < 16; i++)
+      fprintf(fp, "%s%.9g", i ? "," : "", affine.m[i / 4][i % 4]);
+   fputs("],\n\"argv\":[", fp);
+   for (i = 0; i < argc; i++) {
+      if (i)
+         fputc(',', fp);
+      THD_mva_json_string(fp, argv[i]);
+   }
+   fputs("],\n\"behavior_columns\":[", fp);
+   for (i = 0; i < m->q; i++) {
+      if (i)
+         fputc(',', fp);
+      THD_mva_json_string(fp, behav[i]);
+   }
+   fputs("],\n\"feature_voxel_indices\":[", fp);
+   for (i = 0; i < m->p; i++)
+      fprintf(fp, "%s%d", i ? "," : "", vox->ar[m->feature[i]]);
+   fputs("],\n\"singular_values\":", fp);
+   THD_mva_json_doubles(fp, m->svd->s, m->svd->r);
+   fputs(",\n\"squared_norm_fraction\":", fp);
+   THD_mva_json_doubles(fp, m->fraction, m->svd->r);
+   fputs(",\n\"cells\":[", fp);
+   for (c = 0; c < d->ncell; c++) {
+      fprintf(fp, "%s{\"cell\":%d,\"group\":", c ? ",\n" : "", c + 1);
+      THD_mva_json_string(fp, groups[c / d->ncondition]);
+      fputs(",\"condition\":", fp);
+      THD_mva_json_string(fp, conditions[c % d->ncondition]);
+      fprintf(fp, ",\"nsubject\":%d,\"x_mean\":", d->count[c]);
+      THD_mva_json_doubles(fp, m->xmean + (size_t)c * m->p, m->p);
+      fputs(",\"x_scale\":", fp);
+      THD_mva_json_doubles(fp, m->xscale + (size_t)c * m->p, m->p);
+      fputs(",\"y_mean\":", fp);
+      THD_mva_json_doubles(fp, task ? NULL : m->ymean + (size_t)c * m->q, m->q);
+      fputs(",\"y_scale\":", fp);
+      THD_mva_json_doubles(fp, task ? NULL : m->yscale + (size_t)c * m->q, m->q);
       if (task) {
-         fputs(",\"cell_mean\":",fp); json_doubles(fp,m->cell_mean+(size_t)c*m->p,m->p);
-         fputs(",\"centered_mean\":",fp); json_doubles(fp,m->cross+(size_t)c*m->p,m->p);
+         fputs(",\"cell_mean\":", fp);
+         THD_mva_json_doubles(fp, m->cell_mean + (size_t)c * m->p, m->p);
+         fputs(",\"centered_mean\":", fp);
+         THD_mva_json_doubles(fp, m->cross + (size_t)c * m->p, m->p);
       }
-      fputc('}',fp);
+      fputc('}', fp);
    }
-   fputs("],\n\"inputs\":[",fp);
-   for (i=0;i<ss->nsample;i++) {
-      int dd=ss->sample_dset[i];
-      fprintf(fp,"%s{\"row\":%d,\"cell\":%d,\"subject\":",i?",\n":"",i+1,d->row_cell[i]+1);
-      json_string(fp,ss->subject_label[ss->subject[i]]);
-      fputs(",\"input\":",fp); json_string(fp,ss->metadata->fname[ss->table_row[i]]);
-      fputs(",\"dataset\":",fp); json_string(fp,DSET_HEADNAME(ss->dset[dd]));
-      fprintf(fp,",\"brick_index\":%d,\"brick_label\":",ss->sample_brick[i]);
-      json_string(fp,DSET_BRICK_LABEL(ss->dset[dd],ss->sample_brick[i])); fputc('}',fp);
+   fputs("],\n\"inputs\":[", fp);
+   for (i = 0; i < ss->nsample; i++) {
+      int dd = ss->sample_dset[i];
+      fprintf(fp, "%s{\"row\":%d,\"cell\":%d,\"subject\":", i ? ",\n" : "", i + 1,
+              d->row_cell[i] + 1);
+      THD_mva_json_string(fp, ss->subject_label[ss->subject[i]]);
+      fputs(",\"input\":", fp);
+      THD_mva_json_string(fp, ss->metadata->fname[ss->table_row[i]]);
+      fputs(",\"dataset\":", fp);
+      THD_mva_json_string(fp, DSET_HEADNAME(ss->dset[dd]));
+      fprintf(fp, ",\"brick_index\":%d,\"brick_label\":", ss->sample_brick[i]);
+      THD_mva_json_string(fp, DSET_BRICK_LABEL(ss->dset[dd], ss->sample_brick[i]));
+      fputc('}', fp);
    }
-   fputc(']',fp);
+   fputc(']', fp);
    if (ct) {
-      fputs(",\n\"contrasts\":{\"input\":",fp); json_string(fp,"inline");
-      fputs(",\"expressions\":[",fp);
-      for(i=0;i<ct->k;i++) { if(i)fputc(',',fp); json_string(fp,contrast_specs[i]); }
-      fputc(']',fp);
-      fputs(",\"normalization\":\"unit_L2_columns\",\"pattern\":\"R_transpose_C\","
-            "\"scores\":\"group_centered_X_times_raw_pattern\",\"names\":[",fp);
-      for (i=0;i<ct->k;i++) { if(i)fputc(',',fp); json_string(fp,contrast_names[i]); }
-      fputs("],\"pattern_norm\":",fp); json_doubles(fp,ct->norm,ct->k);
-      fputs(",\"coefficients_cell_by_contrast\":[",fp);
-      for (c=0;c<ct->ncell;c++) {
-         if(c)fputc(',',fp);
-         json_doubles(fp,ct->coefficient+(size_t)c*ct->k,ct->k);
+      fputs(",\n\"contrasts\":{\"input\":", fp);
+      THD_mva_json_string(fp, "inline");
+      fputs(",\"expressions\":[", fp);
+      for (i = 0; i < ct->k; i++) {
+         if (i)
+            fputc(',', fp);
+         THD_mva_json_string(fp, contrast_specs[i]);
       }
-      fputs("]}",fp);
+      fputc(']', fp);
+      fputs(",\"normalization\":\"unit_L2_columns\",\"pattern\":\"R_transpose_C\","
+            "\"scores\":\"group_centered_X_times_raw_pattern\",\"names\":[",
+            fp);
+      for (i = 0; i < ct->k; i++) {
+         if (i)
+            fputc(',', fp);
+         THD_mva_json_string(fp, contrast_names[i]);
+      }
+      fputs("],\"pattern_norm\":", fp);
+      THD_mva_json_doubles(fp, ct->norm, ct->k);
+      fputs(",\"coefficients_cell_by_contrast\":[", fp);
+      for (c = 0; c < ct->ncell; c++) {
+         if (c)
+            fputc(',', fp);
+         THD_mva_json_doubles(fp, ct->coefficient + (size_t)c * ct->k, ct->k);
+      }
+      fputs("]}", fp);
    }
-   fputs("\n}\n",fp);
+   fputs("\n}\n", fp);
 }
 
-int main(int argc, char **argv)
+/* Encode a user split, requiring every row of each subject to share a label.
+   The returned codes/labels are caller-owned, like the sampleset encoder. */
+static int *plsr_split(const THD_sampleset *ss, const char *column, char ***labels, int *nlevel)
 {
-   char *method=NULL,*mode=NULL,*behavior=NULL,*prefix=NULL,*maskname=NULL;
-   char *norm=NULL,*tolerance=NULL,*stem,*ext="",**behav=NULL,**groups,**conditions;
-   char **contrast_names=NULL,**contrast_specs=NULL;
-   char *perm_count=NULL,*perm_seed=NULL,*perm_save=NULL,*perm_load=NULL;
-   int perm_exact=0,perm_test=0; PLS_permutations permutations={0},*perm=NULL;
-   THD_pls_null *test=NULL; int test_index=0;
-   char *boot_count=NULL,*boot_seed=NULL,*boot_save=NULL,*boot_load=NULL,*boot_gap=NULL,*boot_match=NULL;
-   char *boot_interval=NULL,*boot_inner=NULL; int interval_method=THD_PLS_INTERVAL_PERCENTILE;
-   PLS_bootstraps bootstrap={0},*boot=NULL;
-   THD_pls_bootstrap *bs=NULL; int boot_index=0;
-   char *cv_column=NULL,*split_column=NULL; PLS_evaluation *evaluation=NULL; int eval_index=0;
-   char *names[20], *mapnames[7], err[512], label[64];
-   const char *suffix[]={".lv.1D",".ysal.1D",".scores.1D",".rows.tsv",".json",
-                        ".contrasts.1D",".contrast_scores.1D",".contrast_coefficients.1D"};
-   THD_datatable *table=NULL; THD_sampleset *ss; THD_sampleset_columns cols={"Subj",NULL,NULL,NULL,NULL};
-   THD_pls_design *design; THD_pls_model *model;
-   THD_pls_contrasts *ct=NULL;
-   THD_3dim_dataset *maskset=NULL,*maps[7];
-   int nopt=1,nused,q=0,ng,nc,*group,*condition;
-   int i,j,k,c,nvox,normalization=THD_PLS_CORRELATION,rank,task,ncontrast=0,ntext,nmaps;
-   double tol=THD_PLS_RANK_TOL,*xs=NULL,*ys=NULL,*coefficients=NULL,*cscores=NULL;
-   float *x,*y=NULL; byte *mask; intvec vox; size_t len;
-   FILE *fp[20];
-   mainENTRY("3dPLS main"); machdep();
-   if (argc==1) { help(); return 0; }
-   for (i=1;i<argc;i++) if (!strcmp(argv[i],"-help") || !strcmp(argv[i],"-h")) { help(); return 0; }
-   if (argc==2 && !strcmp(argv[1],"-ver")) { printf("3dPLS %s %s\n",PLS_VERSION,AFNI_VERSION_LABEL); return 0; }
-   contrast_names=allocate(argc,sizeof(char *));
-   contrast_specs=allocate(argc,sizeof(char *));
-   while (nopt<argc) {
-      char *opt=argv[nopt++], **dest=NULL;
-      for (j=0;options[j] && strcmp(opt,options[j]);j++) { /* find supported option */ }
-      if (!options[j]) ERROR_exit(PROGRAM ": unknown/unsupported option %s",opt);
-      if (!strcmp(opt,"-permute_test")) { if(perm_test)ERROR_exit(PROGRAM ": duplicate -permute_test"); perm_test=1; continue; }
-      if (!strcmp(opt,"-permute_exact")) { if(perm_exact)ERROR_exit(PROGRAM ": duplicate -permute_exact"); perm_exact=1; continue; }
-      if (nopt>=argc) ERROR_exit(PROGRAM ": missing argument after %s",opt);
-      if (!strcmp(opt,"-contrast")) {
-         char *name;
-         if (nopt+1>=argc) ERROR_exit(PROGRAM ": -contrast requires NAME and a quoted SYM expression");
-         name=argv[nopt++];
-         if(!*name || *name=='-') ERROR_exit(PROGRAM ": invalid contrast name");
-         for(j=0;j<ncontrast;j++) if(!strcasecmp(name,contrast_names[j])) ERROR_exit(PROGRAM ": duplicate contrast name %s",name);
-         contrast_names[ncontrast]=strdup(name);
-         if(!contrast_names[ncontrast]) ERROR_exit(PROGRAM ": cannot copy contrast name");
-         contrast_specs[ncontrast++]=argv[nopt++];
-         continue;
-      }
-      if (!strcmp(opt,"-dataTable") || !strcmp(opt,"-dataTableFile")) {
-         if (table) ERROR_exit(PROGRAM ": give exactly one data table");
-         if (!strcmp(opt,"-dataTableFile")) table=THD_read_datatable_file(argv[nopt++]);
-         else { table=THD_read_datatable_args(argc,argv,nopt,options,&nused); nopt+=nused; }
-         if (!table) ERROR_exit(PROGRAM ": cannot read data table");
-         continue;
-      }
-      if (!strcmp(opt,"-method")) dest=&method;
-      else if (!strcmp(opt,"-mode")) dest=&mode;
-      else if (!strcmp(opt,"-behav")) dest=&behavior;
-      else if (!strcmp(opt,"-normalization")) dest=&norm;
-      else if (!strcmp(opt,"-rank_tol")) dest=&tolerance;
-      else if (!strcmp(opt,"-mask")) dest=&maskname;
-      else if (!strcmp(opt,"-prefix")) dest=&prefix;
-      else if (!strcmp(opt,"-permute")) dest=&perm_count;
-      else if (!strcmp(opt,"-permute_seed")) dest=&perm_seed;
-      else if (!strcmp(opt,"-permute_save")) dest=&perm_save;
-      else if (!strcmp(opt,"-permute_load")) dest=&perm_load;
-      else if (!strcmp(opt,"-cv_fold")) dest=&cv_column;
-      else if (!strcmp(opt,"-split_half")) dest=&split_column;
-      else if (!strcmp(opt,"-bootstrap")) dest=&boot_count;
-      else if (!strcmp(opt,"-bootstrap_seed")) dest=&boot_seed;
-      else if (!strcmp(opt,"-bootstrap_save")) dest=&boot_save;
-      else if (!strcmp(opt,"-bootstrap_load")) dest=&boot_load;
-      else if (!strcmp(opt,"-bootstrap_gap_tol")) dest=&boot_gap;
-      else if (!strcmp(opt,"-bootstrap_match_tol")) dest=&boot_match;
-      else if (!strcmp(opt,"-bootstrap_interval")) dest=&boot_interval;
-      else if (!strcmp(opt,"-bootstrap_inner")) dest=&boot_inner;
-      else ERROR_exit(PROGRAM ": unknown/unsupported option %s",opt);
-      if (*dest) ERROR_exit(PROGRAM ": duplicate option %s",opt);
-      *dest=argv[nopt++];
+   int *codes = NULL, *subjects = NULL;
+   char err[512];
+   if (!THD_sampleset_subject_partition(ss, column, &codes, &subjects, labels, nlevel, err,
+                                        sizeof(err)))
+      ERROR_exit(PROGRAM ": %s", err);
+   free(subjects);
+   return codes;
+}
+
+/* Owned PLSR fit/evaluation state. Component views borrow model storage;
+   table labels and resampling plans remain frontend concerns. */
+typedef struct {
+   int nrow, nfeature, nresponse, ncomponent, ncandidate;
+   int *folds, *inner, nfold, ninner, *boot_effective;
+   char **foldlabels, **innerlabels, **items;
+   double fixed[2], *parameters, *candidate_ids, *coefficients, *intercept, *vip;
+   float *prediction;
+   THD_regression *model;
+   THD_regression_config config;
+   THD_plsr_state component_state;
+   THD_regression_state training_state;
+   THD_foldplan *plan;
+   THD_nested_foldplan *nested;
+   THD_mvpa_ridge_workspace *cv;
+   THD_plsr_bootstrap *bootstrap;
+} PLSR_analysis;
+
+/* Parse fixed-fit controls and fit pooled, centered, unscaled brain/response
+   data using the shared NIPALS engine. Returned analysis owns its arrays. */
+static PLSR_analysis *plsr_fit(const float *x, const float *y, int n, int p, int q,
+                               const char *components, const char *reg_tol, const char *reg_iter)
+{
+   PLSR_analysis *fit = THD_mva_allocate(1, sizeof(*fit));
+   char err[512];
+   fit->nrow = n;
+   fit->nfeature = p;
+   fit->nresponse = q;
+   fit->ncandidate = 1;
+   fit->fixed[0] = 2;
+   if (components)
+      fit->fixed[0] = THD_mva_decimal_integer(components, 1, "-pls_components");
+   fit->config.method = THD_REG_PLS;
+   fit->config.ncandidate = 1;
+   fit->config.parameter = fit->fixed;
+   fit->config.tolerance = 1e-9;
+   fit->config.max_iterations = 50000;
+   if (reg_tol) {
+      char *end;
+      fit->config.tolerance = strtod(reg_tol, &end);
+      if (end == reg_tol || *end || !isfinite(fit->config.tolerance) ||
+          fit->config.tolerance < 1e-12 || fit->config.tolerance > 1e-2)
+         ERROR_exit(PROGRAM ": -reg_tol must be in [1e-12,1e-2]");
    }
-   if (!method || strcmp(method,"pls") || !mode || (strcmp(mode,"behavior") && strcmp(mode,"task")))
-      ERROR_exit(PROGRAM ": require explicit -method pls -mode behavior|task");
-   task=!strcmp(mode,"task");
-   if (!table || !prefix || !*prefix) ERROR_exit(PROGRAM ": a data table and -prefix are required");
-   if (task && (behavior || norm)) ERROR_exit(PROGRAM ": -behav and -normalization are only valid in behavior mode");
-   if (!task && (!behavior || ncontrast)) ERROR_exit(PROGRAM ": behavior mode requires -behav and does not accept -contrast");
-   if (!maskname) ERROR_exit(PROGRAM ": -mask DSET is required");
-   if (cv_column && split_column) ERROR_exit(PROGRAM ": choose -cv_fold or -split_half per run");
-   if (cv_column && task && !ncontrast) ERROR_exit(PROGRAM ": task -cv_fold requires prespecified inline -contrast coefficients");
-   if (norm) {
-      if (!strcmp(norm,"covariance")) normalization=THD_PLS_COVARIANCE;
-      else if (strcmp(norm,"correlation")) ERROR_exit(PROGRAM ": -normalization must be correlation or covariance");
-   }
-   if (tolerance) {
-      char *end; errno=0; tol=strtod(tolerance,&end);
-      if (errno || end==tolerance || *end || !isfinite(tol) || tol<=0 || tol>=1)
-         ERROR_exit(PROGRAM ": -rank_tol must be finite and in (0,1)");
-   }
-   if (table->icol_subj<0 || table->icol_input<0) ERROR_exit(PROGRAM ": Subj and InputFile columns are required");
-   if (!THD_filename_ok(prefix) || strlen(prefix)>THD_MAX_PREFIX-64) ERROR_exit(PROGRAM ": invalid/overlong output prefix");
-   if (!task) behav=behavior_names(behavior,&q);
-   ss=THD_sampleset_from_table(table,&cols,err,sizeof(err)); THD_free_datatable(table);
-   if (!ss) ERROR_exit(PROGRAM ": %s",err);
-   encode_role(ss,"Group",&group,&groups,&ng); encode_role(ss,"Condition",&condition,&conditions,&nc);
-   design=THD_pls_design_create(ss->nsample,ss->nsubject,ng,nc,ss->subject,group,condition,err,sizeof(err));
-   if (!design) ERROR_exit(PROGRAM ": %s",err);
-   if (task && nc<2) ERROR_exit(PROGRAM ": task PLS requires at least two conditions");
-   if (perm_count || perm_exact || perm_seed || perm_save || perm_load) {
-      FILE *input=NULL;
-      if ((perm_count!=NULL)+perm_exact+(perm_load!=NULL)!=1 ||
-          (perm_seed && (perm_load || perm_exact)) || (!perm_load && !perm_save))
-         ERROR_exit(PROGRAM ": choose -permute N or -permute_exact with -permute_save FILE, or -permute_load FILE; seed only with -permute");
-      perm=&permutations; perm->mode=task?THD_PLS_TASK:THD_PLS_BEHAVIOR;
-      perm->exact_requested=perm_exact;
-      if (perm_count) {
-         perm->draws=permutation_integer(perm_count,1,"-permute");
-         if (perm->draws==INT_MAX) ERROR_exit(PROGRAM ": -permute must be below INT_MAX (identity is additional)");
-         perm->seed=perm_seed?permutation_integer(perm_seed,0,"-permute_seed"):1;
-      }
-      if (perm_load) {
-         input=fopen(perm_load,"rb");
-         if (!input) ERROR_exit(PROGRAM ": cannot open permutation replay %s",perm_load);
-         permutation_header(input,perm);
-      }
-      if (perm_save && THD_is_file(perm_save)) ERROR_exit(PROGRAM ": output already exists: %s",perm_save);
-      permutation_build(perm,design);
-      if (input) {
-         permutation_text(input,1,perm,design,ss,groups,conditions);
-         if (fclose(input)) ERROR_exit(PROGRAM ": cannot close replay input");
-      }
-      INFO_message(PROGRAM ": %s mappings: %d arrangements including identity; %s",
-         task?"within-subject condition":"within-group subject-profile",perm->nperm,
-         perm->is_exact?"exact":"Monte Carlo");
-   }
-   if (boot_count || boot_seed || boot_save || boot_load || boot_gap || boot_match || boot_interval || boot_inner) {
-      FILE *input=NULL;
-      if ((boot_count!=NULL)+(boot_load!=NULL)!=1 || (boot_seed && !boot_count))
-         ERROR_exit(PROGRAM ": choose -bootstrap B or -bootstrap_load FILE; seed only with -bootstrap");
-      boot=&bootstrap; boot->mode=task?THD_PLS_TASK:THD_PLS_BEHAVIOR;
-      if (boot_interval) {
-         if (!strcmp(boot_interval,"nested")) interval_method=THD_PLS_INTERVAL_NESTED;
-         else if (!strcmp(boot_interval,"cone")) interval_method=THD_PLS_INTERVAL_CONE;
-         else if (strcmp(boot_interval,"percentile")) ERROR_exit(PROGRAM ": -bootstrap_interval must be percentile, cone, or nested");
-      }
-      if (boot_inner && (interval_method!=THD_PLS_INTERVAL_NESTED || boot_load))
-         ERROR_exit(PROGRAM ": -bootstrap_inner requires generated nested bootstraps; replay reads its saved count");
-      boot->gap_tol=bootstrap_tolerance(boot_gap,THD_PLS_ALIGN_GAP_TOL,"-bootstrap_gap_tol");
-      boot->match_tol=bootstrap_tolerance(boot_match,THD_PLS_ALIGN_MATCH_TOL,"-bootstrap_match_tol");
-      if (boot_count) {
-         boot->draws=permutation_integer(boot_count,2,"-bootstrap");
-         boot->seed=boot_seed?permutation_integer(boot_seed,0,"-bootstrap_seed"):1;
-         if (interval_method==THD_PLS_INTERVAL_NESTED) {
-            boot->inner_draws=boot_inner?permutation_integer(boot_inner,2,"-bootstrap_inner"):199;
-            boot->inner_seed=(int)(((unsigned)boot->seed^PLS_NESTED_SEED_XOR)%2147483647u);
+   if (reg_iter)
+      fit->config.max_iterations = THD_mva_decimal_integer(reg_iter, 1, "-reg_max_iter");
+   if (fit->nresponse > 32760)
+      ERROR_exit(PROGRAM ": too many PLSR responses for maps");
+   fit->model = THD_regression_alloc(fit->nrow, fit->nfeature, fit->nresponse, &fit->config, err,
+                                     sizeof(err));
+   if (!fit->model || !THD_regression_enable_pls_state(fit->model, err, sizeof(err)) ||
+       !THD_regression_fit(fit->model, x, y, fit->nrow, fit->nfeature, fit->nresponse, 0, err,
+                           sizeof(err)) ||
+       !THD_regression_get_pls_state(fit->model, &fit->component_state, err, sizeof(err)) ||
+       !THD_regression_get_state(fit->model, &fit->training_state, err, sizeof(err)))
+      ERROR_exit(PROGRAM ": %s", err);
+   fit->ncomponent = fit->component_state.k;
+   if (fit->ncomponent > 32760)
+      ERROR_exit(PROGRAM ": too many PLSR components for maps");
+   fit->coefficients = THD_mva_allocate((size_t)fit->nfeature * fit->nresponse, sizeof(double));
+   fit->intercept = THD_mva_allocate(fit->nresponse, sizeof(double));
+   fit->prediction = THD_mva_allocate((size_t)fit->nrow * fit->nresponse, sizeof(float));
+   fit->vip = THD_mva_allocate(fit->nfeature, sizeof(double));
+   if (!THD_regression_coefficients(fit->model, fit->coefficients, fit->intercept, err,
+                                    sizeof(err)) ||
+       !THD_regression_predict(fit->model, x, fit->nrow, fit->prediction, err, sizeof(err)))
+      ERROR_exit(PROGRAM ": %s", err);
+   if (!THD_regression_pls_vip(fit->model, fit->vip, err, sizeof(err)))
+      ERROR_exit(PROGRAM ": %s", err);
+   return fit;
+}
+
+/* Run fixed or nested component selection with subject-separated folds.
+   The full-data descriptive fit keeps its fixed K regardless of CV winners. */
+static void plsr_evaluate(PLSR_analysis *fit, const THD_sampleset *ss, const float *x,
+                          const float *y, const char *cv_column, const char *grid,
+                          const char *inner_column)
+{
+   int i, j;
+   char err[512];
+   if (cv_column) {
+      fit->folds = plsr_split(ss, cv_column, &fit->foldlabels, &fit->nfold);
+      fit->plan =
+          THD_foldplan_from_assignments(fit->nrow, fit->nfold, fit->folds,
+                                        (const char *const *)fit->foldlabels, err, sizeof(err));
+      if (!fit->plan)
+         ERROR_exit(PROGRAM ": %s", err);
+      fit->cv = THD_mvpa_ridge_workspace_alloc(fit->plan, fit->nfeature, fit->nresponse,
+                                               THD_PREP_NONE, err, sizeof(err));
+      if (!fit->cv)
+         ERROR_exit(PROGRAM ": %s", err);
+      if (grid) {
+         fit->items = THD_mva_comma_items(grid, &fit->ncandidate, "-pls_components_grid");
+         fit->parameters = THD_mva_allocate((size_t)fit->ncandidate * 2, sizeof(double));
+         fit->candidate_ids = THD_mva_allocate(fit->ncandidate, sizeof(double));
+         for (i = 0; i < fit->ncandidate; i++) {
+            fit->parameters[2 * i] = THD_mva_decimal_integer(fit->items[i], 1, "-pls_components_grid");
+            fit->candidate_ids[i] = i + 1;
+            for (j = 0; j < i; j++)
+               if (fit->parameters[2 * j] == fit->parameters[2 * i])
+                  ERROR_exit(PROGRAM ": duplicate component candidate");
          }
-      } else {
-         input=fopen(boot_load,"rb");
-         if (!input) ERROR_exit(PROGRAM ": cannot open bootstrap replay %s",boot_load);
-         bootstrap_header(input,boot);
-         if ((interval_method==THD_PLS_INTERVAL_NESTED)!=(boot->inner_draws>0))
-            ERROR_exit(PROGRAM ": nested replay requires a two-level file and -bootstrap_interval nested");
+         if (fit->ncandidate < 2)
+            ERROR_exit(PROGRAM ": component grid needs at least two candidates");
+         if (inner_column)
+            fit->inner = plsr_split(ss, inner_column, &fit->innerlabels, &fit->ninner);
+         fit->nested = THD_nested_foldplan_grouped(fit->plan, fit->inner ? fit->inner : ss->subject,
+                                                   0, err, sizeof(err));
+         if (!fit->nested || !THD_mvpa_ridge_set_tuning(fit->cv, fit->nested, fit->candidate_ids,
+                                                        fit->ncandidate, err, sizeof(err)))
+            ERROR_exit(PROGRAM ": %s", err);
+         fit->config.parameter = fit->parameters;
+         fit->config.ncandidate = fit->ncandidate;
       }
-      if (boot_save && THD_is_file(boot_save)) ERROR_exit(PROGRAM ": output already exists: %s",boot_save);
-      if (boot_save && perm_save && same_output(boot_save,perm_save)) ERROR_exit(PROGRAM ": bootstrap and permutation output paths collide");
-      bootstrap_build(boot,design);
-      if (input) {
-         bootstrap_text(input,1,boot,design,ss,groups,conditions);
-         if (fclose(input)) ERROR_exit(PROGRAM ": cannot close bootstrap replay input");
+      if (!THD_mvpa_set_regression(fit->cv, &fit->config, err, sizeof(err)) ||
+          !THD_mvpa_run_ridge_cv(fit->cv, x, fit->nfeature, y, fit->nresponse, NULL, 1, err,
+                                 sizeof(err)))
+         ERROR_exit(PROGRAM ": %s", err);
+   }
+}
+
+/* Refit explicit paired-subject draws at fixed K; delegate moments and strict
+   effective-component validity to the shared regression accumulator. */
+static void plsr_bootstrap_fit(PLSR_analysis *fit, const THD_pls_design *design, const float *x,
+                               const float *y, const PLS_bootstraps *boot)
+{
+   int draw, row, n = fit->nrow, p = fit->nfeature, q = fit->nresponse;
+   int *rows = THD_mva_allocate(n, sizeof(int));
+   float *bx = THD_mva_allocate((size_t)n * p, sizeof(float));
+   float *by = THD_mva_allocate((size_t)n * q, sizeof(float));
+   char err[512];
+   THD_regression_config config = fit->config;
+   THD_regression *resampler;
+   config.parameter = fit->fixed;
+   config.ncandidate = 1;
+   fit->bootstrap = THD_plsr_bootstrap_alloc(p, q, boot->draws, fit->ncomponent, err, sizeof(err));
+   resampler = THD_regression_alloc(n, p, q, &config, err, sizeof(err));
+   if (!fit->bootstrap || !resampler)
+      ERROR_exit(PROGRAM ": %s", err);
+   fit->boot_effective = THD_mva_allocate(boot->draws, sizeof(int));
+   for (draw = 0; draw < boot->draws; draw++) {
+      /* Resample each subject's complete condition profile, pairing X and Y.
+         Input rows stay in the same destination order at every draw. */
+      if (!THD_pls_bootstrap_rows(design, 1, boot->set->index + (size_t)draw * design->nsubject,
+                                  rows, err, sizeof(err)))
+         ERROR_exit(PROGRAM ": %s", err);
+      for (row = 0; row < n; row++) {
+         memcpy(bx + (size_t)row * p, x + (size_t)rows[row] * p, (size_t)p * sizeof(float));
+         memcpy(by + (size_t)row * q, y + (size_t)rows[row] * q, (size_t)q * sizeof(float));
       }
+      if (!THD_regression_fit(resampler, bx, by, n, p, q, 0, err, sizeof(err)) ||
+          !THD_plsr_bootstrap_add(fit->bootstrap, resampler, err, sizeof(err)))
+         ERROR_exit(PROGRAM ": bootstrap draw %d: %s", draw + 1, err);
+      fit->boot_effective[draw] = THD_regression_diagnostics(resampler)[0].components;
    }
-   if (perm_test && !perm) ERROR_exit(PROGRAM ": -permute_test requires generated or verified replay mappings");
-   if (!task) {
-      y=THD_sampleset_numeric_columns(ss,(const char *const *)behav,q,err,sizeof(err));
-      if (!y) ERROR_exit(PROGRAM ": %s",err);
+   if (!THD_plsr_bootstrap_finish(fit->bootstrap, err, sizeof(err)))
+      ERROR_exit(PROGRAM ": %s", err);
+   if (fit->bootstrap->changed_components)
+      WARNING_message(
+          PROGRAM ": PLSR SEs undefined: %d/%d bootstrap draws changed effective component count",
+          fit->bootstrap->changed_components, boot->draws);
+   free(rows);
+   free(bx);
+   free(by);
+   THD_regression_free(resampler);
+}
+
+/* Release owned fits before the buffers/plans they borrow; do not separately
+   free the component-state view, which belongs to the full-data model. */
+static void plsr_free(PLSR_analysis *fit)
+{
+   int item;
+   if (!fit)
+      return;
+   THD_regression_free(fit->model);
+   THD_mvpa_ridge_workspace_free(fit->cv);
+   THD_nested_foldplan_free(fit->nested);
+   THD_foldplan_free(fit->plan);
+   THD_plsr_bootstrap_free(fit->bootstrap);
+   THD_sampleset_free_levels(fit->foldlabels, fit->nfold);
+   THD_sampleset_free_levels(fit->innerlabels, fit->ninner);
+   if (fit->items) {
+      for (item = 0; item < fit->ncandidate; item++)
+         free(fit->items[item]);
+      free(fit->items);
    }
-   if (ncontrast) coefficients=inline_contrasts(contrast_specs,contrast_names,ncontrast,groups,ng,conditions,nc);
-   for (i=0;i<ss->ndset;i++) check_grid(ss->dset[i],ss->dset[0],ss->dset_name[i]);
-   nvox=ss->nvox;
-   {
-      MRI_IMAGE *im; float *v;
-      maskset=THD_open_dataset(maskname);
-      if (!maskset || DSET_NVALS(maskset)!=1) ERROR_exit(PROGRAM ": -mask must select one volume");
-      check_grid(maskset,ss->dset[0],maskname);
-      im=load_float_brick(maskset,0);
-      v=MRI_FLOAT_PTR(im);
-      for (i=0;i<nvox;i++) if (!isfinite(v[i])) ERROR_exit(PROGRAM ": mask voxel %d is not finite",i);
-      mask=allocate(nvox,sizeof(byte));
-      for (i=0;i<nvox;i++) mask[i]=(v[i]!=0);
-      mri_free(im);
+   free(fit->folds);
+   free(fit->inner);
+   free(fit->parameters);
+   free(fit->candidate_ids);
+   free(fit->coefficients);
+   free(fit->intercept);
+   free(fit->prediction);
+   free(fit->vip);
+   free(fit->boot_effective);
+   free(fit);
+}
+
+/* Record fitted transforms and row/feature identities, explicitly separating
+   the full-data model, outer CV predictions and descriptive bootstrap SEs. */
+static void plsr_provenance(FILE *fp, const PLSR_analysis *fit, const THD_sampleset *ss,
+                            const THD_pls_design *design, const intvec *vox, char **behav,
+                            char **groups, char **conditions, const char *cv_column,
+                            const char *grid, const char *inner_column, const PLS_bootstraps *boot,
+                            int argc, char **argv)
+{
+   int i, j, o;
+   fprintf(fp,
+           "{\"schema_version\":1,\"method\":\"plsr\",\"backend\":\"THD_regression "
+           "NIPALS\",\"n\":%d,\"p\":%d,\"q\":%d,\"requested_components\":%.0f,\"components\":%d,"
+           "\"fit_threads\":1,\"inference\":null,\"preprocessing\":\"pooled_centering_no_scaling\","
+           "\"tolerance\":%.17g,\"max_iterations\":%d,\"x_mean\":",
+           fit->nrow, fit->nfeature, fit->nresponse, fit->fixed[0], fit->ncomponent,
+           fit->config.tolerance, fit->config.max_iterations);
+   THD_mva_json_doubles(fp, fit->training_state.xm, fit->nfeature);
+   fputs(",\"y_mean\":", fp);
+   THD_mva_json_doubles(fp, fit->training_state.ym, fit->nresponse);
+   fputs(",\"intercept\":", fp);
+   THD_mva_json_doubles(fp, fit->intercept, fit->nresponse);
+   fputs(",\"coef\":", fp);
+   THD_mva_json_doubles(fp, fit->coefficients, (size_t)fit->nfeature * fit->nresponse);
+   fputs(",\"responses\":[", fp);
+   for (o = 0; o < fit->nresponse; o++) {
+      if (o)
+         fputc(',', fp);
+      THD_mva_json_string(fp, behav[o]);
    }
-   vox.nar=THD_countmask(nvox,mask);
-   if (!vox.nar) ERROR_exit(PROGRAM ": empty analysis mask; supply a nonempty -mask");
-   vox.ar=allocate(vox.nar,sizeof(int));
-   for (i=j=0;i<nvox;i++) if (mask[i]) vox.ar[j++]=i;
-   if ((size_t)ss->nsample>SIZE_MAX/sizeof(float)/(size_t)vox.nar) ERROR_exit(PROGRAM ": X matrix size overflow");
-   x=allocate((size_t)ss->nsample*vox.nar,sizeof(float));
-   for (i=0;i<ss->nsample;i++) {
-      MRI_IMAGE *im=load_float_brick(ss->dset[ss->sample_dset[i]],ss->sample_brick[i]);
-      float *v=MRI_FLOAT_PTR(im);
-      for (j=0;j<vox.nar;j++) {
-         if (!isfinite(v[vox.ar[j]]))
-            ERROR_exit(PROGRAM ": sample row %d, voxel index %d is not finite",i+1,vox.ar[j]);
-         x[(size_t)i*vox.nar+j]=v[vox.ar[j]];
+   fputs("],\"feature_voxel_indices\":[", fp);
+   for (j = 0; j < fit->nfeature; j++)
+      fprintf(fp, "%s%d", j ? "," : "", vox->ar[j]);
+   fprintf(fp,
+           "],\"bootstrap_draws\":%d,\"bootstrap_component_changes\":%d,\"bootstrap_policy\":"
+           "\"fixed_K_all_draws_same_effective_count_or_undefined_SE\",\"vip\":",
+           boot ? boot->draws : 0, (fit->bootstrap ? fit->bootstrap->changed_components : 0));
+   THD_mva_json_doubles(fp, fit->vip, fit->nfeature);
+   fputs(",\"cv_column\":", fp);
+   if (cv_column)
+      THD_mva_json_string(fp, cv_column);
+   else
+      fputs("null", fp);
+   fputs(",\"inner_grouping\":", fp);
+   if (grid)
+      THD_mva_json_string(fp, inner_column ? inner_column : "Subj");
+   else
+      fputs("null", fp);
+   fputs(",\"candidate_components\":[", fp);
+   for (i = 0; i < fit->ncandidate; i++)
+      fprintf(fp, "%s%.0f", i ? "," : "", grid ? fit->parameters[2 * i] : fit->fixed[0]);
+   fprintf(fp, "],\"bootstrap_seed\":%d,\"program_version\":\"%s\",\"afni_version\":",
+           boot ? boot->seed : 0, PLS_VERSION);
+   THD_mva_json_string(fp, AFNI_VERSION_LABEL);
+   fputs(",\"inputs\":[", fp);
+   for (i = 0; i < fit->nrow; i++) {
+      int cell = design->row_cell[i];
+      if (i)
+         fputc(',', fp);
+      fprintf(fp, "{\"row\":%d,\"brick\":%d,\"dataset\":", i + 1, ss->sample_brick[i]);
+      THD_mva_json_string(fp, DSET_HEADNAME(ss->dset[ss->sample_dset[i]]));
+      fputs(",\"group\":", fp);
+      THD_mva_json_string(fp, groups[cell / design->ncondition]);
+      fputs(",\"condition\":", fp);
+      THD_mva_json_string(fp, conditions[cell % design->ncondition]);
+      fputs(",\"fold\":", fp);
+      if (fit->cv)
+         THD_mva_json_string(fp, fit->foldlabels[fit->folds[i]]);
+      else
+         fputs("null", fp);
+      fputc('}', fp);
+   }
+   fputs("]", fp);
+   fputs(",\"subjects\":[", fp);
+   for (i = 0; i < fit->nrow; i++) {
+      if (i)
+         fputc(',', fp);
+      THD_mva_json_string(fp, ss->subject_label[ss->subject[i]]);
+   }
+   fputs("],\"command\":[", fp);
+   for (i = 0; i < argc; i++) {
+      if (i)
+         fputc(',', fp);
+      THD_mva_json_string(fp, argv[i]);
+   }
+   fputs("]}\n", fp);
+}
+
+/* Serialize precomputed regression results with the established table schemas. */
+static void plsr_tables(FILE **fp, int boot_index, const PLSR_analysis *fit, const float *y,
+                        const intvec *vox, const char *grid, const PLS_bootstraps *boot)
+{
+   int i, j, o, h, f;
+   size_t ix;
+   fputs("# Columns: voxel_index response coefficient\n", fp[1]);
+   for (j = 0; j < fit->nfeature; j++)
+      for (o = 0; o < fit->nresponse; o++)
+         fprintf(fp[1], "%d %d %.17g\n", vox->ar[j], o + 1,
+                 fit->coefficients[(size_t)j * fit->nresponse + o]);
+   fputs("# Columns: component response loading explained_response_SS\n", fp[2]);
+   for (h = 0; h < fit->ncomponent; h++)
+      for (o = 0; o < fit->nresponse; o++)
+         fprintf(fp[2], "%d %d %.17g %.17g\n", h + 1, o + 1,
+                 fit->component_state.responses[(size_t)h * fit->nresponse + o],
+                 fit->component_state.response_ss[(size_t)h * fit->nresponse + o]);
+   fputs("# Columns: row component score\n", fp[3]);
+   for (i = 0; i < fit->nrow; i++)
+      for (h = 0; h < fit->ncomponent; h++)
+         fprintf(fp[3], "%d %d %.17g\n", i + 1, h + 1,
+                 fit->component_state.scores[(size_t)h * fit->nrow + i]);
+   fputs("# Columns: row response observed fitted held_out fold\n# Fitted is in-sample; held_out "
+         "is NaN without CV.\n",
+         fp[4]);
+   for (i = 0; i < fit->nrow; i++)
+      for (o = 0; o < fit->nresponse; o++)
+         fprintf(fp[4], "%d %d %.9g %.9g %.9g %d\n", i + 1, o + 1,
+                 y[(size_t)i * fit->nresponse + o], fit->prediction[(size_t)i * fit->nresponse + o],
+                 fit->cv ? fit->cv->prediction[(size_t)i * fit->nresponse + o] : NAN,
+                 fit->cv ? fit->folds[i] + 1 : 0);
+   if (fit->cv) {
+      fputs("# Columns: fold response candidate requested_components effective_components ntrain "
+            "ntest CVR2 MAE RMSE\n",
+            fp[5]);
+      fputs("# Columns: fold candidate requested_components inner_loss selected\n# Loss is pooled "
+            "inner normalized MSE; NaN without tuning.\n",
+            fp[6]);
+      for (f = 0; f < fit->plan->nfold; f++) {
+         int chosen = grid ? (int)fit->cv->selected_lambda[f] - 1 : 0;
+         for (o = 0; o < fit->nresponse; o++) {
+            THD_mvpa_continuous_score *s = fit->cv->fold_score + (size_t)f * fit->nresponse + o;
+            fprintf(fp[5], "%d %d %d %.0f %d %d %d %.17g %.17g %.17g\n", f + 1, o + 1, chosen + 1,
+                    grid ? fit->parameters[2 * chosen] : fit->fixed[0],
+                    fit->cv->reg_diagnostic[(size_t)f * fit->nresponse + o].components,
+                    fit->plan->ntrain[f], fit->plan->ntest[f], s->cv_r2, s->mae, s->rmse);
+         }
+         for (j = 0; j < fit->ncandidate; j++)
+            fprintf(fp[6], "%d %d %.0f %.17g %d\n", f + 1, j + 1,
+                    grid ? fit->parameters[2 * j] : fit->fixed[0],
+                    grid ? fit->cv->inner_loss[(size_t)f * fit->ncandidate + j] : NAN, j == chosen);
       }
-      mri_free(im);
-   }
-   model=task ? THD_pls_task_fit(design,x,vox.nar,tol,err,sizeof(err))
-              : THD_pls_behavior_fit(design,x,vox.nar,y,q,normalization,tol,err,sizeof(err));
-   if (!model) ERROR_exit(PROGRAM ": %s",err);
-   rank=model->svd->rank;
-   if (rank>32760) ERROR_exit(PROGRAM ": too many retained LVs for AFNI output");
-   if (rank) {
-      xs=allocate((size_t)ss->nsample*rank,sizeof(double));
-      if (!task) ys=allocate((size_t)ss->nsample*rank,sizeof(double));
-      if (!THD_pls_project(model,x,y,ss->nsample,design->row_cell,xs,ys,err,sizeof(err))) ERROR_exit(PROGRAM ": %s",err);
-   }
-   if (ncontrast) {
-      ct=THD_pls_contrast_fit(model,coefficients,ncontrast,err,sizeof(err));
-      if (!ct) ERROR_exit(PROGRAM ": %s",err);
-      cscores=allocate((size_t)ss->nsample*ncontrast,sizeof(double));
-      if (!THD_pls_contrast_project(model,ct,x,ss->nsample,design->row_cell,cscores,err,sizeof(err)))
-         ERROR_exit(PROGRAM ": %s",err);
-   }
-   if (perm_test) {
-      INFO_message(PROGRAM ": testing %s; %s; omnibus primary, leading LV exploratory; calibration scope: M4d_gaussian_v1",
-         task?"condition-label exchangeability":"X-Y subject-profile pairing exchangeability",
-         task?"conditions within subjects, groups fixed":"Y profiles within groups, conditions paired");
-      test=THD_pls_permutation_test(design,model,x,y,perm->nperm,perm->rows,perm->is_exact,err,sizeof(err));
-      if (!test) ERROR_exit(PROGRAM ": %s",err);
    }
    if (boot) {
-      if (!rank) ERROR_exit(PROGRAM ": bootstrap requires a nonzero observed rank");
-      INFO_message(PROGRAM ": bootstrap: %d paired subject draws within group; strict all-draw mode validity",boot->draws);
-      if (interval_method==THD_PLS_INTERVAL_NESTED)
-         bs=THD_pls_bootstrap_run_nested(design,model,x,y,boot->draws,boot->set->index,
-            boot->inner_draws,boot->inner_set->index,boot->gap_tol,boot->match_tol,err,sizeof(err));
-      else bs=THD_pls_bootstrap_run_interval(design,model,x,y,boot->draws,boot->set->index,boot->gap_tol,boot->match_tol,
-         interval_method,err,sizeof(err));
-      if (!bs) ERROR_exit(PROGRAM ": %s",err);
-      for (k=0;k<rank;k++) if (bs->mode_flags[k])
-         WARNING_message(PROGRAM ": bootstrap LV%d is undefined (flags=%d, usable draws=%d/%d); see bootstrap diagnostics",k+1,bs->mode_flags[k],bs->mode_count[k],bs->nboot);
+      FILE *out = fp[boot_index];
+      fputs("# Columns: voxel_index response bootstrap_mean SE valid\n# voxel_index=-1 denotes "
+            "intercept. SE is descriptive, not a CI or significance statistic.\n",
+            out);
+      for (j = 0; j <= fit->nfeature; j++)
+         for (o = 0; o < fit->nresponse; o++) {
+            ix = (size_t)j * fit->nresponse + o;
+            fprintf(out, "%d %d %.17g %.17g %d\n", j == fit->nfeature ? -1 : vox->ar[j], o + 1,
+                    fit->bootstrap->mean[ix], fit->bootstrap->se[ix],
+                    isfinite(fit->bootstrap->se[ix]));
+         }
+      fputs("# Columns: draw effective_components matches_observed\n", fp[boot_index + 1]);
+      for (i = 0; i < boot->draws; i++)
+         fprintf(fp[boot_index + 1], "%d %d %d\n", i + 1, fit->boot_effective[i],
+                 fit->boot_effective[i] == fit->ncomponent);
    }
-   if (bs && bs->ninner) for (k=0;k<rank;k++) if (bs->u_flags[k] || bs->tail_unresolved[k])
-      WARNING_message(PROGRAM ": calibrated U interval LV%d undefined (two-level flags=%d, unresolved tail=%d); see boot_y and bootstrap_inner diagnostics",
-         k+1,bs->u_flags[k],bs->tail_unresolved[k]);
-   if (cv_column || split_column) evaluation=evaluation_fit(ss,design,cv_column?cv_column:split_column,split_column!=NULL,
-      task?THD_PLS_TASK:THD_PLS_BEHAVIOR,normalization,x,vox.nar,y,q,tol);
-   free(x); free(y);
-   stem=strdup(prefix); if (!stem) ERROR_exit(PROGRAM ": cannot copy output prefix");
-   len=strlen(stem);
-   if (len>7 && !strcmp(stem+len-7,".nii.gz")) { stem[len-7]='\0'; ext=".nii.gz"; }
-   else if (len>4 && !strcmp(stem+len-4,".nii")) { stem[len-4]='\0'; ext=".nii"; }
-   ntext=ct?8:5; nmaps=ct?4:3;
-   for (i=0;i<ntext;i++) { names[i]=path_name(stem,suffix[i],""); if(THD_is_file(names[i]))ERROR_exit(PROGRAM ": output already exists: %s",names[i]); }
-   test_index=ntext;
-   if (test) {
-      names[ntext++]=path_name(stem,".perm_null.1D","");
-      names[ntext++]=path_name(stem,".perm_test.1D","");
-      for (i=test_index;i<ntext;i++) if (THD_is_file(names[i])) ERROR_exit(PROGRAM ": output already exists: %s",names[i]);
+}
+
+typedef enum {
+   PLSR_COEFFICIENT,
+   PLSR_VIP,
+   PLSR_VIP_VALID,
+   PLSR_WEIGHT,
+   PLSR_LOADING,
+   PLSR_ROTATION,
+   PLSR_SE,
+   PLSR_SE_VALID
+} PLSR_map_kind;
+
+/* Convert one already-computed map entry; validity maps distinguish undefined
+   values from valid zeros. Preserve the existing float-range contract. */
+static float plsr_map_value(const PLSR_analysis *fit, PLSR_map_kind kind, int feature, int brick)
+{
+   double value = 0;
+   size_t coefficient = (size_t)feature * fit->nresponse + brick;
+   size_t component = (size_t)brick * fit->nfeature + feature;
+   switch (kind) {
+      case PLSR_COEFFICIENT:
+         value = fit->coefficients[coefficient];
+         break;
+      case PLSR_VIP:
+         value = isfinite(fit->vip[feature]) ? fit->vip[feature] : 0;
+         break;
+      case PLSR_VIP_VALID:
+         value = isfinite(fit->vip[feature]);
+         break;
+      case PLSR_WEIGHT:
+         value = fit->component_state.weights[component];
+         break;
+      case PLSR_LOADING:
+         value = fit->component_state.loadings[component];
+         break;
+      case PLSR_ROTATION:
+         value = fit->component_state.rotations[component];
+         break;
+      case PLSR_SE:
+         value = isfinite(fit->bootstrap->se[coefficient]) ? fit->bootstrap->se[coefficient] : 0;
+         break;
+      case PLSR_SE_VALID:
+         value = isfinite(fit->bootstrap->se[coefficient]);
+         break;
    }
-   boot_index=ntext;
-   if (bs) {
-      names[ntext++]=path_name(stem,".bootstrap.1D","");
-      names[ntext++]=path_name(stem,".bootstrap_draws.1D","");
-      names[ntext++]=path_name(stem,".boot_y.1D","");
-      if (bs->ninner) names[ntext++]=path_name(stem,".bootstrap_inner.1D","");
-      for (i=boot_index;i<ntext;i++) if (THD_is_file(names[i])) ERROR_exit(PROGRAM ": output already exists: %s",names[i]);
-   }
-   eval_index=ntext;
-   if(evaluation) {
-      names[ntext++]=path_name(stem,".eval_folds.1D","");
-      names[ntext++]=path_name(stem,".eval_scores.1D","");
-      names[ntext++]=path_name(stem,".eval_metrics.1D","");
-      for(i=eval_index;i<ntext;i++) if(THD_is_file(names[i])) ERROR_exit(PROGRAM ": output already exists: %s",names[i]);
-   }
-   mapnames[0]=path_name(stem,".mask",ext); mapnames[1]=path_name(stem,".valid",ext); mapnames[2]=path_name(stem,".salience",ext);
-   if (ct) mapnames[3]=path_name(stem,".contrast",ext);
-   for (i=0;i<nmaps;i++) maps[i]=(i==2 && !rank)?NULL:new_map(ss->dset[0],mapnames[i],i==2?rank:i==3?ncontrast:1,argc,argv);
-   map_brick(maps[0],0,"analysis_mask"); map_brick(maps[1],0,"valid_features");
-   for (i=0;i<nvox;i++) ((float *)DSET_ARRAY(maps[0],0))[i]=mask[i]!=0;
-   for (j=0;j<model->p;j++) ((float *)DSET_ARRAY(maps[1],0))[vox.ar[model->feature[j]]]=1;
-   for (k=0;k<rank;k++) {
-      float *v; snprintf(label,sizeof(label),"LV%d_salience",k+1); map_brick(maps[2],k,label); v=DSET_ARRAY(maps[2],k);
-      for (j=0;j<model->p;j++) v[vox.ar[model->feature[j]]]=(float)model->svd->v[(size_t)j*model->svd->r+k];
-   }
-   if (ct) for (k=0;k<ncontrast;k++) {
-      float *v;
-      snprintf(label,sizeof(label),"C%d_pattern",k+1); map_brick(maps[3],k,label); v=DSET_ARRAY(maps[3],k);
-      for (j=0;j<model->p;j++) {
-         double value=ct->pattern[(size_t)j*ncontrast+k];
-         if (fabs(value)>FLT_MAX) ERROR_exit(PROGRAM ": contrast %d pattern exceeds float output range",k+1);
-         v[vox.ar[model->feature[j]]]=(float)value;
+   if (!isfinite(value) || fabs(value) > FLT_MAX)
+      ERROR_exit(PROGRAM ": PLSR output exceeds float range");
+   return (float)value;
+}
+
+/* Prepare geometry-preserving maps before creating output files. The named
+   descriptors keep each map's meaning independent of which optional maps exist. */
+static int plsr_maps(const PLSR_analysis *fit, THD_3dim_dataset *reference, const intvec *vox,
+                     char **behav, const char *stem, const char *ext, char **mapnames,
+                     THD_3dim_dataset **maps, int argc, char **argv)
+{
+   static const struct {
+      PLSR_map_kind kind;
+      const char *suffix, *label;
+      int component, bootstrap;
+   } spec[] = {{PLSR_COEFFICIENT, ".plsr_coef", "coef", 0, 0},
+               {PLSR_VIP, ".plsr_vip", "VIP", 0, 0},
+               {PLSR_VIP_VALID, ".plsr_vip_valid", "VIP_valid", 0, 0},
+               {PLSR_WEIGHT, ".plsr_weight", "weight", 1, 0},
+               {PLSR_LOADING, ".plsr_loading", "loading", 1, 0},
+               {PLSR_ROTATION, ".plsr_rotation", "rotation", 1, 0},
+               {PLSR_SE, ".plsr_coef_se", "coef_SE", 0, 1},
+               {PLSR_SE_VALID, ".plsr_coef_se_valid", "coef_SE_valid", 0, 1}};
+   int index, brick, feature, nmap = 0;
+   char label[64];
+   for (index = 0; index < (int)(sizeof(spec) / sizeof(spec[0])); index++) {
+      int vip = spec[index].kind == PLSR_VIP || spec[index].kind == PLSR_VIP_VALID;
+      int nbrick = vip ? 1 : spec[index].component ? fit->ncomponent : fit->nresponse;
+      if ((spec[index].component && !fit->ncomponent) || (spec[index].bootstrap && !fit->bootstrap))
+         continue;
+      mapnames[nmap] = THD_mva_path_name(stem, spec[index].suffix, ext);
+      maps[nmap] = THD_mva_new_map(PROGRAM, reference, mapnames[nmap], nbrick, argc, argv);
+      for (brick = 0; brick < nbrick; brick++) {
+         if (vip)
+            snprintf(label, sizeof(label), "%s", spec[index].label);
+         else if (spec[index].component)
+            snprintf(label, sizeof(label), "PC%d_%s", brick + 1, spec[index].label);
+         else
+            snprintf(label, sizeof(label), "%s_%s", spec[index].label, behav[brick]);
+         THD_mva_map_brick(maps[nmap], brick, label);
+         for (feature = 0; feature < fit->nfeature; feature++)
+            ((float *)DSET_ARRAY(maps[nmap], brick))[vox->ar[feature]] =
+                plsr_map_value(fit, spec[index].kind, feature, brick);
       }
+      nmap++;
    }
+   return nmap;
+}
+
+/* Preflight the entire output set before writing indices, text or maps. */
+static void plsr_output(const PLSR_analysis *fit, const THD_sampleset *ss,
+                        const THD_pls_design *design, const float *y, const intvec *vox,
+                        char **behav, const char *prefix, const char *cv_column, const char *grid,
+                        const char *inner_column, const PLS_bootstraps *boot, const char *boot_save,
+                        char **groups, char **conditions, int argc, char **argv)
+{
+   const char *suffix[] = {".plsr.json", ".plsr_coefficients.1D", ".plsr_components.1D",
+                           ".plsr_scores.1D", ".plsr_predictions.1D"};
+   char *stem, *names[10], *mapnames[9];
+   const char *ext;
+   FILE *fp[10];
+   THD_3dim_dataset *maps[9];
+   int index, ntext = 5, nmap, boot_index = 0;
+   THD_mva_output_prefix(prefix, &stem, &ext);
+   for (index = 0; index < ntext; index++)
+      names[index] = THD_mva_path_name(stem, suffix[index], "");
+   if (fit->cv) {
+      names[ntext++] = THD_mva_path_name(stem, ".plsr_cv.1D", "");
+      names[ntext++] = THD_mva_path_name(stem, ".plsr_tuning.1D", "");
+   }
+   if (boot) {
+      boot_index = ntext;
+      names[ntext++] = THD_mva_path_name(stem, ".plsr_bootstrap.1D", "");
+      names[ntext++] = THD_mva_path_name(stem, ".plsr_bootstrap_draws.1D", "");
+   }
+   for (index = 0; index < ntext; index++)
+      if (THD_is_file(names[index]))
+         ERROR_exit(PROGRAM ": output already exists: %s", names[index]);
+   nmap = plsr_maps(fit, ss->dset[0], vox, behav, stem, ext, mapnames, maps, argc, argv);
+   THD_mva_check_index_output(boot_save, ntext, names, nmap, mapnames, maps);
+   if (boot_save) {
+      FILE *out = THD_mva_new_text(boot_save);
+      bootstrap_text(out, 0, boot, design, ss, groups, conditions);
+      THD_mva_close_text(out, boot_save);
+   }
+   for (index = 0; index < ntext; index++)
+      fp[index] = THD_mva_new_text(names[index]);
+   plsr_provenance(fp[0], fit, ss, design, vox, behav, groups, conditions, cv_column, grid,
+                   inner_column, boot, argc, argv);
+   plsr_tables(fp, boot_index, fit, y, vox, grid, boot);
+   for (index = 0; index < ntext; index++) {
+      THD_mva_close_text(fp[index], names[index]);
+      free(names[index]);
+   }
+   for (index = 0; index < nmap; index++) {
+      THD_mva_write_map(maps[index], mapnames[index]);
+      free(mapnames[index]);
+   }
+   free(stem);
+}
+
+/* Orchestrate pooled PLSR fitting, optional evaluation/bootstrap and AFNI output.
+   Numerical summaries use shared routines; no PLSC fit or inference is reused. */
+static void plsr_run(const THD_sampleset *ss, const THD_pls_design *design, const float *x,
+                     const float *y, const intvec *vox, char **behav, int q, const char *prefix,
+                     const char *components, const char *grid, const char *cv_column,
+                     const char *inner_column, const char *reg_tol, const char *reg_iter,
+                     PLS_bootstraps *boot, const char *boot_save, char **groups, char **conditions,
+                     int argc, char **argv)
+{
+   PLSR_analysis *fit = plsr_fit(x, y, ss->nsample, vox->nar, q, components, reg_tol, reg_iter);
+   plsr_evaluate(fit, ss, x, y, cv_column, grid, inner_column);
+   if (boot)
+      plsr_bootstrap_fit(fit, design, x, y, boot);
+   plsr_output(fit, ss, design, y, vox, behav, prefix, cv_column, grid, inner_column, boot,
+               boot_save, groups, conditions, argc, argv);
+   INFO_message(
+       PROGRAM ": PLSR: %d rows, %d features, %d responses, %d/%.0f effective/requested components",
+       fit->nrow, fit->nfeature, fit->nresponse, fit->ncomponent, fit->fixed[0]);
+   plsr_free(fit);
+}
+
+/* Write fitted PLSC values and row identities; matrix axes follow the shared
+   model, while voxel/dataset identifiers remain frontend responsibilities. */
+static void plsc_tables(FILE **fp, const THD_sampleset *ss, const THD_pls_design *design,
+                        const THD_pls_model *model, const THD_pls_contrasts *ct, const int *group,
+                        const int *condition, char **groups, char **conditions, const double *xs,
+                        const double *ys, const double *cscores)
+{
+   int i, j, k, c, rank = model->svd->rank, task = model->mode == THD_PLS_TASK;
+   int q = model->q, ncontrast = ct ? ct->k : 0;
+   fputs("# Columns: lv singular_value squared_norm_fraction retained\n", fp[0]);
+   for (k = 0; k < model->svd->r; k++)
+      fprintf(fp[0], "%d %.17g %.17g %d\n", k + 1, model->svd->s[k], model->fraction[k], k < rank);
+   fputs("# Columns: cell y_column lv salience\n", fp[1]);
+   for (c = 0; c < design->ncell; c++)
+      for (j = 0; j < (task ? 1 : q); j++)
+         for (k = 0; k < rank; k++)
+            fprintf(fp[1], "%d %d %d %.17g\n", c + 1, task ? 0 : j + 1, k + 1,
+                    model->svd->u[((size_t)c * (task ? 1 : q) + j) * model->svd->r + k]);
+   fputs("# Columns: row", fp[2]);
+   for (k = 0; k < rank; k++)
+      fprintf(fp[2], " X_LV%d", k + 1);
+   if (!task)
+      for (k = 0; k < rank; k++)
+         fprintf(fp[2], " Y_LV%d", k + 1);
+   fputc('\n', fp[2]);
+   fputs("row\tSubj\tGroup\tCondition\tcell\tInputFile\tDataset\tbrick_index\tbrick_label\n",
+         fp[3]);
+   for (i = 0; i < ss->nsample; i++) {
+      int dd = ss->sample_dset[i], bb = ss->sample_brick[i];
+      const char *fields[] = {ss->subject_label[ss->subject[i]], groups[group[i]],
+                              conditions[condition[i]]};
+      fprintf(fp[2], "%d", i + 1);
+      for (k = 0; k < rank; k++)
+         fprintf(fp[2], " %.17g", xs[(size_t)i * rank + k]);
+      if (!task)
+         for (k = 0; k < rank; k++)
+            fprintf(fp[2], " %.17g", ys[(size_t)i * rank + k]);
+      fputc('\n', fp[2]);
+      fprintf(fp[3], "%d", i + 1);
+      for (j = 0; j < 3; j++) {
+         fputc('\t', fp[3]);
+         THD_1D_print_token(fp[3], fields[j]);
+      }
+      fprintf(fp[3], "\t%d\t", design->row_cell[i] + 1);
+      THD_1D_print_token(fp[3], ss->metadata->fname[ss->table_row[i]]);
+      fputc('\t', fp[3]);
+      THD_1D_print_token(fp[3], DSET_HEADNAME(ss->dset[dd]));
+      fprintf(fp[3], "\t%d\t", bb);
+      THD_1D_print_token(fp[3], DSET_BRICK_LABEL(ss->dset[dd], bb));
+      fputc('\n', fp[3]);
+   }
+   if (ct) {
+      fputs("# Columns: contrast pattern_norm\n", fp[5]);
+      for (k = 0; k < ncontrast; k++)
+         fprintf(fp[5], "%d %.17g\n", k + 1, ct->norm[k]);
+      fputs("# Columns: row", fp[6]);
+      for (k = 0; k < ncontrast; k++)
+         fprintf(fp[6], " C%d", k + 1);
+      fputc('\n', fp[6]);
+      for (i = 0; i < ss->nsample; i++) {
+         fprintf(fp[6], "%d", i + 1);
+         for (k = 0; k < ncontrast; k++)
+            fprintf(fp[6], " %.17g", cscores[(size_t)i * ncontrast + k]);
+         fputc('\n', fp[6]);
+      }
+      fputs("# Columns: cell contrast coefficient\n", fp[7]);
+      for (c = 0; c < design->ncell; c++)
+         for (k = 0; k < ncontrast; k++)
+            fprintf(fp[7], "%d %d %.17g\n", c + 1, k + 1,
+                    ct->coefficient[(size_t)c * ncontrast + k]);
+   }
+}
+
+/* Write global null endpoints and already-computed Monte Carlo summaries. */
+static void plsc_inference_text(FILE *nullfp, FILE *summaryfp, const THD_pls_null *test)
+{
+   int i, j;
+   fputs("# Columns: arrangement omnibus_sum_squares leading_singular_value\n"
+         "# Arrangement 1 is observed identity; all retained and discarded singular values enter "
+         "omnibus.\n",
+         nullfp);
+   for (i = 0; i < test->nperm; i++)
+      fprintf(nullfp, "%d %.17g %.17g\n", i + 1, test->statistics[(size_t)i * 2],
+              test->statistics[(size_t)i * 2 + 1]);
+   fputs("# Columns: endpoint observed exceedances_including_identity n_arrangements p_value "
+         "mc_tail_estimate mc_low95 mc_high95\n"
+         "# endpoint 1: omnibus primary; endpoint 2: leading LV secondary/exploratory.\n"
+         "# MC interval: pointwise Wilson for random-tail probability, excluding identity; NaN for "
+         "exact enumeration.\n"
+         "# No contrast/voxelwise significance; calibration scope: M4d_gaussian_v1.\n",
+         summaryfp);
+   for (j = 0; j < 2; j++)
+      fprintf(summaryfp, "%d %.17g %d %d %.17g %.17g %.17g %.17g\n", j + 1, test->statistics[j],
+              test->count[j], test->nperm, test->p[j], test->mc_tail[j], test->mc_low[j],
+              test->mc_high[j]);
+   INFO_message(PROGRAM ": omnibus p=%.8g; exploratory leading-LV p=%.8g", test->p[0], test->p[1]);
+}
+
+/* Export PLSC bootstrap diagnostics and interval bounds without recomputing
+   validity or calibration; both levels retain their shared-model flags. */
+static void plsc_bootstrap_text(FILE **fp, const THD_pls_design *design, const THD_pls_model *model,
+                                const THD_pls_bootstrap *bs)
+{
+   int i, j, k, c, rank = model->svd->rank, task = model->mode == THD_PLS_TASK, q = model->q;
+   FILE *summary = fp[0], *draws = fp[1];
+   fputs(
+       "# Columns: lv usable_draws requested_draws flags valid_voxels zero_sd_voxels\n"
+       "# Flags: 1 reference gap, 2 draw gap, 4 ambiguous match, 8 degenerate refit; bitwise sum.\n"
+       "# Any flagged mode has undefined BSR/SD summaries. Zero SD has undefined BSR.\n",
+       summary);
+   for (k = 0; k < rank; k++) {
+      int valid = 0, zero = 0;
+      for (j = 0; j < model->p; j++) {
+         size_t ix = (size_t)j * rank + k;
+         valid += bs->valid[ix] != 0;
+         zero += bs->se[ix] == 0;
+      }
+      fprintf(summary, "%d %d %d %d %d %d\n", k + 1, bs->mode_count[k], bs->nboot,
+              bs->mode_flags[k], valid, zero);
+   }
+   fputs("# Columns: draw refit_status\n# Status: 0 ok, 1 constant X, 2 constant Y, 3 rank loss. "
+         "No identity inserted.\n",
+         draws);
+   for (i = 0; i < bs->nboot; i++)
+      fprintf(draws, "%d %d\n", i + 1, bs->status[i]);
+   {
+      FILE *intervals = fp[2];
+      fputs("# Columns: cell y_column lv observed_U lower95 upper95 valid usable_draws "
+            "requested_draws flags",
+            intervals);
+      if (bs->ninner)
+         fputs(" calibrated_level tail_unresolved", intervals);
+      fputs("\n# Unit U saliences; same cell/Y indices as ysal.1D (task y_column=0).\n"
+            "# All draws required per mode; invalid bounds are NaN.\n"
+            "# Flags: 1 reference gap, 2 draw gap, 4 ambiguous match, 8 degenerate refit; bitwise "
+            "sum.\n",
+            intervals);
+      if (bs->ninner)
+         fputs("# Nested calibrated cone projections; per-mode, not across modes.\n"
+               "# Flags combine both levels; usable_draws counts OUTER draws only.\n"
+               "# Extra columns after flags: calibrated_level tail_unresolved.\n"
+               "# Numerical failure => level NaN, tail not assessed; otherwise unresolved level => "
+               "inf, bounds NaN.\n"
+               "# Undefined intervals do not alter outer-only BSRs. Inner diagnostics: "
+               "bootstrap_inner.1D.\n",
+               intervals);
+      else if (bs->interval_method == THD_PLS_INTERVAL_CONE)
+         fputs("# Nominal 95% cone projections across U coordinates within ONE mode; not across "
+               "modes.\n"
+               "# Cosine cutoff: type-7 p=.05; thresholds in JSON. Coverage gate "
+               "m5_cone_gaussian_v1 failed.\n",
+               intervals);
+      else
+         fputs(
+             "# Pointwise nominal 95% percentile intervals; linear index (B-1)*p at p=.025,.975.\n"
+             "# Identified constants have valid zero-width intervals. No bias/multiplicity "
+             "correction.\n"
+             "# Coverage gate m5_gaussian_v1 failed; exploratory intervals.\n",
+             intervals);
+      for (c = 0; c < design->ncell; c++)
+         for (j = 0; j < (task ? 1 : q); j++)
+            for (k = 0; k < rank; k++) {
+               size_t row = (size_t)c * (task ? 1 : q) + j, ix = row * rank + k;
+               fprintf(intervals, "%d %d %d %.17g %.17g %.17g %d %d %d %d", c + 1, task ? 0 : j + 1,
+                       k + 1, model->svd->u[row * model->svd->r + k], bs->u_low[ix], bs->u_high[ix],
+                       bs->u_valid[ix], bs->mode_count[k], bs->nboot,
+                       bs->ninner ? bs->u_flags[k] : bs->mode_flags[k]);
+               if (bs->ninner)
+                  fprintf(intervals, " %.17g %d", bs->calibrated_level[k], bs->tail_unresolved[k]);
+               fputc('\n', intervals);
+            }
+   }
+   if (bs->ninner) {
+      FILE *inner = fp[3];
+      fputs("# Columns: outer_draw lv usable_inner requested_inner inner_flags ok constant_X "
+            "constant_Y rank_loss\n"
+            "# Inner refit statuses are counted once per outer parent, repeated for each LV.\n"
+            "# Flags use the same 1/2/4/8 bits, mapped to observed modes. Failed outer parent => "
+            "flags 8, usable 0.\n"
+            "# All requested inner fits are evaluated, including after an outer failure.\n",
+            inner);
+      for (i = 0; i < bs->nboot; i++)
+         for (k = 0; k < rank; k++) {
+            size_t ix = (size_t)i * rank + k, st = (size_t)i * 4;
+            fprintf(inner, "%d %d %d %d %d %d %d %d %d\n", i + 1, k + 1, bs->inner_count[ix],
+                    bs->ninner, bs->inner_flags[ix], bs->inner_status[st], bs->inner_status[st + 1],
+                    bs->inner_status[st + 2], bs->inner_status[st + 3]);
+         }
+   }
+}
+
+/* Build all PLSC maps before writing any files, preserving the mapping from
+   retained features through mask order to original voxel indices. */
+static int plsc_maps(THD_3dim_dataset *reference, const THD_pls_model *model,
+                     const THD_pls_contrasts *ct, const THD_pls_bootstrap *bs, const intvec *vox,
+                     const byte *mask, int nvox, const char *stem, const char *ext, char **mapnames,
+                     THD_3dim_dataset **maps, int argc, char **argv)
+{
+   int i, j, k, rank = model->svd->rank, ncontrast = ct ? ct->k : 0, nmaps = ct ? 4 : 3;
+   char label[64];
+   mapnames[0] = THD_mva_path_name(stem, ".mask", ext);
+   mapnames[1] = THD_mva_path_name(stem, ".valid", ext);
+   mapnames[2] = THD_mva_path_name(stem, ".salience", ext);
+   if (ct)
+      mapnames[3] = THD_mva_path_name(stem, ".contrast", ext);
+   for (i = 0; i < nmaps; i++)
+      maps[i] = (i == 2 && !rank) ? NULL
+                                  : THD_mva_new_map(PROGRAM, reference, mapnames[i],
+                                            i == 2   ? rank
+                                            : i == 3 ? ncontrast
+                                                     : 1,
+                                            argc, argv);
+   THD_mva_map_brick(maps[0], 0, "analysis_mask");
+   THD_mva_map_brick(maps[1], 0, "valid_features");
+   for (i = 0; i < nvox; i++)
+      ((float *)DSET_ARRAY(maps[0], 0))[i] = mask[i] != 0;
+   for (j = 0; j < model->p; j++)
+      ((float *)DSET_ARRAY(maps[1], 0))[vox->ar[model->feature[j]]] = 1;
+   for (k = 0; k < rank; k++) {
+      float *v;
+      snprintf(label, sizeof(label), "LV%d_salience", k + 1);
+      THD_mva_map_brick(maps[2], k, label);
+      v = DSET_ARRAY(maps[2], k);
+      for (j = 0; j < model->p; j++)
+         v[vox->ar[model->feature[j]]] = (float)model->svd->v[(size_t)j * model->svd->r + k];
+   }
+   if (ct)
+      for (k = 0; k < ncontrast; k++) {
+         float *v;
+         snprintf(label, sizeof(label), "C%d_pattern", k + 1);
+         THD_mva_map_brick(maps[3], k, label);
+         v = DSET_ARRAY(maps[3], k);
+         for (j = 0; j < model->p; j++) {
+            double value = ct->pattern[(size_t)j * ncontrast + k];
+            if (fabs(value) > FLT_MAX)
+               ERROR_exit(PROGRAM ": contrast %d pattern exceeds float output range", k + 1);
+            v[vox->ar[model->feature[j]]] = (float)value;
+         }
+      }
    if (bs) {
-      const char *suffixes[]={".bsr",".boot_se",".bsr_valid"};
-      const char *labels[]={"bsr","boot_se","bsr_valid"};
-      for (i=0;i<3;i++) {
-         int mi=nmaps++;
-         mapnames[mi]=path_name(stem,suffixes[i],ext);
-         maps[mi]=new_map(ss->dset[0],mapnames[mi],rank,argc,argv);
-         for (k=0;k<rank;k++) {
+      const char *suffixes[] = {".bsr", ".boot_se", ".bsr_valid"};
+      const char *labels[] = {"bsr", "boot_se", "bsr_valid"};
+      for (i = 0; i < 3; i++) {
+         int mi = nmaps++;
+         mapnames[mi] = THD_mva_path_name(stem, suffixes[i], ext);
+         maps[mi] = THD_mva_new_map(PROGRAM, reference, mapnames[mi], rank, argc, argv);
+         for (k = 0; k < rank; k++) {
             float *v;
-            snprintf(label,sizeof(label),"LV%d_%s",k+1,labels[i]); map_brick(maps[mi],k,label);
-            v=DSET_ARRAY(maps[mi],k);
-            for (j=0;j<model->p;j++) {
-               size_t ix=(size_t)j*rank+k;
-               v[vox.ar[model->feature[j]]]=i==2?bs->valid[ix]:bootstrap_float(i==0?bs->bsr[ix]:bs->se[ix]);
+            snprintf(label, sizeof(label), "LV%d_%s", k + 1, labels[i]);
+            THD_mva_map_brick(maps[mi], k, label);
+            v = DSET_ARRAY(maps[mi], k);
+            for (j = 0; j < model->p; j++) {
+               size_t ix = (size_t)j * rank + k;
+               v[vox->ar[model->feature[j]]] =
+                   i == 2 ? bs->valid[ix] : bootstrap_float(i == 0 ? bs->bsr[ix] : bs->se[ix]);
             }
          }
       }
    }
-   /* Preflight BOTH exports before creating either; include all bootstrap maps
-      and diagnostics in collision checks, including equivalent path spellings. */
-   for (j=0;j<2;j++) {
-      const char *output=j?boot_save:perm_save;
-      if (!output) continue;
-      for (i=0;i<ntext;i++) if (same_output(output,names[i])) ERROR_exit(PROGRAM ": index output collides with %s",names[i]);
-      for (i=0;i<nmaps;i++) {
-         int collision=same_output(output,mapnames[i]);
-         if (maps[i]) {
-            char *compressed=path_name(DSET_BRIKNAME(maps[i]),".gz","");
-            collision=collision || same_output(output,DSET_HEADNAME(maps[i])) ||
-               same_output(output,DSET_BRIKNAME(maps[i])) || same_output(output,compressed);
-            free(compressed);
+   return nmaps;
+}
+
+/* Validate the analysis request, load masked observations, then fit and export. */
+int main(int argc, char **argv)
+{
+   char *method = NULL, *mode = NULL, *behavior = NULL, *prefix = NULL, *maskname = NULL;
+   char *pls_components = NULL, *pls_grid = NULL, *inner_column = NULL, *reg_tol = NULL,
+        *reg_iter = NULL;
+   int plsr = 0;
+   char *norm = NULL, *tolerance = NULL, *stem, **behav = NULL, **groups, **conditions;
+   const char *ext;
+   char **contrast_names = NULL, **contrast_specs = NULL;
+   char *perm_count = NULL, *perm_seed = NULL, *perm_save = NULL, *perm_load = NULL;
+   int perm_exact = 0, perm_test = 0;
+   THD_mva_permutations permutations = {0}, *perm = NULL;
+   THD_pls_null *test = NULL;
+   int test_index = 0;
+   char *boot_count = NULL, *boot_seed = NULL, *boot_save = NULL, *boot_load = NULL,
+        *boot_gap = NULL, *boot_match = NULL;
+   char *boot_interval = NULL, *boot_inner = NULL;
+   int interval_method = THD_PLS_INTERVAL_PERCENTILE;
+   PLS_bootstraps bootstrap = {0}, *boot = NULL;
+   THD_pls_bootstrap *bs = NULL;
+   int boot_index = 0;
+   char *cv_column = NULL, *split_column = NULL;
+   PLS_evaluation *evaluation = NULL;
+   int eval_index = 0;
+   char *names[20], *mapnames[7], err[512];
+   const char *suffix[] = {
+       ".lv.1D", ".ysal.1D",      ".scores.1D",          ".rows.tsv",
+       ".json",  ".contrasts.1D", ".contrast_scores.1D", ".contrast_coefficients.1D"};
+   THD_datatable *table = NULL;
+   THD_sampleset *ss;
+   THD_sampleset_columns cols = {"Subj", NULL, NULL, NULL, NULL};
+   THD_pls_design *design;
+   THD_pls_model *model;
+   THD_pls_contrasts *ct = NULL;
+   THD_3dim_dataset *maskset = NULL, *maps[7];
+   int nopt = 1, nused, q = 0, ng, nc, *group, *condition;
+   int i, j, k, normalization = THD_PLS_CORRELATION, rank, task, ncontrast = 0, ntext, nmaps;
+   double tol = THD_PLS_RANK_TOL, *xs = NULL, *ys = NULL, *coefficients = NULL, *cscores = NULL;
+   float *x, *y = NULL;
+   byte *mask;
+   intvec vox;
+   FILE *fp[20];
+   mainENTRY("3dPLS main");
+   machdep();
+   if (argc == 1) {
+      help();
+      return 0;
+   }
+   for (i = 1; i < argc; i++)
+      if (!strcmp(argv[i], "-help") || !strcmp(argv[i], "-h")) {
+         help();
+         return 0;
+      }
+   if (argc == 2 && !strcmp(argv[1], "-ver")) {
+      printf("3dPLS %s %s\n", PLS_VERSION, AFNI_VERSION_LABEL);
+      return 0;
+   }
+   contrast_names = THD_mva_allocate(argc, sizeof(char *));
+   contrast_specs = THD_mva_allocate(argc, sizeof(char *));
+   /* Parse command syntax first; design-dependent validation follows table loading. */
+   while (nopt < argc) {
+      char *opt = argv[nopt++], **dest = NULL;
+      for (j = 0; options[j] && strcmp(opt, options[j]); j++) { /* find supported option */
+      }
+      if (!options[j]) {
+         if (!strcmp(opt, "-cca_pca_x") || !strcmp(opt, "-cca_pca_y") || !strcmp(opt, "-nuisance"))
+            ERROR_exit(PROGRAM ": CCA options have moved to 3dCCA; replace the command name");
+         ERROR_exit(PROGRAM ": unknown/unsupported option %s", opt);
+      }
+      if (!strcmp(opt, "-permute_test")) {
+         if (perm_test)
+            ERROR_exit(PROGRAM ": duplicate -permute_test");
+         perm_test = 1;
+         continue;
+      }
+      if (!strcmp(opt, "-permute_exact")) {
+         if (perm_exact)
+            ERROR_exit(PROGRAM ": duplicate -permute_exact");
+         perm_exact = 1;
+         continue;
+      }
+      if (nopt >= argc)
+         ERROR_exit(PROGRAM ": missing argument after %s", opt);
+      if (!strcmp(opt, "-contrast")) {
+         char *name;
+         if (nopt + 1 >= argc)
+            ERROR_exit(PROGRAM ": -contrast requires NAME and a quoted SYM expression");
+         name = argv[nopt++];
+         if (!*name || *name == '-')
+            ERROR_exit(PROGRAM ": invalid contrast name");
+         for (j = 0; j < ncontrast; j++)
+            if (!strcasecmp(name, contrast_names[j]))
+               ERROR_exit(PROGRAM ": duplicate contrast name %s", name);
+         contrast_names[ncontrast] = strdup(name);
+         if (!contrast_names[ncontrast])
+            ERROR_exit(PROGRAM ": cannot copy contrast name");
+         contrast_specs[ncontrast++] = argv[nopt++];
+         continue;
+      }
+      if (!strcmp(opt, "-dataTable") || !strcmp(opt, "-dataTableFile")) {
+         if (table)
+            ERROR_exit(PROGRAM ": give exactly one data table");
+         if (!strcmp(opt, "-dataTableFile"))
+            table = THD_read_datatable_file(argv[nopt++]);
+         else {
+            table = THD_read_datatable_args(argc, argv, nopt, options, &nused);
+            nopt += nused;
          }
-         if (collision) ERROR_exit(PROGRAM ": index output collides with %s",mapnames[i]);
+         if (!table)
+            ERROR_exit(PROGRAM ": cannot read data table");
+         continue;
+      }
+      if (!strcmp(opt, "-method"))
+         dest = &method;
+      else if (!strcmp(opt, "-mode"))
+         dest = &mode;
+      else if (!strcmp(opt, "-behav"))
+         dest = &behavior;
+      else if (!strcmp(opt, "-normalization"))
+         dest = &norm;
+      else if (!strcmp(opt, "-rank_tol"))
+         dest = &tolerance;
+      else if (!strcmp(opt, "-mask"))
+         dest = &maskname;
+      else if (!strcmp(opt, "-prefix"))
+         dest = &prefix;
+      else if (!strcmp(opt, "-permute"))
+         dest = &perm_count;
+      else if (!strcmp(opt, "-permute_seed"))
+         dest = &perm_seed;
+      else if (!strcmp(opt, "-permute_save"))
+         dest = &perm_save;
+      else if (!strcmp(opt, "-permute_load"))
+         dest = &perm_load;
+      else if (!strcmp(opt, "-cv_fold"))
+         dest = &cv_column;
+      else if (!strcmp(opt, "-split_half"))
+         dest = &split_column;
+      else if (!strcmp(opt, "-pls_components"))
+         dest = &pls_components;
+      else if (!strcmp(opt, "-pls_components_grid"))
+         dest = &pls_grid;
+      else if (!strcmp(opt, "-inner_cv_fold"))
+         dest = &inner_column;
+      else if (!strcmp(opt, "-reg_tol"))
+         dest = &reg_tol;
+      else if (!strcmp(opt, "-reg_max_iter"))
+         dest = &reg_iter;
+      else if (!strcmp(opt, "-bootstrap"))
+         dest = &boot_count;
+      else if (!strcmp(opt, "-bootstrap_seed"))
+         dest = &boot_seed;
+      else if (!strcmp(opt, "-bootstrap_save"))
+         dest = &boot_save;
+      else if (!strcmp(opt, "-bootstrap_load"))
+         dest = &boot_load;
+      else if (!strcmp(opt, "-bootstrap_gap_tol"))
+         dest = &boot_gap;
+      else if (!strcmp(opt, "-bootstrap_match_tol"))
+         dest = &boot_match;
+      else if (!strcmp(opt, "-bootstrap_interval"))
+         dest = &boot_interval;
+      else if (!strcmp(opt, "-bootstrap_inner"))
+         dest = &boot_inner;
+      else
+         ERROR_exit(PROGRAM ": unknown/unsupported option %s", opt);
+      if (*dest)
+         ERROR_exit(PROGRAM ": duplicate option %s", opt);
+      *dest = argv[nopt++];
+   }
+   /* Reject options from the other estimator rather than silently reinterpreting them. */
+   plsr = method && !strcmp(method, "plsr");
+   if (method && !strcmp(method, "cca"))
+      ERROR_exit(PROGRAM ": CCA has moved to 3dCCA; replace the command name (existing CCA arguments are accepted)");
+   if (!method || (!plsr && strcmp(method, "pls")) || !mode ||
+       (strcmp(mode, "behavior") && strcmp(mode, "task")))
+      ERROR_exit(PROGRAM ": require explicit -method pls|plsr -mode behavior|task (plsr: behavior only)");
+   if (plsr && (strcmp(mode, "behavior") || norm || tolerance || ncontrast || split_column ||
+                perm_count || perm_exact || perm_seed || perm_save || perm_load || perm_test ||
+                boot_gap || boot_match || boot_interval || boot_inner))
+      ERROR_exit(PROGRAM
+                 ": plsr supports behavior mode, pooled centering, fixed-component bootstrap SE "
+                 "and grouped CV; PLSC normalization/rank/contrast/permutation/interval/alignment "
+                 "options are not applicable");
+   if (!plsr && (pls_components || pls_grid || inner_column || reg_tol || reg_iter))
+      ERROR_exit(PROGRAM ": regression options require -method plsr");
+   if (plsr && ((pls_grid && !cv_column) || (inner_column && !pls_grid)))
+      ERROR_exit(PROGRAM ": PLSR grid requires -cv_fold; -inner_cv_fold requires a grid");
+   task = !strcmp(mode, "task");
+   if (!table || !prefix || !*prefix)
+      ERROR_exit(PROGRAM ": a data table and -prefix are required");
+   if (task && (behavior || norm))
+      ERROR_exit(PROGRAM ": -behav and -normalization are only valid in behavior mode");
+   if (!task && (!behavior || ncontrast))
+      ERROR_exit(PROGRAM ": behavior mode requires -behav and does not accept -contrast");
+   if (!maskname)
+      ERROR_exit(PROGRAM ": -mask DSET is required");
+   if (cv_column && split_column)
+      ERROR_exit(PROGRAM ": choose -cv_fold or -split_half per run");
+   if (cv_column && task && !ncontrast)
+      ERROR_exit(PROGRAM ": task -cv_fold requires prespecified inline -contrast coefficients");
+   if (norm) {
+      if (!strcmp(norm, "covariance"))
+         normalization = THD_PLS_COVARIANCE;
+      else if (strcmp(norm, "correlation"))
+         ERROR_exit(PROGRAM ": -normalization must be correlation or covariance");
+   }
+   if (tolerance) {
+      char *end;
+      errno = 0;
+      tol = strtod(tolerance, &end);
+      if (errno || end == tolerance || *end || !isfinite(tol) || tol <= 0 || tol >= 1)
+         ERROR_exit(PROGRAM ": -rank_tol must be finite and in (0,1)");
+   }
+   if (table->icol_subj < 0 || table->icol_input < 0)
+      ERROR_exit(PROGRAM ": Subj and InputFile columns are required");
+   if (!THD_filename_ok(prefix) || strlen(prefix) > THD_MAX_PREFIX - 64)
+      ERROR_exit(PROGRAM ": invalid/overlong output prefix");
+   if (!task)
+      behav = THD_mva_comma_items(behavior, &q, "-behav");
+   ss = THD_sampleset_from_table(table, &cols, err, sizeof(err));
+   THD_free_datatable(table);
+   if (!ss)
+      ERROR_exit(PROGRAM ": %s", err);
+   THD_mva_encode_role(ss, "Group", &group, &groups, &ng);
+   THD_mva_encode_role(ss, "Condition", &condition, &conditions, &nc);
+   design = THD_pls_design_create(ss->nsample, ss->nsubject, ng, nc, ss->subject, group, condition,
+                                  err, sizeof(err));
+   if (!design)
+      ERROR_exit(PROGRAM ": %s", err);
+   if (task && nc < 2)
+      ERROR_exit(PROGRAM ": task PLS requires at least two conditions");
+   if (perm_count || perm_exact || perm_seed || perm_save || perm_load) {
+      FILE *input = NULL;
+      if ((perm_count != NULL) + perm_exact + (perm_load != NULL) != 1 ||
+          (perm_seed && (perm_load || perm_exact)) || (!perm_load && !perm_save))
+         ERROR_exit(PROGRAM ": choose -permute N or -permute_exact with -permute_save FILE, or "
+                            "-permute_load FILE; seed only with -permute");
+      perm = &permutations;
+      perm->mode = task ? THD_PLS_TASK : THD_PLS_BEHAVIOR;
+      perm->exact_requested = perm_exact;
+      if (perm_count) {
+         perm->draws = THD_mva_decimal_integer(perm_count, 1, "-permute");
+         if (perm->draws == INT_MAX)
+            ERROR_exit(PROGRAM ": -permute must be below INT_MAX (identity is additional)");
+         perm->seed = perm_seed ? THD_mva_decimal_integer(perm_seed, 0, "-permute_seed") : 1;
+      }
+      if (perm_load) {
+         input = fopen(perm_load, "rb");
+         if (!input)
+            ERROR_exit(PROGRAM ": cannot open permutation replay %s", perm_load);
+         THD_mva_permutation_header(input, perm, 0);
+      }
+      if (perm_save && THD_is_file(perm_save))
+         ERROR_exit(PROGRAM ": output already exists: %s", perm_save);
+      THD_mva_permutation_build(perm, design, 0);
+      if (input) {
+         THD_mva_permutation_text(input, 1, perm, design, ss, groups, conditions);
+         if (fclose(input))
+            ERROR_exit(PROGRAM ": cannot close replay input");
+      }
+      INFO_message(PROGRAM ": %s mappings: %d arrangements including identity; %s",
+                   task ? "within-subject condition" : "within-group subject-profile", perm->nperm,
+                   perm->is_exact ? "exact" : "Monte Carlo");
+   }
+   if (boot_count || boot_seed || boot_save || boot_load || boot_gap || boot_match ||
+       boot_interval || boot_inner) {
+      FILE *input = NULL;
+      if ((boot_count != NULL) + (boot_load != NULL) != 1 || (boot_seed && !boot_count))
+         ERROR_exit(PROGRAM
+                    ": choose -bootstrap B or -bootstrap_load FILE; seed only with -bootstrap");
+      boot = &bootstrap;
+      boot->mode = task ? THD_PLS_TASK : THD_PLS_BEHAVIOR;
+      if (boot_interval) {
+         if (!strcmp(boot_interval, "nested"))
+            interval_method = THD_PLS_INTERVAL_NESTED;
+         else if (!strcmp(boot_interval, "cone"))
+            interval_method = THD_PLS_INTERVAL_CONE;
+         else if (strcmp(boot_interval, "percentile"))
+            ERROR_exit(PROGRAM ": -bootstrap_interval must be percentile, cone, or nested");
+      }
+      if (boot_inner && (interval_method != THD_PLS_INTERVAL_NESTED || boot_load))
+         ERROR_exit(PROGRAM ": -bootstrap_inner requires generated nested bootstraps; replay reads "
+                            "its saved count");
+      boot->gap_tol = bootstrap_tolerance(boot_gap, THD_PLS_ALIGN_GAP_TOL, "-bootstrap_gap_tol");
+      boot->match_tol =
+          bootstrap_tolerance(boot_match, THD_PLS_ALIGN_MATCH_TOL, "-bootstrap_match_tol");
+      if (boot_count) {
+         boot->draws = THD_mva_decimal_integer(boot_count, 2, "-bootstrap");
+         boot->seed = boot_seed ? THD_mva_decimal_integer(boot_seed, 0, "-bootstrap_seed") : 1;
+         if (interval_method == THD_PLS_INTERVAL_NESTED) {
+            boot->inner_draws =
+                boot_inner ? THD_mva_decimal_integer(boot_inner, 2, "-bootstrap_inner") : 199;
+            boot->inner_seed = (int)(((unsigned)boot->seed ^ PLS_NESTED_SEED_XOR) % 2147483647u);
+         }
+      } else {
+         input = fopen(boot_load, "rb");
+         if (!input)
+            ERROR_exit(PROGRAM ": cannot open bootstrap replay %s", boot_load);
+         bootstrap_header(input, boot);
+         if ((interval_method == THD_PLS_INTERVAL_NESTED) != (boot->inner_draws > 0))
+            ERROR_exit(PROGRAM
+                       ": nested replay requires a two-level file and -bootstrap_interval nested");
+      }
+      if (boot_save && THD_is_file(boot_save))
+         ERROR_exit(PROGRAM ": output already exists: %s", boot_save);
+      if (boot_save && perm_save && THD_mva_same_output(boot_save, perm_save))
+         ERROR_exit(PROGRAM ": bootstrap and permutation output paths collide");
+      bootstrap_build(boot, design);
+      if (input) {
+         bootstrap_text(input, 1, boot, design, ss, groups, conditions);
+         if (fclose(input))
+            ERROR_exit(PROGRAM ": cannot close bootstrap replay input");
       }
    }
+   if (perm_test && !perm)
+      ERROR_exit(PROGRAM ": -permute_test requires generated or verified replay mappings");
+   if (!task) {
+      y = THD_sampleset_numeric_columns(ss, (const char *const *)behav, q, err, sizeof(err));
+      if (!y)
+         ERROR_exit(PROGRAM ": %s", err);
+   }
+   if (ncontrast)
+      coefficients =
+          inline_contrasts(contrast_specs, contrast_names, ncontrast, groups, ng, conditions, nc);
+   x = THD_mva_load_masked(ss, maskname, &vox, &maskset, &mask);
+   if (plsr) {
+      plsr_run(ss, design, x, y, &vox, behav, q, prefix, pls_components, pls_grid, cv_column,
+               inner_column, reg_tol, reg_iter, boot, boot_save, groups, conditions, argc, argv);
+      free(x);
+      free(y);
+      free(group);
+      free(condition);
+      free(vox.ar);
+      free(mask);
+      THD_pls_design_free(design);
+      THD_sampleset_free(ss);
+      DSET_delete(maskset);
+      THD_sampleset_free_levels(groups, ng);
+      THD_sampleset_free_levels(conditions, nc);
+      for (i = 0; i < q; i++)
+         free(behav[i]);
+      free(behav);
+      free(contrast_names);
+      free(contrast_specs);
+      THD_resample_set_free(bootstrap.set);
+      free(perm ? perm->rows : NULL);
+      return 0;
+   }
+   model =
+       task ? THD_pls_task_fit(design, x, vox.nar, tol, err, sizeof(err))
+            : THD_pls_behavior_fit(design, x, vox.nar, y, q, normalization, tol, err, sizeof(err));
+   if (!model)
+      ERROR_exit(PROGRAM ": %s", err);
+   rank = model->svd->rank;
+   if (rank > 32760)
+      ERROR_exit(PROGRAM ": too many retained LVs for AFNI output");
+   if (rank) {
+      xs = THD_mva_allocate((size_t)ss->nsample * rank, sizeof(double));
+      if (!task)
+         ys = THD_mva_allocate((size_t)ss->nsample * rank, sizeof(double));
+      if (!THD_pls_project(model, x, y, ss->nsample, design->row_cell, xs, ys, err, sizeof(err)))
+         ERROR_exit(PROGRAM ": %s", err);
+   }
+   if (ncontrast) {
+      ct = THD_pls_contrast_fit(model, coefficients, ncontrast, err, sizeof(err));
+      if (!ct)
+         ERROR_exit(PROGRAM ": %s", err);
+      cscores = THD_mva_allocate((size_t)ss->nsample * ncontrast, sizeof(double));
+      if (!THD_pls_contrast_project(model, ct, x, ss->nsample, design->row_cell, cscores, err,
+                                    sizeof(err)))
+         ERROR_exit(PROGRAM ": %s", err);
+   }
+   if (perm_test) {
+      INFO_message(PROGRAM ": testing %s; %s; omnibus primary, leading LV exploratory; calibration "
+                           "scope: M4d_gaussian_v1",
+                   task ? "condition-label exchangeability"
+                        : "X-Y subject-profile pairing exchangeability",
+                   task ? "conditions within subjects, groups fixed"
+                        : "Y profiles within groups, conditions paired");
+      test = THD_pls_permutation_test(design, model, x, y, perm->nperm, perm->rows, perm->is_exact,
+                                      err, sizeof(err));
+      if (!test)
+         ERROR_exit(PROGRAM ": %s", err);
+   }
+   if (boot) {
+      if (!rank)
+         ERROR_exit(PROGRAM ": bootstrap requires a nonzero observed rank");
+      INFO_message(
+          PROGRAM
+          ": bootstrap: %d paired subject draws within group; strict all-draw mode validity",
+          boot->draws);
+      if (interval_method == THD_PLS_INTERVAL_NESTED)
+         bs = THD_pls_bootstrap_run_nested(design, model, x, y, boot->draws, boot->set->index,
+                                           boot->inner_draws, boot->inner_set->index, boot->gap_tol,
+                                           boot->match_tol, err, sizeof(err));
+      else
+         bs = THD_pls_bootstrap_run_interval(design, model, x, y, boot->draws, boot->set->index,
+                                             boot->gap_tol, boot->match_tol, interval_method, err,
+                                             sizeof(err));
+      if (!bs)
+         ERROR_exit(PROGRAM ": %s", err);
+      for (k = 0; k < rank; k++)
+         if (bs->mode_flags[k])
+            WARNING_message(PROGRAM ": bootstrap LV%d is undefined (flags=%d, usable draws=%d/%d); "
+                                    "see bootstrap diagnostics",
+                            k + 1, bs->mode_flags[k], bs->mode_count[k], bs->nboot);
+   }
+   if (bs && bs->ninner)
+      for (k = 0; k < rank; k++)
+         if (bs->u_flags[k] || bs->tail_unresolved[k])
+            WARNING_message(PROGRAM
+                            ": calibrated U interval LV%d undefined (two-level flags=%d, "
+                            "unresolved tail=%d); see boot_y and bootstrap_inner diagnostics",
+                            k + 1, bs->u_flags[k], bs->tail_unresolved[k]);
+   /* Each evaluation fit learns its own transforms; the full-data fit is
+      descriptive and must not supply means, feature selection or LV signs. */
+   if (cv_column || split_column)
+      evaluation = evaluation_fit(ss, design, cv_column ? cv_column : split_column,
+                                  split_column != NULL, task ? THD_PLS_TASK : THD_PLS_BEHAVIOR,
+                                  normalization, x, vox.nar, y, q, tol);
+   if (evaluation)
+      evaluation_summarize(evaluation, design, ct);
+   free(x);
+   free(y);
+   THD_mva_output_prefix(prefix, &stem, &ext);
+   ntext = ct ? 8 : 5;
+   nmaps = ct ? 4 : 3;
+   for (i = 0; i < ntext; i++) {
+      names[i] = THD_mva_path_name(stem, suffix[i], "");
+      if (THD_is_file(names[i]))
+         ERROR_exit(PROGRAM ": output already exists: %s", names[i]);
+   }
+   test_index = ntext;
+   if (test) {
+      names[ntext++] = THD_mva_path_name(stem, ".perm_null.1D", "");
+      names[ntext++] = THD_mva_path_name(stem, ".perm_test.1D", "");
+      for (i = test_index; i < ntext; i++)
+         if (THD_is_file(names[i]))
+            ERROR_exit(PROGRAM ": output already exists: %s", names[i]);
+   }
+   boot_index = ntext;
+   if (bs) {
+      names[ntext++] = THD_mva_path_name(stem, ".bootstrap.1D", "");
+      names[ntext++] = THD_mva_path_name(stem, ".bootstrap_draws.1D", "");
+      names[ntext++] = THD_mva_path_name(stem, ".boot_y.1D", "");
+      if (bs->ninner)
+         names[ntext++] = THD_mva_path_name(stem, ".bootstrap_inner.1D", "");
+      for (i = boot_index; i < ntext; i++)
+         if (THD_is_file(names[i]))
+            ERROR_exit(PROGRAM ": output already exists: %s", names[i]);
+   }
+   eval_index = ntext;
+   if (evaluation) {
+      names[ntext++] = THD_mva_path_name(stem, ".eval_folds.1D", "");
+      names[ntext++] = THD_mva_path_name(stem, ".eval_scores.1D", "");
+      names[ntext++] = THD_mva_path_name(stem, ".eval_metrics.1D", "");
+      for (i = eval_index; i < ntext; i++)
+         if (THD_is_file(names[i]))
+            ERROR_exit(PROGRAM ": output already exists: %s", names[i]);
+   }
+   nmaps = plsc_maps(ss->dset[0], model, ct, bs, &vox, mask, ss->nvox, stem, ext, mapnames, maps, argc,
+                     argv);
+   /* Preflight BOTH exports before creating either; include all bootstrap maps
+      and diagnostics in collision checks, including equivalent path spellings. */
+   THD_mva_check_index_output(perm_save, ntext, names, nmaps, mapnames, maps);
+   THD_mva_check_index_output(boot_save, ntext, names, nmaps, mapnames, maps);
    /* Reserve the extra output before standard outputs; exclusive creation
       also catches aliases of input/existing files, without checksumming them. */
    if (perm_save) {
       FILE *output;
-      output=new_text(perm_save); permutation_text(output,0,perm,design,ss,groups,conditions);
-      close_text(output,perm_save);
+      output = THD_mva_new_text(perm_save);
+      THD_mva_permutation_text(output, 0, perm, design, ss, groups, conditions);
+      THD_mva_close_text(output, perm_save);
    }
    if (boot_save) {
-      FILE *output=new_text(boot_save);
-      bootstrap_text(output,0,boot,design,ss,groups,conditions); close_text(output,boot_save);
+      FILE *output = THD_mva_new_text(boot_save);
+      bootstrap_text(output, 0, boot, design, ss, groups, conditions);
+      THD_mva_close_text(output, boot_save);
    }
-   for (i=0;i<ntext;i++) fp[i]=new_text(names[i]);
-   fputs("# Columns: lv singular_value squared_norm_fraction retained\n",fp[0]);
-   for (k=0;k<model->svd->r;k++) fprintf(fp[0],"%d %.17g %.17g %d\n",k+1,model->svd->s[k],model->fraction[k],k<rank);
-   fputs("# Columns: cell y_column lv salience\n",fp[1]);
-   for (c=0;c<design->ncell;c++) for (j=0;j<(task?1:q);j++) for (k=0;k<rank;k++)
-      fprintf(fp[1],"%d %d %d %.17g\n",c+1,task?0:j+1,k+1,model->svd->u[((size_t)c*(task?1:q)+j)*model->svd->r+k]);
-   fputs("# Columns: row",fp[2]);
-   for (k=0;k<rank;k++) fprintf(fp[2]," X_LV%d",k+1);
-   if (!task) for (k=0;k<rank;k++) fprintf(fp[2]," Y_LV%d",k+1);
-   fputc('\n',fp[2]);
-   fputs("row\tSubj\tGroup\tCondition\tcell\tInputFile\tDataset\tbrick_index\tbrick_label\n",fp[3]);
-   for (i=0;i<ss->nsample;i++) {
-      int dd=ss->sample_dset[i],bb=ss->sample_brick[i];
-      const char *fields[]={ss->subject_label[ss->subject[i]],groups[group[i]],conditions[condition[i]]};
-      fprintf(fp[2],"%d",i+1);
-      for (k=0;k<rank;k++) fprintf(fp[2]," %.17g",xs[(size_t)i*rank+k]);
-      if (!task) for (k=0;k<rank;k++) fprintf(fp[2]," %.17g",ys[(size_t)i*rank+k]);
-      fputc('\n',fp[2]); fprintf(fp[3],"%d",i+1);
-      for (j=0;j<3;j++) { fputc('\t',fp[3]); THD_1D_print_token(fp[3],fields[j]); }
-      fprintf(fp[3],"\t%d\t",design->row_cell[i]+1); THD_1D_print_token(fp[3],ss->metadata->fname[ss->table_row[i]]);
-      fputc('\t',fp[3]); THD_1D_print_token(fp[3],DSET_HEADNAME(ss->dset[dd])); fprintf(fp[3],"\t%d\t",bb);
-      THD_1D_print_token(fp[3],DSET_BRICK_LABEL(ss->dset[dd],bb)); fputc('\n',fp[3]);
-   }
-   if (ct) {
-      fputs("# Columns: contrast pattern_norm\n",fp[5]);
-      for (k=0;k<ncontrast;k++) fprintf(fp[5],"%d %.17g\n",k+1,ct->norm[k]);
-      fputs("# Columns: row",fp[6]);
-      for (k=0;k<ncontrast;k++) fprintf(fp[6]," C%d",k+1);
-      fputc('\n',fp[6]);
-      for (i=0;i<ss->nsample;i++) {
-         fprintf(fp[6],"%d",i+1);
-         for (k=0;k<ncontrast;k++) fprintf(fp[6]," %.17g",cscores[(size_t)i*ncontrast+k]);
-         fputc('\n',fp[6]);
+   for (i = 0; i < ntext; i++)
+      fp[i] = THD_mva_new_text(names[i]);
+   plsc_tables(fp, ss, design, model, ct, group, condition, groups, conditions, xs, ys, cscores);
+   if (test)
+      plsc_inference_text(fp[test_index], fp[test_index + 1], test);
+   if (bs)
+      plsc_bootstrap_text(fp + boot_index, design, model, bs);
+   if (evaluation)
+      evaluation_text(fp[eval_index], fp[eval_index + 1], fp[eval_index + 2], evaluation, design,
+                      ct);
+   provenance(fp[4], ss, design, model, &vox, groups, conditions, behav, tol, maskname, argc, argv,
+              ct, contrast_specs, contrast_names, perm, perm_load, perm_save, test, boot, bs,
+              boot_load, boot_save, evaluation);
+   for (i = 0; i < ntext; i++)
+      THD_mva_close_text(fp[i], names[i]);
+   for (i = 0; i < nmaps; i++)
+      if (maps[i]) {
+         THD_mva_write_map(maps[i], mapnames[i]);
       }
-      fputs("# Columns: cell contrast coefficient\n",fp[7]);
-      for (c=0;c<design->ncell;c++) for (k=0;k<ncontrast;k++)
-         fprintf(fp[7],"%d %d %.17g\n",c+1,k+1,ct->coefficient[(size_t)c*ncontrast+k]);
-   }
-   if (test) {
-      FILE *nullfp=fp[test_index],*summaryfp=fp[test_index+1];
-      fputs("# Columns: arrangement omnibus_sum_squares leading_singular_value\n"
-            "# Arrangement 1 is observed identity; all retained and discarded singular values enter omnibus.\n",nullfp);
-      for (i=0;i<test->nperm;i++) fprintf(nullfp,"%d %.17g %.17g\n",i+1,test->statistics[(size_t)i*2],test->statistics[(size_t)i*2+1]);
-      fputs("# Columns: endpoint observed exceedances_including_identity n_arrangements p_value mc_tail_estimate mc_low95 mc_high95\n"
-            "# endpoint 1: omnibus primary; endpoint 2: leading LV secondary/exploratory.\n"
-            "# MC interval: pointwise Wilson for random-tail probability, excluding identity; NaN for exact enumeration.\n"
-            "# No contrast/voxelwise significance; calibration scope: M4d_gaussian_v1.\n",summaryfp);
-      for (j=0;j<2;j++) fprintf(summaryfp,"%d %.17g %d %d %.17g %.17g %.17g %.17g\n",j+1,
-         test->statistics[j],test->count[j],test->nperm,test->p[j],test->mc_tail[j],test->mc_low[j],test->mc_high[j]);
-      INFO_message(PROGRAM ": omnibus p=%.8g; exploratory leading-LV p=%.8g",test->p[0],test->p[1]);
-   }
-   if (bs) {
-      FILE *summary=fp[boot_index],*draws=fp[boot_index+1];
-      fputs("# Columns: lv usable_draws requested_draws flags valid_voxels zero_sd_voxels\n"
-            "# Flags: 1 reference gap, 2 draw gap, 4 ambiguous match, 8 degenerate refit; bitwise sum.\n"
-            "# Any flagged mode has undefined BSR/SD summaries. Zero SD has undefined BSR.\n",summary);
-      for (k=0;k<rank;k++) {
-         int valid=0,zero=0;
-         for (j=0;j<model->p;j++) { size_t ix=(size_t)j*rank+k; valid+=bs->valid[ix]!=0; zero+=bs->se[ix]==0; }
-         fprintf(summary,"%d %d %d %d %d %d\n",k+1,bs->mode_count[k],bs->nboot,bs->mode_flags[k],valid,zero);
-      }
-      fputs("# Columns: draw refit_status\n# Status: 0 ok, 1 constant X, 2 constant Y, 3 rank loss. No identity inserted.\n",draws);
-      for (i=0;i<bs->nboot;i++) fprintf(draws,"%d %d\n",i+1,bs->status[i]);
-      {
-         FILE *intervals=fp[boot_index+2];
-         fputs("# Columns: cell y_column lv observed_U lower95 upper95 valid usable_draws requested_draws flags",intervals);
-         if (bs->ninner) fputs(" calibrated_level tail_unresolved",intervals);
-         fputs("\n# Unit U saliences; same cell/Y indices as ysal.1D (task y_column=0).\n"
-               "# All draws required per mode; invalid bounds are NaN.\n"
-               "# Flags: 1 reference gap, 2 draw gap, 4 ambiguous match, 8 degenerate refit; bitwise sum.\n",intervals);
-         if (bs->ninner)
-            fputs("# Nested calibrated cone projections; per-mode, not across modes.\n"
-                  "# Flags combine both levels; usable_draws counts OUTER draws only.\n"
-                  "# Extra columns after flags: calibrated_level tail_unresolved.\n"
-                  "# Numerical failure => level NaN, tail not assessed; otherwise unresolved level => inf, bounds NaN.\n"
-                  "# Undefined intervals do not alter outer-only BSRs. Inner diagnostics: bootstrap_inner.1D.\n",intervals);
-         else if (bs->interval_method==THD_PLS_INTERVAL_CONE)
-            fputs("# Nominal 95% cone projections across U coordinates within ONE mode; not across modes.\n"
-                  "# Cosine cutoff: type-7 p=.05; thresholds in JSON. Coverage gate m5_cone_gaussian_v1 failed.\n",intervals);
-         else fputs("# Pointwise nominal 95% percentile intervals; linear index (B-1)*p at p=.025,.975.\n"
-                    "# Identified constants have valid zero-width intervals. No bias/multiplicity correction.\n"
-                    "# Coverage gate m5_gaussian_v1 failed; exploratory intervals.\n",intervals);
-         for (c=0;c<design->ncell;c++) for (j=0;j<(task?1:q);j++) for (k=0;k<rank;k++) {
-            size_t row=(size_t)c*(task?1:q)+j,ix=row*rank+k;
-            fprintf(intervals,"%d %d %d %.17g %.17g %.17g %d %d %d %d",
-               c+1,task?0:j+1,k+1,model->svd->u[row*model->svd->r+k],
-               bs->u_low[ix],bs->u_high[ix],bs->u_valid[ix],bs->mode_count[k],bs->nboot,
-               bs->ninner?bs->u_flags[k]:bs->mode_flags[k]);
-            if (bs->ninner) fprintf(intervals," %.17g %d",bs->calibrated_level[k],bs->tail_unresolved[k]);
-            fputc('\n',intervals);
-         }
-      }
-      if (bs->ninner) {
-         FILE *inner=fp[boot_index+3];
-         fputs("# Columns: outer_draw lv usable_inner requested_inner inner_flags ok constant_X constant_Y rank_loss\n"
-               "# Inner refit statuses are counted once per outer parent, repeated for each LV.\n"
-               "# Flags use the same 1/2/4/8 bits, mapped to observed modes. Failed outer parent => flags 8, usable 0.\n"
-               "# All requested inner fits are evaluated, including after an outer failure.\n",inner);
-         for (i=0;i<bs->nboot;i++) for (k=0;k<rank;k++) {
-            size_t ix=(size_t)i*rank+k,st=(size_t)i*4;
-            fprintf(inner,"%d %d %d %d %d %d %d %d %d\n",i+1,k+1,bs->inner_count[ix],bs->ninner,
-               bs->inner_flags[ix],bs->inner_status[st],bs->inner_status[st+1],bs->inner_status[st+2],bs->inner_status[st+3]);
-         }
-      }
-   }
-   if(evaluation) evaluation_text(fp[eval_index],fp[eval_index+1],fp[eval_index+2],evaluation,design,ct);
-   provenance(fp[4],ss,design,model,&vox,groups,conditions,behav,tol,maskname,argc,argv,ct,contrast_specs,contrast_names,perm,perm_load,perm_save,test,boot,bs,boot_load,boot_save,evaluation);
-   for (i=0;i<ntext;i++) close_text(fp[i],names[i]);
-   for (i=0;i<nmaps;i++) if (maps[i]) {
-      THD_load_statistics(maps[i]);
-      if (DSET_write(maps[i])!=True) ERROR_exit(PROGRAM ": failed writing %s",mapnames[i]);
-      DSET_delete(maps[i]);
-   }
    INFO_message(PROGRAM ": %d subjects, %d cells, %d/%d retained features, %d retained LVs",
-                ss->nsubject,design->ncell,model->p,vox.nar,rank);
-   if (!rank) WARNING_message(PROGRAM ": zero %s; no salience dataset written",task?"centered cell means":"cross-covariance");
+                ss->nsubject, design->ncell, model->p, vox.nar, rank);
+   if (!rank)
+      WARNING_message(PROGRAM ": zero %s; no salience dataset written",
+                      task ? "centered cell means" : "cross-covariance");
    evaluation_free(evaluation);
-   THD_pls_free(model); THD_pls_design_free(design); THD_sampleset_free(ss);
-   THD_sampleset_free_levels(groups,ng); THD_sampleset_free_levels(conditions,nc);
-   if (maskset) DSET_delete(maskset);
-   for (i=0;i<q;i++) free(behav[i]);
-   free(behav); free(group); free(condition);
-   for (i=0;i<ntext;i++) free(names[i]);
-   for (i=0;i<nmaps;i++) free(mapnames[i]);
-   for (i=0;i<ncontrast;i++) free(contrast_names[i]);
-   free(contrast_specs); free(contrast_names); free(coefficients); free(cscores); THD_pls_contrasts_free(ct);
-   THD_pls_bootstrap_free(bs); THD_resample_set_free(bootstrap.set); THD_resample_set_free(bootstrap.inner_set);
-   THD_pls_null_free(test); free(permutations.rows);
-   free(stem); free(vox.ar); free(mask); free(xs); free(ys); return 0;
+   THD_pls_free(model);
+   THD_pls_design_free(design);
+   THD_sampleset_free(ss);
+   THD_sampleset_free_levels(groups, ng);
+   THD_sampleset_free_levels(conditions, nc);
+   if (maskset)
+      DSET_delete(maskset);
+   for (i = 0; i < q; i++)
+      free(behav[i]);
+   free(behav);
+   free(group);
+   free(condition);
+   for (i = 0; i < ntext; i++)
+      free(names[i]);
+   for (i = 0; i < nmaps; i++)
+      free(mapnames[i]);
+   for (i = 0; i < ncontrast; i++)
+      free(contrast_names[i]);
+   free(contrast_specs);
+   free(contrast_names);
+   free(coefficients);
+   free(cscores);
+   THD_pls_contrasts_free(ct);
+   THD_pls_bootstrap_free(bs);
+   THD_resample_set_free(bootstrap.set);
+   THD_resample_set_free(bootstrap.inner_set);
+   THD_pls_null_free(test);
+   free(permutations.rows);
+   free(stem);
+   free(vox.ar);
+   free(mask);
+   free(xs);
+   free(ys);
+   return 0;
 }

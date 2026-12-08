@@ -1,0 +1,165 @@
+{
+  "date": "2026-12-06",
+  "stage": "C2 frozen training/project C API completed; integrated grouped evaluation/provenance and CLI pending",
+  "protocol_sha256": "572fae93707018a7befffe5e334bfee3cff151c69d34d4773d74eccb63fa4c1c",
+  "frozen_reference_sources_unchanged": true,
+  "environment": {
+    "system": "Darwin",
+    "architecture": "arm64",
+    "python_executable": "/private/tmp/cca-m8d-env/bin/python",
+    "python": "3.13.18",
+    "numpy": "2.5.5",
+    "scipy": "1.18.1",
+    "make_compiler": "Homebrew GCC 14.4.0; local -O1 configuration",
+    "cmake_compiler": "Homebrew Clang 23.1.5; Release -O3 -DNDEBUG",
+    "sanitizer_compiler": "Homebrew Clang 23.1.5; -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"
+  },
+  "source_sha256": {
+    "src/thd_cca.c": "235223c40981e1b9495f9d3b3e99659699e1221cabb62eec62f2068b6f1079a7",
+    "src/thd_cca.h": "8f5158774446811afcda34a5209b84e099d54eca7dfbc323c1dc17574187901f",
+    "src/pmolfese/tests/test_cca.c": "c562c056dbd404e6f4d6262ea7bfd2e9e4e1607ed08c468b12e12d2bfa2a28f4",
+    "src/pmolfese/tests/pls_audit/cca_heldout_driver.c": "e7ede3dfc9a99d38656f97b95eef65beea5abef721f60113633b6d50214ca76d",
+    "src/pmolfese/tests/pls_audit/test_cca_heldout_production.py": "ccd2c63b5d4174e4e9d2313f6257ad4e45befe0218d60bff0365ce0853519e7d",
+    "src/pmolfese/tests/pls_audit/cca_heldout_reference.py": "d11b997deafa099e9c8e09c5452a7b46ef1cb2862262bcddcd27c6e82e83eaf1",
+    "src/pmolfese/tests/pls_audit/cca_heldout_protocol.json": "572fae93707018a7befffe5e334bfee3cff151c69d34d4773d74eccb63fa4c1c",
+    "src/pmolfese/tests/pls_audit/test_cca_heldout.py": "7a93cc524763fa37c292d994163071790c4d4b81b4fcf0294a4ae33bdae56e61",
+    "src/Makefile.INCLUDE": "67d5069c9c3bdc64f83f722f6b2fc820c953d1df5f97249251a45d8a325e67c8",
+    "tests/CMakeLists.txt": "2b0e2009293b47e346f95b210dfdeb116925124ed4161eeadc5a0567f0f2271d"
+  },
+  "heldout_and_leakage_results": {
+    "make": {
+      "protocol_sha256": "572fae93707018a7befffe5e334bfee3cff151c69d34d4773d74eccb63fa4c1c",
+      "driver": "src/pmolfese/tests/bin/thd_cca_heldout_audit",
+      "driver_sha256": "d928eb1b81f6e8d412931c42382a50f35687f6152a72ca7f79ddbec77c1e8bdd",
+      "adapter_calls": 1173,
+      "maximum_absolute_heldout_score_error": 2.277067423506196e-13,
+      "checks": [
+        "16 C frozen-state/PCA-subspace and held-out-score comparisons to frozen Python reference",
+        "four wide/PCA/unit-root/minimum-df/duplicate-feature held-out cases",
+        "16 train/new-row comparisons to QR nuisance and covariance CCA",
+        "40 held-out X/Y/Z poisons freeze complete target-fold state and opposite scores",
+        "batch, reorder, subset and extra-row projection invariance; immutable state",
+        "pooled mean/nuisance/PCA and held-out recentering canaries; training positive control",
+        "10 invalid fold/identity guards; fixed/unequal units; outer-test isolation from inner fits",
+        "defensive fold-index, row-count and evaluation-request guards",
+        "rank-deficient nuisance estimability, excluded features and invalid numeric inputs",
+        "ties, zero/unit roots, missing modes, small/constant tests, failed-fold coverage",
+        "held-out sign selection and pooled-score correlation canaries; equal-fold aggregation"
+      ],
+      "production_training_and_projection_tested": true,
+      "production_fold_orchestration_or_metrics_tested": false
+    },
+    "cmake": {
+      "protocol_sha256": "572fae93707018a7befffe5e334bfee3cff151c69d34d4773d74eccb63fa4c1c",
+      "driver": "build/macos-arm64/src/pmolfese/tests/bin/thd_cca_heldout_audit",
+      "driver_sha256": "960449478799f70093dcef6505585088bfa357cb2fbcc9df90453acf20bcca0b",
+      "adapter_calls": 1173,
+      "maximum_absolute_heldout_score_error": 1.8127166434567243e-13,
+      "checks": [
+        "16 C frozen-state/PCA-subspace and held-out-score comparisons to frozen Python reference",
+        "four wide/PCA/unit-root/minimum-df/duplicate-feature held-out cases",
+        "16 train/new-row comparisons to QR nuisance and covariance CCA",
+        "40 held-out X/Y/Z poisons freeze complete target-fold state and opposite scores",
+        "batch, reorder, subset and extra-row projection invariance; immutable state",
+        "pooled mean/nuisance/PCA and held-out recentering canaries; training positive control",
+        "10 invalid fold/identity guards; fixed/unequal units; outer-test isolation from inner fits",
+        "defensive fold-index, row-count and evaluation-request guards",
+        "rank-deficient nuisance estimability, excluded features and invalid numeric inputs",
+        "ties, zero/unit roots, missing modes, small/constant tests, failed-fold coverage",
+        "held-out sign selection and pooled-score correlation canaries; equal-fold aggregation"
+      ],
+      "production_training_and_projection_tested": true,
+      "production_fold_orchestration_or_metrics_tested": false
+    },
+    "asan": {
+      "protocol_sha256": "572fae93707018a7befffe5e334bfee3cff151c69d34d4773d74eccb63fa4c1c",
+      "driver": "/private/tmp/cca-c2-heldout-asan",
+      "driver_sha256": "c2aa7ff528c235e5c9e360e296377d696506417669faf603b7ccb98b872b0c6c",
+      "adapter_calls": 1173,
+      "maximum_absolute_heldout_score_error": 1.8127166434567243e-13,
+      "checks": [
+        "16 C frozen-state/PCA-subspace and held-out-score comparisons to frozen Python reference",
+        "four wide/PCA/unit-root/minimum-df/duplicate-feature held-out cases",
+        "16 train/new-row comparisons to QR nuisance and covariance CCA",
+        "40 held-out X/Y/Z poisons freeze complete target-fold state and opposite scores",
+        "batch, reorder, subset and extra-row projection invariance; immutable state",
+        "pooled mean/nuisance/PCA and held-out recentering canaries; training positive control",
+        "10 invalid fold/identity guards; fixed/unequal units; outer-test isolation from inner fits",
+        "defensive fold-index, row-count and evaluation-request guards",
+        "rank-deficient nuisance estimability, excluded features and invalid numeric inputs",
+        "ties, zero/unit roots, missing modes, small/constant tests, failed-fold coverage",
+        "held-out sign selection and pooled-score correlation canaries; equal-fold aggregation"
+      ],
+      "production_training_and_projection_tested": true,
+      "production_fold_orchestration_or_metrics_tested": false
+    }
+  },
+  "legacy_parity": {
+    "make": {
+      "exact_comparisons": 23,
+      "binary": "src/3dCCA",
+      "sha256": "ef4e89c26d8b874c22864cdcb2dc1f6798fbc0d0883f98449b89949b10ed2338",
+      "baseline_sha256": "de296e018a8af745de6774c7f7ef758c069da8c9d7a6ea3d7f23c37f769ccc8b",
+      "log_sha256": "06f55e8884ac265641cac995a71e68c45b7a1dff6e011fdba287232eeeea52e4"
+    },
+    "cmake": {
+      "exact_comparisons": 23,
+      "binary": "build/macos-arm64/targets_built/3dCCA",
+      "sha256": "9b0582a0b29c7b110865e09777177ba6253a1d4bee3ad681f80c06e1efbabaa5",
+      "baseline_sha256": "4f990af7df0b151032975626c4c488fc8c1e2e6a3856bfd9ada005dd2372ceee",
+      "log_sha256": "06f55e8884ac265641cac995a71e68c45b7a1dff6e011fdba287232eeeea52e4"
+    }
+  },
+  "passed_cmake_tests": [
+    "thd_cca:unit",
+    "3dCCA:heldout-contract",
+    "3dCCA:heldout-production",
+    "3dCCA:cluster",
+    "3dCCA:restricted-rows-replay",
+    "3dCCA:restricted-reference",
+    "3dCCA:fit",
+    "3dCCA:inference",
+    "3dCCA:partial",
+    "3dCCA:command"
+  ],
+  "make_additional_checks": [
+    "thd_cca_unit including every local C2 fit allocation failure and projection scratch failure",
+    "cluster CLI positive/negative/replay",
+    "restricted exact references",
+    "row/role alignment and replay binding"
+  ],
+  "sanitizers": {
+    "unit_and_heldout_audit_passed": true,
+    "ASAN_OPTIONS": "detect_leaks=0",
+    "UBSAN_OPTIONS": "halt_on_error=1",
+    "instrumented": [
+      "thd_cca",
+      "thd_linalg",
+      "test_cca",
+      "cca_heldout_driver"
+    ],
+    "limits": "Linked EISPACK/f2c backend not instrumented; local CCA allocation counters separately check cleanup."
+  },
+  "log_sha256": {
+    "cca-c2-ctest.log": "a5089c67396893984f00a52e3606c1e34b364d1147d5c0dfa5bb55b8b9b7b36b",
+    "cca-c2-ctest-production.log": "5f98a542ebdd2d56d75e24171a4e641e62bc908a634e708e37337463e3540ea3",
+    "cca-c2-cluster-make.log": "d6e2f0dc3667586077fa3754f604f30eb3571c6d5f21c3705fbb2d67020eac16",
+    "cca-c2-restricted-make.log": "6816e3fe620af2e44d5a2d55b74fa389d7ed9a1fda612837971536e02ddab7db",
+    "cca-c2-rows-make.log": "9afa83546ec3b56868fb0eff84a80b70be0f578c23ef5e96644850895cc54c11",
+    "cca-c2-unit-asan.log": "783bf049cf2fbc41767f8139813aef65a89c734a167abad67d7333fab81bf1e4",
+    "cca-c2-heldout-asan.log": "3ea598b4f94f8f598e8ee5d676a859789a393da41d7b8f88fa4f74aff63ecafa"
+  },
+  "reproduce": [
+    "make -C src -j4 thd_cca_heldout_audit thd_cca_unit thd_cca_rows_audit thd_pls_calibration 3dCCA",
+    "cmake --build build/macos-arm64 --target thd_cca_heldout_audit thd_cca_unit thd_cca_rows_audit thd_pls_calibration 3dCCA --parallel 4",
+    "python src/pmolfese/tests/pls_audit/test_cca_heldout_production.py --driver /absolute/path/to/thd_cca_heldout_audit --report REPORT.json",
+    "ctest --test-dir build/macos-arm64 -L ^3dCCA$ --output-on-failure",
+    "python src/pmolfese/tests/pls_audit/test_cca_command.py --bin /absolute/path/to/3dCCA --baseline /absolute/path/to/pre-change-3dCCA"
+  ],
+  "limitations": [
+    "No C fold orchestration, scalar metrics, aggregation, semantic identity/schema binding, serialization or CLI added.",
+    "Common numeric nuisance only; no new M8d role-design projection or C1 separate nuisance support.",
+    "No long null/FWER calibration rerun or new inference-validity claim; inference references and exact legacy replay passed.",
+    "Linux validation remains in C3."
+  ]
+}

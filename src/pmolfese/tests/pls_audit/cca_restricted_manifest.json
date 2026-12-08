@@ -1,0 +1,352 @@
+{
+  "protocol": "m8d_equal_clusters_reference_v1",
+  "date": "2026-12-06",
+  "status": "reference contract and exact external comparisons passed; production and calibration pending",
+  "scope": {
+    "ordinary": "equal-size clusters, fixed ordered roles, whole-cluster shuffling",
+    "common_nuisance": "D=C kron I_m, role-specific intercepts/slopes, iid Gaussian cluster errors",
+    "production_implementation": false,
+    "cli_enabled": false,
+    "null_fwer_calibration": false
+  },
+  "reference": {
+    "commit": "f08f686c3cf47742320a0707e03effca8b896ebf",
+    "sha256": "61902bc80dcc0e30a28301db251a721f2a4475ff0c8c8ae917aa55501a77ad60",
+    "url": "https://github.com/andersonwinkler/PermCCA/blob/f08f686c3cf47742320a0707e03effca8b896ebf/permcca.m",
+    "unmodified": true,
+    "matlab_version": "26.1.0.3276743 (R2026a) Update 3",
+    "adapter": "Sel=H*E centered coordinate selector; independent full Theil check"
+  },
+  "fixture_seed": 2026120608,
+  "numpy": "2.5.5",
+  "scipy": "1.18.1",
+  "validation": {
+    "continuous_fixtures": 14,
+    "exact_arrangements": 336,
+    "sequential_statistics": 744,
+    "rtol": 1e-09,
+    "atol": 1e-10,
+    "max_statistic_absolute_difference": 1.0125233984581428e-13,
+    "counts_and_raw_closed_p_values": "exact agreement",
+    "guard_policy_checks": [
+      "duplicate",
+      "identity-order",
+      "missing",
+      "role-swap",
+      "split-cluster",
+      "non-bijection",
+      "out-of-range",
+      "unequal/incomplete clusters",
+      "fractional indices",
+      "exact-limit",
+      "redundant nuisance",
+      "nonfinite nuisance",
+      "too few residual clusters",
+      "duplicate selection",
+      "selection wrong size",
+      "selection out of range",
+      "singular dropped design",
+      "non-product nuisance",
+      "nonfinite input",
+      "zero residual block",
+      "tied PCA cut",
+      "zero",
+      "tied-cut/closure",
+      "unit",
+      "forced",
+      "generic-Theil covariance counterexample"
+    ],
+    "make_cmake": "not run: reference-only Python/MATLAB additions; compiled sources unchanged",
+    "local_evidence": "/tmp/cca-m8d-reference-verified/report.json"
+  },
+  "fixture_results": [
+    {
+      "name": "full-equal",
+      "clusters": 4,
+      "members": 2,
+      "effective_clusters": 4,
+      "arrangements": 24,
+      "counts": [
+        4,
+        9
+      ],
+      "p": [
+        0.16666666666666666,
+        0.375
+      ],
+      "p_fwer": [
+        0.16666666666666666,
+        0.375
+      ]
+    },
+    {
+      "name": "full-x-wide",
+      "clusters": 4,
+      "members": 2,
+      "effective_clusters": 4,
+      "arrangements": 24,
+      "counts": [
+        2,
+        11
+      ],
+      "p": [
+        0.08333333333333333,
+        0.4583333333333333
+      ],
+      "p_fwer": [
+        0.08333333333333333,
+        0.4583333333333333
+      ]
+    },
+    {
+      "name": "full-y-wide",
+      "clusters": 4,
+      "members": 2,
+      "effective_clusters": 4,
+      "arrangements": 24,
+      "counts": [
+        7,
+        7
+      ],
+      "p": [
+        0.2916666666666667,
+        0.2916666666666667
+      ],
+      "p_fwer": [
+        0.2916666666666667,
+        0.2916666666666667
+      ]
+    },
+    {
+      "name": "full-three-roles",
+      "clusters": 4,
+      "members": 3,
+      "effective_clusters": 4,
+      "arrangements": 24,
+      "counts": [
+        10,
+        17
+      ],
+      "p": [
+        0.4166666666666667,
+        0.7083333333333334
+      ],
+      "p_fwer": [
+        0.4166666666666667,
+        0.7083333333333334
+      ]
+    },
+    {
+      "name": "partial-role-intercepts",
+      "clusters": 5,
+      "members": 2,
+      "effective_clusters": 4,
+      "arrangements": 24,
+      "counts": [
+        22,
+        24
+      ],
+      "p": [
+        0.9166666666666666,
+        1.0
+      ],
+      "p_fwer": [
+        0.9166666666666666,
+        1.0
+      ]
+    },
+    {
+      "name": "partial-x-wide",
+      "clusters": 6,
+      "members": 2,
+      "effective_clusters": 4,
+      "arrangements": 24,
+      "counts": [
+        3,
+        9
+      ],
+      "p": [
+        0.125,
+        0.375
+      ],
+      "p_fwer": [
+        0.125,
+        0.375
+      ]
+    },
+    {
+      "name": "partial-y-wide",
+      "clusters": 6,
+      "members": 2,
+      "effective_clusters": 4,
+      "arrangements": 24,
+      "counts": [
+        15,
+        16
+      ],
+      "p": [
+        0.625,
+        0.6666666666666666
+      ],
+      "p_fwer": [
+        0.625,
+        0.6666666666666666
+      ]
+    },
+    {
+      "name": "partial-three-roles",
+      "clusters": 5,
+      "members": 3,
+      "effective_clusters": 4,
+      "arrangements": 24,
+      "counts": [
+        2,
+        4
+      ],
+      "p": [
+        0.08333333333333333,
+        0.16666666666666666
+      ],
+      "p_fwer": [
+        0.08333333333333333,
+        0.16666666666666666
+      ]
+    },
+    {
+      "name": "partial-pca",
+      "clusters": 6,
+      "members": 2,
+      "effective_clusters": 4,
+      "arrangements": 24,
+      "counts": [
+        5,
+        6
+      ],
+      "p": [
+        0.20833333333333334,
+        0.25
+      ],
+      "p_fwer": [
+        0.20833333333333334,
+        0.25
+      ]
+    },
+    {
+      "name": "partial-deficient",
+      "clusters": 6,
+      "members": 2,
+      "effective_clusters": 4,
+      "arrangements": 24,
+      "counts": [
+        7,
+        9
+      ],
+      "p": [
+        0.2916666666666667,
+        0.375
+      ],
+      "p_fwer": [
+        0.2916666666666667,
+        0.375
+      ]
+    },
+    {
+      "name": "partial-alternate-selection",
+      "clusters": 6,
+      "members": 2,
+      "effective_clusters": 4,
+      "arrangements": 24,
+      "counts": [
+        2,
+        7
+      ],
+      "p": [
+        0.08333333333333333,
+        0.2916666666666667
+      ],
+      "p_fwer": [
+        0.08333333333333333,
+        0.2916666666666667
+      ]
+    },
+    {
+      "name": "full-three-modes",
+      "clusters": 4,
+      "members": 3,
+      "effective_clusters": 4,
+      "arrangements": 24,
+      "counts": [
+        15,
+        18,
+        18
+      ],
+      "p": [
+        0.625,
+        0.75,
+        0.75
+      ],
+      "p_fwer": [
+        0.625,
+        0.75,
+        0.75
+      ]
+    },
+    {
+      "name": "partial-three-modes",
+      "clusters": 6,
+      "members": 3,
+      "effective_clusters": 4,
+      "arrangements": 24,
+      "counts": [
+        2,
+        4,
+        19
+      ],
+      "p": [
+        0.08333333333333333,
+        0.16666666666666666,
+        0.7916666666666666
+      ],
+      "p_fwer": [
+        0.08333333333333333,
+        0.16666666666666666,
+        0.7916666666666666
+      ]
+    },
+    {
+      "name": "full-independent",
+      "clusters": 4,
+      "members": 3,
+      "effective_clusters": 4,
+      "arrangements": 24,
+      "counts": [
+        2,
+        2,
+        8
+      ],
+      "p": [
+        0.08333333333333333,
+        0.08333333333333333,
+        0.3333333333333333
+      ],
+      "p_fwer": [
+        0.08333333333333333,
+        0.08333333333333333,
+        0.3333333333333333
+      ]
+    }
+  ],
+  "source_sha256": {
+    "test_cca_restricted.py": "74666f28a704dbac9f36e4e239e24b7b9d5a6616c3fbe1a5fdcaac4c9f9f8676",
+    "cca_restricted_permcca_reference.m": "154fedd6d0cd49d7743d44581ef37737815bc954881a1d3f8ffcdeb2f06222de",
+    "test_cca_inference.py": "6472baca8a9d5ad963402c452b1d8e18c69eb9131ae033ef15e2e58bcf0eb712",
+    "test_cca_partial.py": "25c658f5421f83a1b9272c1bf6707a4cf8b0602abd2377620998338a655d1d39"
+  },
+  "remaining": [
+    "production C implementation and replay integration",
+    "frozen null/partial-null FWER calibration",
+    "Make/CMake and production regressions",
+    "allocation/sanitizer checks",
+    "CLI options and help"
+  ]
+}

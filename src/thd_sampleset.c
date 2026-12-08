@@ -384,3 +384,46 @@ void THD_sampleset_print( const THD_sampleset *ss, FILE *fp )
              ss->dset_name[ss->sample_dset[ii]],ss->sample_brick[ii],bl?bl:"-") ;
    }
 }
+
+/* Validate whole-subject partitions without changing generic CV's allowance
+   for within-subject folds. Only callers requesting this contract use it. */
+int THD_sampleset_subject_partition(const THD_sampleset *ss,
+   const char *column, int **row_code, int **subject_code, char ***labels,
+   int *nlevel, char *err, int nerr)
+{
+   int row, subject, *rows = NULL, *subjects = NULL, levels = 0;
+   char **names = NULL;
+   if (row_code) *row_code = NULL;
+   if (subject_code) *subject_code = NULL;
+   if (labels) *labels = NULL;
+   if (nlevel) *nlevel = 0;
+   if (!ss || ss->nsubject < 1 || ss->nsample < 1 || !ss->subject ||
+       !row_code || !subject_code || !labels || !nlevel)
+      return ss_error(err, nerr, "invalid subject partition inputs");
+   if (!THD_sampleset_encode_column(ss, column, &rows, &names, &levels, err, nerr))
+      return 0;
+   subjects = calloc((size_t)ss->nsubject, sizeof(int));
+   if (!subjects) {
+      free(rows);
+      THD_sampleset_free_levels(names, levels);
+      return ss_error(err, nerr, "cannot allocate subject partition codes");
+   }
+   for (subject = 0; subject < ss->nsubject; subject++) subjects[subject] = -1;
+   for (row = 0; row < ss->nsample; row++) {
+      subject = ss->subject[row];
+      if (subject < 0 || subject >= ss->nsubject ||
+          (subjects[subject] >= 0 && subjects[subject] != rows[row])) {
+         free(rows);
+         free(subjects);
+         THD_sampleset_free_levels(names, levels);
+         return ss_error(err, nerr, "subject crosses evaluation partitions or has invalid ID: row %d, column %s",
+                         row + 1, column);
+      }
+      subjects[subject] = rows[row];
+   }
+   *row_code = rows;
+   *subject_code = subjects;
+   *labels = names;
+   *nlevel = levels;
+   return 1;
+}

@@ -337,6 +337,97 @@ static int fractional_contract(void)
    return 0;
 }
 
+/* Capture must leave the shared estimator bit-identical and expose active
+   component strides that reconstruct its scores, coefficients and Y SS. */
+static int plsr_state_contract(void)
+{
+   char err[256];int i,j,o,h;double params[]={2,0},a[6],b[6],ia[2],ib[2];
+   float x[]={1,0,2, 2,1,0, 3,-1,1, 0,3,2, -1,2,3, 2,4,-1};
+   float y[]={2,1, 3,0, 4,2, -1,3, -2,4, 2,-1};
+   THD_regression_config cfg={THD_REG_PLS,1,0,0,50000,1e-11,params,NULL,NULL};
+   THD_regression *plain=THD_regression_alloc(6,3,2,&cfg,err,sizeof(err));
+   THD_regression *capture=THD_regression_alloc(6,3,2,&cfg,err,sizeof(err));
+   THD_plsr_state s;THD_regression_state base;
+   CHECK(plain && capture,err);
+   CHECK(!THD_regression_get_pls_state(capture,&s,err,sizeof(err)) && !s.weights,"unfitted component view cleared");
+   CHECK(THD_regression_enable_pls_state(capture,err,sizeof(err)),err);
+   CHECK(THD_regression_enable_pls_state(capture,err,sizeof(err)),"enable is idempotent before fitting");
+   CHECK(THD_regression_fit(plain,x,y,6,3,2,0,err,sizeof(err)),err);
+   CHECK(THD_regression_fit(capture,x,y,6,3,2,0,err,sizeof(err)),err);
+   CHECK(!THD_regression_get_pls_state(plain,&s,err,sizeof(err)),"capture is opt-in");
+   CHECK(THD_regression_coefficients(plain,a,ia,err,sizeof(err)),err);
+   CHECK(THD_regression_coefficients(capture,b,ib,err,sizeof(err)),err);
+   CHECK(!memcmp(a,b,sizeof(a)) && !memcmp(ia,ib,sizeof(ia)),"capture preserves exact estimator output");
+   CHECK(THD_regression_get_pls_state(capture,&s,err,sizeof(err)),err);
+   CHECK(THD_regression_get_state(capture,&base,err,sizeof(err)),err);
+   CHECK(s.n==6 && s.p==3 && s.q==2 && s.k==2,"component dimensions");
+   for(h=0;h<s.k;h++) {
+      double tt=0,ww=0;
+      for(i=0;i<6;i++) {
+         double score=0;for(j=0;j<3;j++)score+=(x[i*3+j]-base.xm[j])*s.rotations[h*3+j];
+         CHECK(CLOSE(score,s.scores[h*6+i]),"original-X rotation reconstructs scores");
+         tt+=score*score;
+      }
+      for(j=0;j<3;j++)ww+=s.weights[h*3+j]*s.weights[h*3+j];
+      CHECK(CLOSE(ww,1),"unit weights");
+      for(o=0;o<2;o++)CHECK(CLOSE(s.response_ss[h*2+o],tt*s.responses[h*2+o]*s.responses[h*2+o]),"response SS formula");
+   }
+   for(j=0;j<3;j++)for(o=0;o<2;o++) {
+      double value=0;for(h=0;h<s.k;h++)value+=s.rotations[h*3+j]*s.responses[h*2+o];
+      CHECK(CLOSE(value,a[j*2+o]),"rotation times response loadings reconstructs coefficients");
+   }
+   CHECK(THD_regression_fit(capture,x,y,4,2,1,0,err,sizeof(err)),err);
+   CHECK(THD_regression_get_pls_state(capture,&s,err,sizeof(err)) && s.n==4 && s.p==2 && s.q==1,"smaller refit uses active strides");
+   memset(x,0,sizeof(x));CHECK(THD_regression_fit(capture,x,y,6,3,2,0,err,sizeof(err)),err);
+   CHECK(THD_regression_get_pls_state(capture,&s,err,sizeof(err)) && s.k==0,"zero covariance retains zero components");
+   x[0]=NAN;CHECK(!THD_regression_fit(capture,x,y,6,3,2,0,err,sizeof(err)),"failed refit");
+   CHECK(!THD_regression_get_pls_state(capture,&s,err,sizeof(err)) && !s.k && !s.weights,"failed fit invalidates captured view");
+   THD_regression_free(plain);THD_regression_free(capture);return 0;
+}
+
+/* Analytic coefficient ensembles check the shared moment lifecycle and strict
+   degeneracy rule independently of frontend serialization and resampling. */
+static int plsr_summary_contract(void)
+{
+   char err[256];
+   double parameter[]={1,0},vip;
+   float x[]={-3,-1,1,3},y[]={-5,-1,3,7},other[]={-9,-1,7,15},zero[]={0,0,0,0};
+   THD_regression_config cfg={THD_REG_PLS,1,0,0,50000,1e-11,parameter,NULL,NULL};
+   THD_regression *fit=THD_regression_alloc(4,1,1,&cfg,err,sizeof(err));
+   THD_plsr_bootstrap *b=THD_plsr_bootstrap_alloc(1,1,2,1,err,sizeof(err));
+   CHECK(fit && b,err);
+   CHECK(THD_regression_enable_pls_state(fit,err,sizeof(err)),err);
+   CHECK(THD_regression_fit(fit,x,y,4,1,1,0,err,sizeof(err)),err);
+   CHECK(THD_regression_pls_vip(fit,&vip,err,sizeof(err)) && CLOSE(vip,1),"single predictor VIP");
+   CHECK(THD_plsr_bootstrap_add(b,fit,err,sizeof(err)),err);
+   CHECK(!THD_plsr_bootstrap_finish(b,err,sizeof(err)),"incomplete ensemble cannot finalize");
+   CHECK(THD_regression_fit(fit,x,other,4,1,1,0,err,sizeof(err)),err);
+   CHECK(THD_plsr_bootstrap_add(b,fit,err,sizeof(err)),err);
+   CHECK(THD_plsr_bootstrap_finish(b,err,sizeof(err)),err);
+   CHECK(CLOSE(b->mean[0],3) && CLOSE(b->mean[1],2),"coefficient/intercept means");
+   CHECK(CLOSE(b->se[0],sqrt(2)) && CLOSE(b->se[1],sqrt(2)),"sample SD, not Monte Carlo SE");
+   CHECK(!THD_plsr_bootstrap_add(b,fit,err,sizeof(err)),"finalized ensemble cannot accept another draw");
+   THD_plsr_bootstrap_free(b);
+   b=THD_plsr_bootstrap_alloc(1,1,2,1,err,sizeof(err));CHECK(b,err);
+   CHECK(THD_plsr_bootstrap_add(b,fit,err,sizeof(err)),err);
+   CHECK(THD_plsr_bootstrap_add(b,fit,err,sizeof(err)),err);
+   CHECK(THD_plsr_bootstrap_finish(b,err,sizeof(err)) && b->se[0]==0 && b->se[1]==0,"zero SE is valid");
+   THD_plsr_bootstrap_free(b);
+   b=THD_plsr_bootstrap_alloc(1,1,2,1,err,sizeof(err));CHECK(b,err);
+   CHECK(THD_plsr_bootstrap_add(b,fit,err,sizeof(err)),err);
+   CHECK(THD_regression_fit(fit,zero,y,4,1,1,0,err,sizeof(err)),err);
+   CHECK(THD_regression_pls_vip(fit,&vip,err,sizeof(err)) && isnan(vip),"zero explained SS has undefined VIP");
+   CHECK(THD_plsr_bootstrap_add(b,fit,err,sizeof(err)),err);
+   CHECK(THD_plsr_bootstrap_finish(b,err,sizeof(err)),err);
+   CHECK(b->changed_components==1 && isnan(b->se[0]) && isnan(b->se[1]),"one changed count invalidates every SE");
+   THD_plsr_bootstrap_free(b);
+   b=THD_plsr_bootstrap_alloc(1,1,2,1,err,sizeof(err));CHECK(b,err);
+   CHECK(!THD_plsr_bootstrap_add(b,NULL,err,sizeof(err)) && b->failed,"failed draw poisons accumulator");
+   CHECK(!THD_plsr_bootstrap_finish(b,err,sizeof(err)),"failed draw cannot be silently dropped");
+   THD_plsr_bootstrap_free(b);THD_regression_free(fit);
+   return 0;
+}
+
 int main(void)
 {
    char err[256];int failed=0,method;THD_regression_state s;
@@ -356,6 +447,8 @@ int main(void)
       failed+=regression_contract(m,method);THD_regression_free(m);
    }
    failed+=spd_contract();
+   failed+=plsr_state_contract();
+   failed+=plsr_summary_contract();
    failed+=prepared_elastic_contract();
    failed+=prepared_banded_contract();
    failed+=fractional_contract();

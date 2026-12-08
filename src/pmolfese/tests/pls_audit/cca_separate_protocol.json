@@ -1,0 +1,20 @@
+{
+  "protocol": "c1_separate_nuisance_reference_v1",
+  "date": "2026-12-07",
+  "stage": "Reference contract only; no production API, CLI or calibrated inference",
+  "seed": 2026120723,
+  "rank_tol": 1e-10,
+  "gap_tol": 1e-6,
+  "rtol": 1e-9,
+  "atol": 1e-10,
+  "inputs": "Finite float32 X/Y/Zx/Zy promoted to double; same ordered independent rows. None means intercept-only on that side. Each supplied design independently includes an intercept; center and unit-normalize nonconstant nuisance columns before relative SVD rank determination. Constants/duplicates consume no extra rank.",
+  "spaces": "D_b=[1/sqrt(n), centered normalized Z_b], Q_b orthonormal complement, d_b=n-rank(D_b)>=2. Keep full separate bases and Q_x'Q_y; never truncate, pad, align or pair residual coordinate rows. Reference basis uses full SciPy SVD with largest-entry-positive signs; future C basis is separately identified and bound in replay.",
+  "fit": "Center each feature, form C_b=Q_b' centered(B), zero columns with norm(C_b)<=rank_tol*norm(centered(B)). Compute separate thin SVDs and prespecified PCA caps with existing rank/tied-cut guards. Solve SVD of U_x' Q_x' Q_y U_y. Original-feature minimum-norm weights A=sqrt(d_x) V_x diag(1/s_x) L and B=sqrt(d_y) V_y diag(1/s_y) H. Joint sign from first largest absolute X weight.",
+  "normalization": "Sxx=Rx'Rx/d_x, Syy=Ry'Ry/d_y, Sxy=Rx'Ry/sqrt(d_x*d_y), with Rx=Qx Cx, Ry=Qy Cy. Scores are Qx Cx A and Qy Cy B in original row order, with self-crossproducts d_x I and d_y I. Their Pearson correlations equal roots. Loadings are original-row residual feature/score correlations; zero residual columns have undefined loadings. This is not a new-row nuisance model.",
+  "capacity": "Ambient union dimension is rank([Qx,Qy]), not min(d_x,d_y). Structural lower bound on unit roots is max(0,retained_x+retained_y-union_dimension). Also reject inference for any observed root >=1-gap_tol. Identical nuisance spaces reduce to common-nuisance equations; absent nuisances reduce to centered ordinary CCA fitting.",
+  "candidate_inference": "One-sided X residual-coordinate permutations, Y fixed. Complete both retained feature-coordinate coefficient bases with null(A') and null(B'), then for tail j fit Qx P Cx [A null(A')][:,j:] against Qy Cy [B null(B')][:,j:] without recentering. Sum -log(1-rho^2), identity first, inclusive counts, closed p=cummax(raw p). Zero tails give p=1; tied cuts and later closure undefined; unit roots invalidate family. No failed fit or permutation dropped/redrawn. Same 64*eps statistic tie allowance as M8b.",
+  "maps": "Each row is an integer bijection of 0..d_x-1; identity first. Exact means all d_x! unique permutations, bounded to 100000. Monte Carlo may repeat maps including identity. Do not reinterpret subject-row or old common-nuisance maps. Replay must bind both raw designs/names, ranks, bases/algorithm, row/feature identities, PCA/tolerances, side and all maps; serialization is future work.",
+  "assumptions": "Fixed designs, independent homoscedastic Gaussian rows with independent blocks under global null suffice for residual-coordinate exchangeability. Sequential partial-null validity needs the remaining-block independence assumptions and fresh calibration; exact algebraic agreement alone does not establish it. Arbitrary non-Gaussian errors need not stay exchangeable after rotation.",
+  "external_reference": "Unmodified PermCCA f08f686c3cf47742320a0707e03effca8b896ebf: native separate-nuisance fitting roots; each supplied lifted tail independently fitted with nP=1. The single Sel argument cannot synchronize two unequal bases, so tail fits do not claim native unequal-basis permutation-loop parity.",
+  "non_goals": "Production implementation/options, held-out projection/C2 extension, ridge, restricted exchangeability/M8d, serialization, bootstrap and null/FWER calibration. Full calibration protocol and native unequal-basis external inference gate must be resolved before enabling production inference. Existing frozen protocols and thresholds are unchanged."
+}

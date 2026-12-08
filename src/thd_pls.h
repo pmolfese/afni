@@ -2,6 +2,7 @@
 #define THD_PLS_H
 
 #include "thd_linalg.h"
+#include <stddef.h>
 
 #define THD_PLS_CORRELATION 0
 #define THD_PLS_COVARIANCE  1
@@ -349,5 +350,27 @@ void THD_pls_contrasts_free(THD_pls_contrasts *contrasts);
 int THD_pls_contrast_project(const THD_pls_model *model,
    const THD_pls_contrasts *contrasts, const float *x, int n, const int *cell,
    double *scores, char *err, int nerr);
+
+/* Evaluation primitives over validated fitted designs and projection arrays.
+   Inputs are borrowed, unchanged and must have compatible axes: rows[n] index
+   d's original rows; scores[n][k] use active rank k; cell/group/component and
+   contrast-column indices must be in range. Callers supply non-NULL outputs.
+   Correlation returns NaN for fewer than two rows or zero variance; task
+   effects flag missing conditions through complete. Apply LV flags before reporting.
+   Cosines require the same models used to create match; NULL/flagged matches
+   yield NaNs. Reference flags compare against all r singular values, not only
+   retained ones. No fitting, test-driven alignment or allocation occurs here. */
+int THD_pls_singular_gap(const THD_svd *svd, int component, int other,
+   double tolerance);
+void THD_pls_reference_flags(const THD_svd *svd, double tolerance, int *flags);
+double THD_pls_score_correlation(const THD_pls_design *d, int n,
+   const int *rows, int k, const double *xs, const double *ys,
+   int cell, int component, int *count);
+double THD_pls_score_contrast(const THD_pls_design *d,
+   const THD_pls_contrasts *contrast, int n, const int *rows, int k,
+   const double *xs, int group, int column, int component, int *complete);
+void THD_pls_aligned_cosines(const THD_pls_model *reference,
+   const THD_pls_model *draw, const THD_pls_alignment *match,
+   int component, double *u_cosine, double *v_cosine);
 
 #endif

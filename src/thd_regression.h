@@ -106,6 +106,48 @@ extern int THD_regression_get_state(const THD_regression *m,
                                     THD_regression_state *state, char *err,
                                     int nerr);
 
+/* Opt-in PLS component capture, enabled before the first fit. Existing callers
+   allocate no additional component storage. All arrays are borrowed, read-only,
+   component-major with ACTIVE strides: weights/loadings/rotations[k][p],
+   scores[k][n], responses/response_ss[k][q]. response_ss = ||t||^2 * Q^2
+   is explained centered response SS per component/response (not a fraction).
+   Rotations map original centered X to scores; weights act on deflated X.
+   k can be zero (intercept-only). Views expire on any fit attempt or free;
+   access fails and clears output for non-PLS, uncaptured or unfitted models.
+   No component confidence/significance claim follows from these exports. */
+typedef struct {
+   int n, p, q, k;
+   const double *weights, *loadings, *rotations, *scores, *responses, *response_ss;
+} THD_plsr_state;
+extern int THD_regression_enable_pls_state(THD_regression *m, char *err, int nerr);
+extern int THD_regression_get_pls_state(const THD_regression *m,
+   THD_plsr_state *state, char *err, int nerr);
+
+/* Joint-response VIP in original feature order, from captured PLS state.
+   Caller supplies p doubles. Zero explained response SS yields NaNs. */
+extern int THD_regression_pls_vip(const THD_regression *m, double *vip,
+                                char *err, int nerr);
+
+/* Streaming fixed-K coefficient/intercept bootstrap, without resampling or
+   fitting. Arrays contain p*q coefficients followed by q intercepts. Add each
+   successful PLS fit in draw order, then finish after exactly nboot additions.
+   Any changed effective count makes ALL SEs NaN; zero SE is valid. Means are
+   still reported across all draws. SE is sample SD (B-1), not SD/sqrt(B).
+   No CI, BSR, component alignment or tuning uncertainty is implied. Fields are
+   read-only to callers; free the owned result with the matching free routine.
+   Errors return 0/NULL with a bounded message; a failed add poisons the result. */
+typedef struct {
+   int p, q, nboot, observed_components, count, changed_components;
+   int failed, finished;
+   double *mean, *m2, *se;
+} THD_plsr_bootstrap;
+extern THD_plsr_bootstrap *THD_plsr_bootstrap_alloc(int p, int q, int nboot,
+   int observed_components, char *err, int nerr);
+extern int THD_plsr_bootstrap_add(THD_plsr_bootstrap *b,
+   const THD_regression *fit, char *err, int nerr);
+extern int THD_plsr_bootstrap_finish(THD_plsr_bootstrap *b, char *err, int nerr);
+extern void THD_plsr_bootstrap_free(THD_plsr_bootstrap *b);
+
 /* Prepared double-precision fractional ridge. No centering or intercept is
    added: supply effective X and Y after nuisance projection. Preserve supplied
    coefficient units. Rank retains s > rank_tol*smax; rank_tol in (0,1).

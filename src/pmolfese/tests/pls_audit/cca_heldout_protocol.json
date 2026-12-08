@@ -1,0 +1,20 @@
+{
+  "protocol": "c2_heldout_reference_v1",
+  "date": "2026-12-06",
+  "stage": "contract and reference/leakage tests; production evaluation and CLI pending",
+  "seed": 2026120614,
+  "rank_tol": 1e-10,
+  "gap_tol": 1e-6,
+  "rtol": 1e-9,
+  "atol": 1e-10,
+  "fixtures": "Fixed Gaussian synthetic X[48,4], Y[48,3], Z[48,2], 16 groups of three rows in four declared folds; distinct training singular values and correlations. Additional analytic constant, explained, duplicated, tied, zero, sign-reversal, rank-loss and fold-aggregation cases.",
+  "scope": "Classical CCA with prespecified PCA caps and requested mode count; ordinary or shared numeric nuisance including intercept; fixed holdout or explicit complementary grouped K-fold. All rows equally weighted; unequal group sizes allowed for evaluation, not a permutation-validity claim.",
+  "input_precision": "X/Y and row nuisance Z enter as float32, then all fitting/projection arithmetic is double; this matches existing common-nuisance CCA input precision. M8d double cluster-C and role-saturated adapters require separate integration validation.",
+  "folds": "Unique nonempty row IDs; explicit ordered fold labels; each grouping unit wholly in one fold; known subject and resolved source-selection identities may not cross grouping units. Every K-fold row tested once; training is its complement; fixed labels are train/test. Require at least two train and two test units. No exclusions or data-adaptive split generation.",
+  "nuisance": "Training-center Z and unit-normalize nonconstant columns (constant scale=1); frozen intercept 1/sqrt(ntrain). SVD pseudoinverse at rank_tol. Fit coefficients to training-centered X and Y. Apply training means, nuisance scaling and coefficients without refitting. Reject new normalized design rows outside the training design row space at rank_tol*max(1,row_norm).",
+  "cca": "Training residual feature masks, PCA spaces/ranks and CCA weights/signs only. Ordinary covariance denominator ntrain-1; nuisance denominator ntrain-rank([1,Z]). No feature standardization or held-out recentering. Score signs follow the first largest-magnitude training X coefficient jointly for X/Y. Frozen original-feature weights project new residuals; never apply a training row basis to new rows.",
+  "metrics": "Signed Pearson correlation per fold and prespecified training-ranked mode; within-fold centering is ONLY for the metric, never for projected scores. Require three test rows and two test units. Missing, training-zero/tied or constant-score modes are explicitly undefined. A unit training root alone is not an inference test or automatic evaluation failure; retain structural-unit warnings.",
+  "aggregation": "Unweighted arithmetic mean of foldwise signed correlations per training-ranked mode, only when every planned fold is valid. Report all folds and coverage; never silently drop failed/undefined folds. No pooled out-of-fold score correlation, absolute correlation, Fisher inference, confidence intervals, p-values, mode matching or held-out sign selection.",
+  "non_goals": ["CLI options", "production C nuisance projection", "parameter tuning", "CCA-to-Y prediction or RMSE", "cross-fold mode stability/intervals", "new permutation claims", "M8d role-specific projection integration"],
+  "leakage_gate": "Held-out X, Y or Z changes cannot change the target fold's complete fitted state; held-out Y cannot change held-out X scores and conversely. Batch/reorder/subset projection is invariant. Training changes must affect fitted state. Intentionally pooled centering, nuisance fitting, PCA, held-out sign selection and pooled-score aggregation must be detected. Compare training fits to independent QR/covariance calculations and existing Make/CMake binaries, without claiming a production held-out implementation."
+}

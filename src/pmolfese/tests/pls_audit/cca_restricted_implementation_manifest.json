@@ -1,0 +1,1212 @@
+{
+  "date": "2026-12-06",
+  "status": "bounded library implementation and frozen calibration passed; frontend/CLI pending",
+  "cli_enabled": false,
+  "reference_manifest": "cca_restricted_manifest.json",
+  "reference_manifest_sha256": "73df4927dc0583b38ad8451eb3702c5a29ddf6915678c990b1c482421136d18a",
+  "scope": {
+    "ordinary": "Equal-size iid clusters; whole-cluster shuffles preserving ordered roles",
+    "common_nuisance": "D=C kron I_m; identical independent Gaussian cluster errors; whole residual-cluster shuffles",
+    "calibrated_covariance": "Separable common role covariance with unequal role variances and AR correlation 0.6; two/three roles",
+    "excluded": [
+      "unequal clusters",
+      "within-cluster shuffles",
+      "nested family trees",
+      "arbitrary row nuisance",
+      "separate X/Y nuisance",
+      "non-Gaussian nuisance calibration",
+      "general covariance calibration"
+    ]
+  },
+  "sources_sha256": {
+    "src/thd_cca.c": "86f1ee7dcc35fac29e6abec406153301de4e5d4105149d1200b46b25b8fc55c7",
+    "src/thd_cca.h": "0675decbcfe39d5d5a109e4493e609456000bd5b3b24e775b721bf6610fdb914",
+    "src/pmolfese/tests/test_cca.c": "e09084683fe9562b558812df758ec76431a8055232de8c634016874ed516cdca",
+    "src/pmolfese/tests/pls_audit/calibration_driver.c": "c2de56da4a02d534361cadb5dbd010963db01303c032bd0a59ea015ca04963fe",
+    "src/pmolfese/tests/pls_audit/test_cca_restricted_production.py": "c6d40b70a80bd75fe9b01fb0f5610f60dfcc6a2a0cb742a5f09911be01669658",
+    "src/pmolfese/tests/pls_audit/calibrate_cca_restricted.py": "a037382145a41dee874fd85f3d141a2e8084efe3168d01ac1f224f4c9846dec6",
+    "src/pmolfese/tests/pls_audit/cca_restricted_calibration_protocol.json": "f3092e18ca2fbc7c4898c0344c84bc0f4a2d7d123b319bd04b0d6af39541f8e1",
+    "src/Makefile.INCLUDE": "526ed062f2af09510a62e3a6c0842a53b0555a1b72fdcda78c312da69790f44b",
+    "tests/CMakeLists.txt": "7dbba066e0494858ab56d99f6eca7c7f9d6d4d0e036b304d70d80e5bc8fd4a16"
+  },
+  "environment": {
+    "platform": "macOS ARM64",
+    "numpy": "2.5.5",
+    "scipy": "1.18.1",
+    "make": "GCC 14.4.0, -O1",
+    "cmake": "Clang 23.1.5, Release -O3 -DNDEBUG",
+    "sanitizer": "Apple Clang 21.0.0; ASan/UBSan; detect_leaks=0 (unsupported runtime)",
+    "threads": {
+      "OMP_NUM_THREADS": 1,
+      "OPENBLAS_NUM_THREADS": 1,
+      "VECLIB_MAXIMUM_THREADS": 1
+    }
+  },
+  "exact_reference": {
+    "fixtures": 14,
+    "arrangements": 336,
+    "sequential_statistics": 744,
+    "rtol": 1e-09,
+    "atol": 1e-10,
+    "counts_raw_closed_p_flags": "exact agreement",
+    "matlab": "Direct production comparisons with saved actual MATLAB/PermCCA results from reference stage; no new MATLAB execution",
+    "matlab_production_comparison": {
+      "make": {
+        "fixtures": 14,
+        "passed": true,
+        "max_rho_error_against_saved_matlab": 4.884981308350689e-15
+      },
+      "cmake": {
+        "fixtures": 14,
+        "passed": true,
+        "max_rho_error_against_saved_matlab": 5.218048215738236e-15
+      }
+    },
+    "analytic_policy_checks": [
+      {
+        "build": "make",
+        "case": "zero",
+        "flags": [
+          0,
+          1
+        ],
+        "passed": true
+      },
+      {
+        "build": "make",
+        "case": "tied",
+        "flags": [
+          0,
+          1,
+          4
+        ],
+        "passed": true
+      },
+      {
+        "build": "make",
+        "case": "unit",
+        "flags": [
+          2,
+          2
+        ],
+        "passed": true
+      },
+      {
+        "build": "make",
+        "case": "forced",
+        "flags": [
+          2,
+          2,
+          2
+        ],
+        "passed": true
+      },
+      {
+        "build": "cmake",
+        "case": "zero",
+        "flags": [
+          0,
+          1
+        ],
+        "passed": true
+      },
+      {
+        "build": "cmake",
+        "case": "tied",
+        "flags": [
+          0,
+          1,
+          4
+        ],
+        "passed": true
+      },
+      {
+        "build": "cmake",
+        "case": "unit",
+        "flags": [
+          2,
+          2
+        ],
+        "passed": true
+      },
+      {
+        "build": "cmake",
+        "case": "forced",
+        "flags": [
+          2,
+          2,
+          2
+        ],
+        "passed": true
+      }
+    ]
+  },
+  "calibration": {
+    "protocol": {
+      "protocol": "m8d_equal_clusters_calibration_v1",
+      "frozen_date": "2026-12-06",
+      "seed": 2026120611,
+      "datasets_per_scenario": 2000,
+      "random_draws": 1999,
+      "alpha": 0.05,
+      "diagnostic_family": 24,
+      "family_error": 0.01,
+      "acceptance": "Zero failed fits and zero undefined families in every scenario; flag inflation if the one-sided exact binomial lower bound at 1-0.01/24 exceeds 0.05 for either true-null closed-family FWER or first true-null raw rejection. No seeds, budgets, tolerances, scenarios or endpoints may be changed after inspection. Power is descriptive only.",
+      "row_order": "cluster-major, fixed member role within cluster",
+      "role_covariance": "Sigma=diag(s) R diag(s), s=linspace(1,2,m), R[i,j]=0.6**abs(i-j); same Sigma across all clusters and both blocks",
+      "errors": "Independent standard Gaussian latent X and Y arrays [G,m,p/q], or independent standardized t5 latent entries for the ordinary t5 null; impose listed cross-block correlations on the matching latent feature columns, then apply Cholesky(Sigma) along member roles",
+      "feature_transforms": "X right-multiplied by triu(I+0.2*ones); Y by triu(I+0.15*ones), separately at their declared feature dimensions",
+      "nuisance": "C=[ones, linear trend, quadratic trend] truncated to nc; trend=linspace(-1,1,G). D=C kron I_m. Add fixed role-specific nuisance coefficients 4*arange(1,nc*m*p+1).reshape(nc*m,p)/(nc*m*p) to X and the analogous reversed feature order to Y. X intercept +2 and Y intercept -3. No random or data-adaptive nuisance design/coefficients.",
+      "selection": "nc=1 uses deterministic default; nc=2 drops clusters [0,G-1]; nc=3 drops [0,G//2,G-1]. These choices are fixed before seeing data.",
+      "precision": "X/Y cast to float32 after generation; C remains double. Production fitter chooses ranks/PCA once per dataset. No tuning.",
+      "permutation_seed": "SeedSequence([seed,scenario_id,dataset_id,1]).generate_state(1)[0] modulo 2147483647; production THD_permute whole-cluster draws plus identity",
+      "data_seed": "numpy default_rng(SeedSequence([seed,scenario_id,dataset_id]))",
+      "comparisons": "Run all scenarios in Make/GCC and CMake/Clang; identical datasets/seeds are compiler confirmation, not independent simulation replication. Compare every p-vector and mode/test flag exactly.",
+      "scenarios": [
+        {
+          "name": "full_null_equal",
+          "g": 30,
+          "m": 2,
+          "p": 3,
+          "q": 3,
+          "nc": 0,
+          "rho": []
+        },
+        {
+          "name": "full_null_x_wide",
+          "g": 30,
+          "m": 2,
+          "p": 5,
+          "q": 3,
+          "nc": 0,
+          "rho": []
+        },
+        {
+          "name": "full_null_y_wide_three_roles",
+          "g": 24,
+          "m": 3,
+          "p": 3,
+          "q": 5,
+          "nc": 0,
+          "rho": []
+        },
+        {
+          "name": "full_rank_one",
+          "g": 30,
+          "m": 2,
+          "p": 5,
+          "q": 3,
+          "nc": 0,
+          "rho": [
+            0.8
+          ]
+        },
+        {
+          "name": "full_rank_two_three_roles",
+          "g": 24,
+          "m": 3,
+          "p": 5,
+          "q": 3,
+          "nc": 0,
+          "rho": [
+            0.85,
+            0.6
+          ]
+        },
+        {
+          "name": "full_t5_null",
+          "g": 30,
+          "m": 2,
+          "p": 5,
+          "q": 3,
+          "nc": 0,
+          "rho": [],
+          "distribution": "t5"
+        },
+        {
+          "name": "partial_null_role_intercepts",
+          "g": 30,
+          "m": 2,
+          "p": 3,
+          "q": 3,
+          "nc": 1,
+          "rho": []
+        },
+        {
+          "name": "partial_null_x_wide",
+          "g": 30,
+          "m": 2,
+          "p": 5,
+          "q": 3,
+          "nc": 2,
+          "rho": []
+        },
+        {
+          "name": "partial_null_y_wide_three_roles",
+          "g": 24,
+          "m": 3,
+          "p": 3,
+          "q": 5,
+          "nc": 3,
+          "rho": []
+        },
+        {
+          "name": "partial_rank_one",
+          "g": 30,
+          "m": 2,
+          "p": 5,
+          "q": 3,
+          "nc": 2,
+          "rho": [
+            0.8
+          ]
+        },
+        {
+          "name": "partial_rank_two_three_roles",
+          "g": 24,
+          "m": 3,
+          "p": 5,
+          "q": 3,
+          "nc": 3,
+          "rho": [
+            0.85,
+            0.6
+          ]
+        },
+        {
+          "name": "partial_pca_null",
+          "g": 30,
+          "m": 2,
+          "p": 10,
+          "q": 8,
+          "nc": 2,
+          "rho": [],
+          "px": 5,
+          "py": 3
+        }
+      ]
+    },
+    "protocol_sha256": "f3092e18ca2fbc7c4898c0344c84bc0f4a2d7d123b319bd04b0d6af39541f8e1",
+    "datasets_per_build": 24000,
+    "independent_datasets": 24000,
+    "arrangements_per_dataset": 2000,
+    "failed": 0,
+    "undefined": 0,
+    "passed": true,
+    "cross_build": {
+      "datasets": 24000,
+      "all_counts_p_values_flags_maps_metadata_identical": true,
+      "max_rho_difference": 2.6145752229922437e-14
+    },
+    "results": [
+      {
+        "scenario": "full_null_equal",
+        "failures": 0,
+        "undefined": 0,
+        "endpoints": [
+          {
+            "name": "fwer",
+            "rejections": 96,
+            "n": 2000,
+            "rate": 0.048,
+            "ci95": [
+              0.03905033705557691,
+              0.05830249234114568
+            ],
+            "family_lower99": 0.033542216231902365,
+            "inflation_flag": false
+          },
+          {
+            "name": "first_true_null_raw",
+            "rejections": 96,
+            "n": 2000,
+            "rate": 0.048,
+            "ci95": [
+              0.03905033705557691,
+              0.05830249234114568
+            ],
+            "family_lower99": 0.033542216231902365,
+            "inflation_flag": false
+          }
+        ],
+        "first_mode_power": null
+      },
+      {
+        "scenario": "full_null_x_wide",
+        "failures": 0,
+        "undefined": 0,
+        "endpoints": [
+          {
+            "name": "fwer",
+            "rejections": 101,
+            "n": 2000,
+            "rate": 0.0505,
+            "ci95": [
+              0.04131842248133459,
+              0.06102586662800562
+            ],
+            "family_lower99": 0.03564476914113037,
+            "inflation_flag": false
+          },
+          {
+            "name": "first_true_null_raw",
+            "rejections": 101,
+            "n": 2000,
+            "rate": 0.0505,
+            "ci95": [
+              0.04131842248133459,
+              0.06102586662800562
+            ],
+            "family_lower99": 0.03564476914113037,
+            "inflation_flag": false
+          }
+        ],
+        "first_mode_power": null
+      },
+      {
+        "scenario": "full_null_y_wide_three_roles",
+        "failures": 0,
+        "undefined": 0,
+        "endpoints": [
+          {
+            "name": "fwer",
+            "rejections": 97,
+            "n": 2000,
+            "rate": 0.0485,
+            "ci95": [
+              0.039503408629222365,
+              0.05884770515897625
+            ],
+            "family_lower99": 0.03396180434018862,
+            "inflation_flag": false
+          },
+          {
+            "name": "first_true_null_raw",
+            "rejections": 97,
+            "n": 2000,
+            "rate": 0.0485,
+            "ci95": [
+              0.039503408629222365,
+              0.05884770515897625
+            ],
+            "family_lower99": 0.03396180434018862,
+            "inflation_flag": false
+          }
+        ],
+        "first_mode_power": null
+      },
+      {
+        "scenario": "full_rank_one",
+        "failures": 0,
+        "undefined": 0,
+        "endpoints": [
+          {
+            "name": "fwer",
+            "rejections": 128,
+            "n": 2000,
+            "rate": 0.064,
+            "ci95": [
+              0.0536689876668072,
+              0.07563048087688594
+            ],
+            "family_lower99": 0.047172687772073826,
+            "inflation_flag": false
+          },
+          {
+            "name": "first_true_null_raw",
+            "rejections": 128,
+            "n": 2000,
+            "rate": 0.064,
+            "ci95": [
+              0.0536689876668072,
+              0.07563048087688594
+            ],
+            "family_lower99": 0.047172687772073826,
+            "inflation_flag": false
+          }
+        ],
+        "first_mode_power": 0.997
+      },
+      {
+        "scenario": "full_rank_two_three_roles",
+        "failures": 0,
+        "undefined": 0,
+        "endpoints": [
+          {
+            "name": "fwer",
+            "rejections": 92,
+            "n": 2000,
+            "rate": 0.046,
+            "ci95": [
+              0.037240902034368986,
+              0.05611883054343632
+            ],
+            "family_lower99": 0.03186868415141188,
+            "inflation_flag": false
+          },
+          {
+            "name": "first_true_null_raw",
+            "rejections": 92,
+            "n": 2000,
+            "rate": 0.046,
+            "ci95": [
+              0.037240902034368986,
+              0.05611883054343632
+            ],
+            "family_lower99": 0.03186868415141188,
+            "inflation_flag": false
+          }
+        ],
+        "first_mode_power": 1.0
+      },
+      {
+        "scenario": "full_t5_null",
+        "failures": 0,
+        "undefined": 0,
+        "endpoints": [
+          {
+            "name": "fwer",
+            "rejections": 98,
+            "n": 2000,
+            "rate": 0.049,
+            "ci95": [
+              0.03995675692495895,
+              0.059392645124689315
+            ],
+            "family_lower99": 0.03438186035477717,
+            "inflation_flag": false
+          },
+          {
+            "name": "first_true_null_raw",
+            "rejections": 98,
+            "n": 2000,
+            "rate": 0.049,
+            "ci95": [
+              0.03995675692495895,
+              0.059392645124689315
+            ],
+            "family_lower99": 0.03438186035477717,
+            "inflation_flag": false
+          }
+        ],
+        "first_mode_power": null
+      },
+      {
+        "scenario": "partial_null_role_intercepts",
+        "failures": 0,
+        "undefined": 0,
+        "endpoints": [
+          {
+            "name": "fwer",
+            "rejections": 105,
+            "n": 2000,
+            "rate": 0.0525,
+            "ci95": [
+              0.04313761808461887,
+              0.06319990248328705
+            ],
+            "family_lower99": 0.03733480704556307,
+            "inflation_flag": false
+          },
+          {
+            "name": "first_true_null_raw",
+            "rejections": 105,
+            "n": 2000,
+            "rate": 0.0525,
+            "ci95": [
+              0.04313761808461887,
+              0.06319990248328705
+            ],
+            "family_lower99": 0.03733480704556307,
+            "inflation_flag": false
+          }
+        ],
+        "first_mode_power": null
+      },
+      {
+        "scenario": "partial_null_x_wide",
+        "failures": 0,
+        "undefined": 0,
+        "endpoints": [
+          {
+            "name": "fwer",
+            "rejections": 102,
+            "n": 2000,
+            "rate": 0.051,
+            "ci95": [
+              0.041772838490720415,
+              0.061569753431508376
+            ],
+            "family_lower99": 0.0360666309028758,
+            "inflation_flag": false
+          },
+          {
+            "name": "first_true_null_raw",
+            "rejections": 102,
+            "n": 2000,
+            "rate": 0.051,
+            "ci95": [
+              0.041772838490720415,
+              0.061569753431508376
+            ],
+            "family_lower99": 0.0360666309028758,
+            "inflation_flag": false
+          }
+        ],
+        "first_mode_power": null
+      },
+      {
+        "scenario": "partial_null_y_wide_three_roles",
+        "failures": 0,
+        "undefined": 0,
+        "endpoints": [
+          {
+            "name": "fwer",
+            "rejections": 128,
+            "n": 2000,
+            "rate": 0.064,
+            "ci95": [
+              0.0536689876668072,
+              0.07563048087688594
+            ],
+            "family_lower99": 0.047172687772073826,
+            "inflation_flag": false
+          },
+          {
+            "name": "first_true_null_raw",
+            "rejections": 128,
+            "n": 2000,
+            "rate": 0.064,
+            "ci95": [
+              0.0536689876668072,
+              0.07563048087688594
+            ],
+            "family_lower99": 0.047172687772073826,
+            "inflation_flag": false
+          }
+        ],
+        "first_mode_power": null
+      },
+      {
+        "scenario": "partial_rank_one",
+        "failures": 0,
+        "undefined": 0,
+        "endpoints": [
+          {
+            "name": "fwer",
+            "rejections": 101,
+            "n": 2000,
+            "rate": 0.0505,
+            "ci95": [
+              0.04131842248133459,
+              0.06102586662800562
+            ],
+            "family_lower99": 0.03564476914113037,
+            "inflation_flag": false
+          },
+          {
+            "name": "first_true_null_raw",
+            "rejections": 101,
+            "n": 2000,
+            "rate": 0.0505,
+            "ci95": [
+              0.04131842248133459,
+              0.06102586662800562
+            ],
+            "family_lower99": 0.03564476914113037,
+            "inflation_flag": false
+          }
+        ],
+        "first_mode_power": 0.9915
+      },
+      {
+        "scenario": "partial_rank_two_three_roles",
+        "failures": 0,
+        "undefined": 0,
+        "endpoints": [
+          {
+            "name": "fwer",
+            "rejections": 88,
+            "n": 2000,
+            "rate": 0.044,
+            "ci95": [
+              0.035436244646758965,
+              0.053930461697658826
+            ],
+            "family_lower99": 0.030203226901219432,
+            "inflation_flag": false
+          },
+          {
+            "name": "first_true_null_raw",
+            "rejections": 88,
+            "n": 2000,
+            "rate": 0.044,
+            "ci95": [
+              0.035436244646758965,
+              0.053930461697658826
+            ],
+            "family_lower99": 0.030203226901219432,
+            "inflation_flag": false
+          }
+        ],
+        "first_mode_power": 1.0
+      },
+      {
+        "scenario": "partial_pca_null",
+        "failures": 0,
+        "undefined": 0,
+        "endpoints": [
+          {
+            "name": "fwer",
+            "rejections": 114,
+            "n": 2000,
+            "rate": 0.057,
+            "ci95": [
+              0.04724496680126704,
+              0.06807750437936283
+            ],
+            "family_lower99": 0.041161350146755774,
+            "inflation_flag": false
+          },
+          {
+            "name": "first_true_null_raw",
+            "rejections": 114,
+            "n": 2000,
+            "rate": 0.057,
+            "ci95": [
+              0.04724496680126704,
+              0.06807750437936283
+            ],
+            "family_lower99": 0.041161350146755774,
+            "inflation_flag": false
+          }
+        ],
+        "first_mode_power": null
+      }
+    ],
+    "limitations": "Two 6.4% estimates have unadjusted 95% intervals [5.37%,7.56%], but simultaneous lower bound 4.72% does not flag inflation under frozen rule. Passing this screen does not establish universal FWER control."
+  },
+  "validation": {
+    "make_targets": [
+      "thd_cca_unit",
+      "thd_pls_calibration",
+      "3dCCA"
+    ],
+    "cmake_targets": [
+      "thd_cca_unit",
+      "thd_pls_calibration",
+      "3dCCA"
+    ],
+    "cmake_tests_passed": 6,
+    "make_command_audits": [
+      "fit",
+      "inference",
+      "partial",
+      "command"
+    ],
+    "legacy_numerics_both_builds": [
+      "11 unrestricted inference scenarios",
+      "22 fixed tail-whitening regressions",
+      "12 common-nuisance partial scenarios"
+    ],
+    "allocation": "Failure injection at every local ordinary/cluster fit and cluster test allocation, plus score workspace; local allocation counts return to zero",
+    "sanitizers": "Instrumented thd_cca and thd_linalg unit suite passes ASan/UBSan; existing numeric backend linked without instrumentation; LeakSanitizer unavailable",
+    "linux": "not run"
+  },
+  "builds": {
+    "make": {
+      "driver": "/Users/molfesepj/Documents/Programming/afni/src/pmolfese/tests/bin/thd_pls_calibration",
+      "driver_sha256": "d6a8df9b4e5865f6735c2690f92c1ac61832aac8c3800830b886337f8d2c5104",
+      "max_statistic_error": 8.79296635503124e-14,
+      "exact_fixtures": [
+        {
+          "name": "full-equal",
+          "arrangements": 24,
+          "max_statistic_error": 6.661338147750939e-15
+        },
+        {
+          "name": "full-x-wide",
+          "arrangements": 24,
+          "max_statistic_error": 6.217248937900877e-14
+        },
+        {
+          "name": "full-y-wide",
+          "arrangements": 24,
+          "max_statistic_error": 4.3520742565306136e-14
+        },
+        {
+          "name": "full-three-roles",
+          "arrangements": 24,
+          "max_statistic_error": 2.6645352591003757e-15
+        },
+        {
+          "name": "partial-role-intercepts",
+          "arrangements": 24,
+          "max_statistic_error": 5.329070518200751e-15
+        },
+        {
+          "name": "partial-x-wide",
+          "arrangements": 24,
+          "max_statistic_error": 8.348877145181177e-14
+        },
+        {
+          "name": "partial-y-wide",
+          "arrangements": 24,
+          "max_statistic_error": 8.79296635503124e-14
+        },
+        {
+          "name": "partial-three-roles",
+          "arrangements": 24,
+          "max_statistic_error": 5.10702591327572e-15
+        },
+        {
+          "name": "partial-pca",
+          "arrangements": 24,
+          "max_statistic_error": 5.995204332975845e-14
+        },
+        {
+          "name": "partial-deficient",
+          "arrangements": 24,
+          "max_statistic_error": 7.771561172376096e-14
+        },
+        {
+          "name": "partial-alternate-selection",
+          "arrangements": 24,
+          "max_statistic_error": 2.886579864025407e-14
+        },
+        {
+          "name": "full-three-modes",
+          "arrangements": 24,
+          "max_statistic_error": 6.439293542825908e-15
+        },
+        {
+          "name": "partial-three-modes",
+          "arrangements": 24,
+          "max_statistic_error": 3.197442310920451e-14
+        },
+        {
+          "name": "full-independent",
+          "arrangements": 24,
+          "max_statistic_error": 7.771561172376096e-15
+        }
+      ],
+      "calibration_config": {
+        "protocol": {
+          "protocol": "m8d_equal_clusters_calibration_v1",
+          "frozen_date": "2026-12-06",
+          "seed": 2026120611,
+          "datasets_per_scenario": 2000,
+          "random_draws": 1999,
+          "alpha": 0.05,
+          "diagnostic_family": 24,
+          "family_error": 0.01,
+          "acceptance": "Zero failed fits and zero undefined families in every scenario; flag inflation if the one-sided exact binomial lower bound at 1-0.01/24 exceeds 0.05 for either true-null closed-family FWER or first true-null raw rejection. No seeds, budgets, tolerances, scenarios or endpoints may be changed after inspection. Power is descriptive only.",
+          "row_order": "cluster-major, fixed member role within cluster",
+          "role_covariance": "Sigma=diag(s) R diag(s), s=linspace(1,2,m), R[i,j]=0.6**abs(i-j); same Sigma across all clusters and both blocks",
+          "errors": "Independent standard Gaussian latent X and Y arrays [G,m,p/q], or independent standardized t5 latent entries for the ordinary t5 null; impose listed cross-block correlations on the matching latent feature columns, then apply Cholesky(Sigma) along member roles",
+          "feature_transforms": "X right-multiplied by triu(I+0.2*ones); Y by triu(I+0.15*ones), separately at their declared feature dimensions",
+          "nuisance": "C=[ones, linear trend, quadratic trend] truncated to nc; trend=linspace(-1,1,G). D=C kron I_m. Add fixed role-specific nuisance coefficients 4*arange(1,nc*m*p+1).reshape(nc*m,p)/(nc*m*p) to X and the analogous reversed feature order to Y. X intercept +2 and Y intercept -3. No random or data-adaptive nuisance design/coefficients.",
+          "selection": "nc=1 uses deterministic default; nc=2 drops clusters [0,G-1]; nc=3 drops [0,G//2,G-1]. These choices are fixed before seeing data.",
+          "precision": "X/Y cast to float32 after generation; C remains double. Production fitter chooses ranks/PCA once per dataset. No tuning.",
+          "permutation_seed": "SeedSequence([seed,scenario_id,dataset_id,1]).generate_state(1)[0] modulo 2147483647; production THD_permute whole-cluster draws plus identity",
+          "data_seed": "numpy default_rng(SeedSequence([seed,scenario_id,dataset_id]))",
+          "comparisons": "Run all scenarios in Make/GCC and CMake/Clang; identical datasets/seeds are compiler confirmation, not independent simulation replication. Compare every p-vector and mode/test flag exactly.",
+          "scenarios": [
+            {
+              "name": "full_null_equal",
+              "g": 30,
+              "m": 2,
+              "p": 3,
+              "q": 3,
+              "nc": 0,
+              "rho": []
+            },
+            {
+              "name": "full_null_x_wide",
+              "g": 30,
+              "m": 2,
+              "p": 5,
+              "q": 3,
+              "nc": 0,
+              "rho": []
+            },
+            {
+              "name": "full_null_y_wide_three_roles",
+              "g": 24,
+              "m": 3,
+              "p": 3,
+              "q": 5,
+              "nc": 0,
+              "rho": []
+            },
+            {
+              "name": "full_rank_one",
+              "g": 30,
+              "m": 2,
+              "p": 5,
+              "q": 3,
+              "nc": 0,
+              "rho": [
+                0.8
+              ]
+            },
+            {
+              "name": "full_rank_two_three_roles",
+              "g": 24,
+              "m": 3,
+              "p": 5,
+              "q": 3,
+              "nc": 0,
+              "rho": [
+                0.85,
+                0.6
+              ]
+            },
+            {
+              "name": "full_t5_null",
+              "g": 30,
+              "m": 2,
+              "p": 5,
+              "q": 3,
+              "nc": 0,
+              "rho": [],
+              "distribution": "t5"
+            },
+            {
+              "name": "partial_null_role_intercepts",
+              "g": 30,
+              "m": 2,
+              "p": 3,
+              "q": 3,
+              "nc": 1,
+              "rho": []
+            },
+            {
+              "name": "partial_null_x_wide",
+              "g": 30,
+              "m": 2,
+              "p": 5,
+              "q": 3,
+              "nc": 2,
+              "rho": []
+            },
+            {
+              "name": "partial_null_y_wide_three_roles",
+              "g": 24,
+              "m": 3,
+              "p": 3,
+              "q": 5,
+              "nc": 3,
+              "rho": []
+            },
+            {
+              "name": "partial_rank_one",
+              "g": 30,
+              "m": 2,
+              "p": 5,
+              "q": 3,
+              "nc": 2,
+              "rho": [
+                0.8
+              ]
+            },
+            {
+              "name": "partial_rank_two_three_roles",
+              "g": 24,
+              "m": 3,
+              "p": 5,
+              "q": 3,
+              "nc": 3,
+              "rho": [
+                0.85,
+                0.6
+              ]
+            },
+            {
+              "name": "partial_pca_null",
+              "g": 30,
+              "m": 2,
+              "p": 10,
+              "q": 8,
+              "nc": 2,
+              "rho": [],
+              "px": 5,
+              "py": 3
+            }
+          ]
+        },
+        "protocol_sha256": "f3092e18ca2fbc7c4898c0344c84bc0f4a2d7d123b319bd04b0d6af39541f8e1",
+        "driver": "/Users/molfesepj/Documents/Programming/afni/src/pmolfese/tests/bin/thd_pls_calibration",
+        "driver_sha256": "d6a8df9b4e5865f6735c2690f92c1ac61832aac8c3800830b886337f8d2c5104",
+        "script_sha256": "a037382145a41dee874fd85f3d141a2e8084efe3168d01ac1f224f4c9846dec6",
+        "adapter_sha256": "c6d40b70a80bd75fe9b01fb0f5610f60dfcc6a2a0cb742a5f09911be01669658",
+        "datasets_per_scenario": 2000,
+        "random_draws": 1999,
+        "smoke": false,
+        "workers": 4,
+        "numpy": "2.5.5"
+      },
+      "local_evidence": {
+        "/tmp/cca-m8d-calibration-make/config.json": "fbde353513cccbc9b681403b4a8b81c59af7d730f197724ab7ac6b6d889e29c6",
+        "/tmp/cca-m8d-calibration-make/report.json": "f6c6044292f095fe093064ac564ea0dfacd94ead6fff32f1961b714c54bff1da",
+        "/tmp/cca-m8d-calibration-make/datasets.jsonl": "de0d33ab6f0b076bfea3732c07348289829a61c57880dec1a28efb99c4071031"
+      }
+    },
+    "cmake": {
+      "driver": "/Users/molfesepj/Documents/Programming/afni/build/macos-arm64/src/pmolfese/tests/bin/thd_pls_calibration",
+      "driver_sha256": "3301c6a6881c62c1afd96292b70128620eb7e816f38321890140b35855ca9bbd",
+      "max_statistic_error": 8.482103908136196e-14,
+      "exact_fixtures": [
+        {
+          "name": "full-equal",
+          "arrangements": 24,
+          "max_statistic_error": 6.661338147750939e-15
+        },
+        {
+          "name": "full-x-wide",
+          "arrangements": 24,
+          "max_statistic_error": 6.217248937900877e-14
+        },
+        {
+          "name": "full-y-wide",
+          "arrangements": 24,
+          "max_statistic_error": 4.3520742565306136e-14
+        },
+        {
+          "name": "full-three-roles",
+          "arrangements": 24,
+          "max_statistic_error": 2.6645352591003757e-15
+        },
+        {
+          "name": "partial-role-intercepts",
+          "arrangements": 24,
+          "max_statistic_error": 7.549516567451064e-15
+        },
+        {
+          "name": "partial-x-wide",
+          "arrangements": 24,
+          "max_statistic_error": 8.482103908136196e-14
+        },
+        {
+          "name": "partial-y-wide",
+          "arrangements": 24,
+          "max_statistic_error": 4.440892098500626e-14
+        },
+        {
+          "name": "partial-three-roles",
+          "arrangements": 24,
+          "max_statistic_error": 3.9968028886505635e-15
+        },
+        {
+          "name": "partial-pca",
+          "arrangements": 24,
+          "max_statistic_error": 4.4853010194856324e-14
+        },
+        {
+          "name": "partial-deficient",
+          "arrangements": 24,
+          "max_statistic_error": 5.81756864903582e-14
+        },
+        {
+          "name": "partial-alternate-selection",
+          "arrangements": 24,
+          "max_statistic_error": 2.220446049250313e-14
+        },
+        {
+          "name": "full-three-modes",
+          "arrangements": 24,
+          "max_statistic_error": 5.773159728050814e-15
+        },
+        {
+          "name": "partial-three-modes",
+          "arrangements": 24,
+          "max_statistic_error": 2.220446049250313e-14
+        },
+        {
+          "name": "full-independent",
+          "arrangements": 24,
+          "max_statistic_error": 6.439293542825908e-15
+        }
+      ],
+      "calibration_config": {
+        "protocol": {
+          "protocol": "m8d_equal_clusters_calibration_v1",
+          "frozen_date": "2026-12-06",
+          "seed": 2026120611,
+          "datasets_per_scenario": 2000,
+          "random_draws": 1999,
+          "alpha": 0.05,
+          "diagnostic_family": 24,
+          "family_error": 0.01,
+          "acceptance": "Zero failed fits and zero undefined families in every scenario; flag inflation if the one-sided exact binomial lower bound at 1-0.01/24 exceeds 0.05 for either true-null closed-family FWER or first true-null raw rejection. No seeds, budgets, tolerances, scenarios or endpoints may be changed after inspection. Power is descriptive only.",
+          "row_order": "cluster-major, fixed member role within cluster",
+          "role_covariance": "Sigma=diag(s) R diag(s), s=linspace(1,2,m), R[i,j]=0.6**abs(i-j); same Sigma across all clusters and both blocks",
+          "errors": "Independent standard Gaussian latent X and Y arrays [G,m,p/q], or independent standardized t5 latent entries for the ordinary t5 null; impose listed cross-block correlations on the matching latent feature columns, then apply Cholesky(Sigma) along member roles",
+          "feature_transforms": "X right-multiplied by triu(I+0.2*ones); Y by triu(I+0.15*ones), separately at their declared feature dimensions",
+          "nuisance": "C=[ones, linear trend, quadratic trend] truncated to nc; trend=linspace(-1,1,G). D=C kron I_m. Add fixed role-specific nuisance coefficients 4*arange(1,nc*m*p+1).reshape(nc*m,p)/(nc*m*p) to X and the analogous reversed feature order to Y. X intercept +2 and Y intercept -3. No random or data-adaptive nuisance design/coefficients.",
+          "selection": "nc=1 uses deterministic default; nc=2 drops clusters [0,G-1]; nc=3 drops [0,G//2,G-1]. These choices are fixed before seeing data.",
+          "precision": "X/Y cast to float32 after generation; C remains double. Production fitter chooses ranks/PCA once per dataset. No tuning.",
+          "permutation_seed": "SeedSequence([seed,scenario_id,dataset_id,1]).generate_state(1)[0] modulo 2147483647; production THD_permute whole-cluster draws plus identity",
+          "data_seed": "numpy default_rng(SeedSequence([seed,scenario_id,dataset_id]))",
+          "comparisons": "Run all scenarios in Make/GCC and CMake/Clang; identical datasets/seeds are compiler confirmation, not independent simulation replication. Compare every p-vector and mode/test flag exactly.",
+          "scenarios": [
+            {
+              "name": "full_null_equal",
+              "g": 30,
+              "m": 2,
+              "p": 3,
+              "q": 3,
+              "nc": 0,
+              "rho": []
+            },
+            {
+              "name": "full_null_x_wide",
+              "g": 30,
+              "m": 2,
+              "p": 5,
+              "q": 3,
+              "nc": 0,
+              "rho": []
+            },
+            {
+              "name": "full_null_y_wide_three_roles",
+              "g": 24,
+              "m": 3,
+              "p": 3,
+              "q": 5,
+              "nc": 0,
+              "rho": []
+            },
+            {
+              "name": "full_rank_one",
+              "g": 30,
+              "m": 2,
+              "p": 5,
+              "q": 3,
+              "nc": 0,
+              "rho": [
+                0.8
+              ]
+            },
+            {
+              "name": "full_rank_two_three_roles",
+              "g": 24,
+              "m": 3,
+              "p": 5,
+              "q": 3,
+              "nc": 0,
+              "rho": [
+                0.85,
+                0.6
+              ]
+            },
+            {
+              "name": "full_t5_null",
+              "g": 30,
+              "m": 2,
+              "p": 5,
+              "q": 3,
+              "nc": 0,
+              "rho": [],
+              "distribution": "t5"
+            },
+            {
+              "name": "partial_null_role_intercepts",
+              "g": 30,
+              "m": 2,
+              "p": 3,
+              "q": 3,
+              "nc": 1,
+              "rho": []
+            },
+            {
+              "name": "partial_null_x_wide",
+              "g": 30,
+              "m": 2,
+              "p": 5,
+              "q": 3,
+              "nc": 2,
+              "rho": []
+            },
+            {
+              "name": "partial_null_y_wide_three_roles",
+              "g": 24,
+              "m": 3,
+              "p": 3,
+              "q": 5,
+              "nc": 3,
+              "rho": []
+            },
+            {
+              "name": "partial_rank_one",
+              "g": 30,
+              "m": 2,
+              "p": 5,
+              "q": 3,
+              "nc": 2,
+              "rho": [
+                0.8
+              ]
+            },
+            {
+              "name": "partial_rank_two_three_roles",
+              "g": 24,
+              "m": 3,
+              "p": 5,
+              "q": 3,
+              "nc": 3,
+              "rho": [
+                0.85,
+                0.6
+              ]
+            },
+            {
+              "name": "partial_pca_null",
+              "g": 30,
+              "m": 2,
+              "p": 10,
+              "q": 8,
+              "nc": 2,
+              "rho": [],
+              "px": 5,
+              "py": 3
+            }
+          ]
+        },
+        "protocol_sha256": "f3092e18ca2fbc7c4898c0344c84bc0f4a2d7d123b319bd04b0d6af39541f8e1",
+        "driver": "/Users/molfesepj/Documents/Programming/afni/build/macos-arm64/src/pmolfese/tests/bin/thd_pls_calibration",
+        "driver_sha256": "3301c6a6881c62c1afd96292b70128620eb7e816f38321890140b35855ca9bbd",
+        "script_sha256": "a037382145a41dee874fd85f3d141a2e8084efe3168d01ac1f224f4c9846dec6",
+        "adapter_sha256": "c6d40b70a80bd75fe9b01fb0f5610f60dfcc6a2a0cb742a5f09911be01669658",
+        "datasets_per_scenario": 2000,
+        "random_draws": 1999,
+        "smoke": false,
+        "workers": 4,
+        "numpy": "2.5.5"
+      },
+      "local_evidence": {
+        "/tmp/cca-m8d-calibration-cmake/config.json": "055174828664cd82557b1c6059e8114c38fe10db29bbb1c345bd62ea45a25d96",
+        "/tmp/cca-m8d-calibration-cmake/report.json": "83642bccd1819a55033b7207e6f85f403100245465641eac988b75761a50c9f9",
+        "/tmp/cca-m8d-calibration-cmake/datasets.jsonl": "a6d6cd683504909f0a6415e129b34a09ebae0802ec7a95bec6930a902b1f6fbb"
+      }
+    }
+  },
+  "local_artifact_sha256": {
+    "/tmp/cca-m8d-build-make.log": "1a241553b9b0c61ce28226e7572509da76cd3a9a1e664c3f23244959764ca7d3",
+    "/tmp/cca-m8d-build-cmake.log": "b88456da2a2d8627cdac08e0dd4faacbb64dfdd0abdce79c402675f68cc1ba91",
+    "/tmp/cca-m8d-ctest.log": "b304d99c6f4a686342b296ebb21327f7a01e394c9df1da7f4b683d10f8bdd004",
+    "/tmp/cca-m8d-asan.log": "096803dfe2b4330588d97dc75d2e74571c0e33a8768c406d492e96e936bf7c87",
+    "/tmp/cca-m8d-exact-make.json": "783822dd06e9d05261fa9928098516d601263d7b71cce39d678bc5780f6bbc10",
+    "/tmp/cca-m8d-exact-cmake.json": "7c50778005a8bd2aa9ef8d04e9c76305bbe182c2e88b360615dab3d9e876beb3",
+    "/tmp/cca-m8d-reference-verified/matlab.json": "9878c5ab8279bf3a6b6f2ba9c1c635ad8a4ff444bf55f5a22d81dd1cd65e0341",
+    "/tmp/cca-m8d-policies.json": "f3c525ad5cc00be2bcf0402d05374af214a74ffc64a4d2a3e742817241be0a24",
+    "/tmp/cca-m8d-legacy-inference-make.log": "7d76f92206933f5a78a6e40870d07e237bac40aae0a28c229a7ade3e267167a6",
+    "/tmp/cca-m8d-legacy-inference-cmake.log": "7d76f92206933f5a78a6e40870d07e237bac40aae0a28c229a7ade3e267167a6",
+    "/tmp/cca-m8d-legacy-partial-make.log": "ca0ddbd2f0d290fc7239d3d87c63ab7de97ba0beb3aba7db32531818bd206b54",
+    "/tmp/cca-m8d-legacy-partial-cmake.log": "ca0ddbd2f0d290fc7239d3d87c63ab7de97ba0beb3aba7db32531818bd206b54",
+    "/tmp/cca-m8d-cli-make-fit.log": "993f17b306b112d0dd64b49d2a38572913a2d2fb8571dfb8cdd2cd35a25d0044",
+    "/tmp/cca-m8d-cli-make-inference.log": "0584220b9eff76e2e4fa48724c5f054ebfb4302691720fa9bcfd51f532d0c774",
+    "/tmp/cca-m8d-cli-make-partial.log": "02f5a6795c1d2d13f8012d330c0cec70943740192ae378b6aa30eafe762c77e2",
+    "/tmp/cca-m8d-cli-make-command.log": "7e26ca19d25609468d2cf69cd5b422e96cb9a052606ccdcc49c528229d184bfc"
+  }
+}
