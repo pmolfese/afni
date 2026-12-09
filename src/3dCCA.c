@@ -24,6 +24,7 @@ static char *options[] = {"-help",
                           "-cca_pca_x",
                           "-cca_pca_y",
                           "-nuisance",
+                          "-nuisance_x", "-nuisance_y",
                           "-eval_unit", "-eval_fold", "-eval_order", "-eval_fixed",
                           "-eval_modes", "-eval_load", "-ridge_plan", "-ridge_load",
                           "-cluster", "-cluster_order", "-member_role", "-role_order", "-row_id",
@@ -139,16 +140,48 @@ static void help(void)
        "    basis (including across numerical builds) is rejected, not silently reused.\n"
        "    Even constant-only nuisance columns select this residual-coordinate test.\n"
        "    Independent Gaussian errors support exchangeability in this rotated basis;\n"
-       "    arbitrary non-Gaussian errors need not. No family/repeated-row blocks,\n"
-       "    separate nuisance designs or CCA bootstrap intervals. Held-out projection\n"
+       "    arbitrary non-Gaussian errors need not. No family/repeated-row blocks\n"
+       "    or CCA bootstrap intervals. Held-out projection\n"
        "    uses the separate -eval_* path, with training-only nuisance transforms.\n"
+       "\n"
+       "  -nuisance_x COL1,COL2,... / -nuisance_y COL1,COL2,... ~2~\n"
+       "    C1 descriptive part/bipartial CCA: adjust imaging X and behavior Y with\n"
+       "    separate numeric designs. Either option selects this path; an omitted\n"
+       "    side has only an intercept. Each supplied design also includes an\n"
+       "    intercept. Constants/duplicates consume only their effective rank.\n"
+       "    Do not combine with -nuisance. Require one Group, one Condition and one\n"
+       "    independent row per subject. Cluster, -eval_* and ridge combinations\n"
+       "    are not supported. -permute_test is DISABLED pending validation and\n"
+       "    calibration, even when the two supplied designs are identical.\n"
+       "    Fit each residual space separately (dx/dy >= 2), with PCA after nuisance\n"
+       "    removal; solve using Ux' Qx' Qy Uy. Never pair, pad or truncate residual\n"
+       "    rows to equalize dimensions. Scores return to original input-row order.\n"
+       "    Score Grams are dx*I and dy*I; XX/YY covariance denominators are dx/dy,\n"
+       "    and XY uses sqrt(dx*dy). Loadings correlate each residualized feature\n"
+       "    with its own scores. Explained features have zero weights/NaN loadings.\n"
+       "    Standard .cca* maps/tables are written; JSON records both nuisance\n"
+       "    ranks, dimensions, columns, union dimension and separate denominators.\n"
+       "    The structural unit-root lower bound uses max(0,retained_x+retained_y\n"
+       "    -rank([Qx,Qy])), not the smaller residual dimension.\n"
+       "    These are in-sample transforms, not held-out projection parameters.\n"
+       "    Optional -permute/-permute_exact with -permute_save writes DESCRIPTIVE\n"
+       "    candidate mappings of X residual coordinates, keeping Y fixed. No null\n"
+       "    statistics or p-values are calculated. -permute_load verifies the new\n"
+       "    3dCCA_SEPARATE_RESIDUAL v1 stream against both designs, full bases, row/\n"
+       "    feature identities, ranks, PCA and tolerances. Old subject/common/cluster\n"
+       "    streams are incompatible. A changed basis across builds rejects replay.\n"
+       "    Image/behavior contents are not checksummed. Replay verifies mapping\n"
+       "    provenance, not an archived fit or permission to perform inference.\n"
+       "    Example: 3dCCA -behav Memory,RT -nuisance_x Age,Motion -nuisance_y Age \\\n"
+       "      -mask mask.nii.gz -dataTableFile subjects.txt -prefix separate.nii.gz\n"
        "\n"
        "  -rank_tol TOL (CCA meaning) ~2~\n"
        "    Default 1e-10. Retain singular values > TOL times the largest value in\n"
        "    EACH centered block. Zero-rank blocks fail. Constant features remain in\n"
        "    the output with zero weights and undefined structure loadings. CCA does\n"
        "    not accept -normalization; sample covariance uses denominator nrows-1\n"
-       "    without nuisance, or residual dimension d with -nuisance.\n"
+       "    without nuisance, residual dimension d with -nuisance, or separate\n"
+       "    dx/dy denominators with -nuisance_x/-nuisance_y as described above.\n"
        "\n"
        "  Degeneracy and interpretation ~2~\n"
        "    Retain min(rank_X,rank_Y) canonical pairs, even at zero correlation.\n"
@@ -418,8 +451,9 @@ static void help(void)
        "rows. It is bound to the nuisance design and residual basis; do not reuse the\n"
        "subject-row stream from Example 2. Independent Gaussian errors support this\n"
        "rotated-basis inference; arbitrary non-Gaussian errors need not. Separate\n"
-       "nuisance designs for X and Y and general repeated-subject inference\n"
-       "remain future work. Held-out common-nuisance evaluation is in Example 5.\n"
+       "nuisance inference and general repeated-subject inference remain future\n"
+       "work. Separate descriptive fits use -nuisance_x/-nuisance_y above.\n"
+       "Held-out common-nuisance evaluation is in Example 5.\n"
        "\n"
        "Implementation version: %s; AFNI: %s\n",
        CCA_VERSION, AFNI_VERSION_LABEL);
@@ -889,6 +923,134 @@ static void cca_residual_text(FILE *fp, int verify, const THD_mva_permutations *
       ERROR_exit(PROGRAM ": trailing/invalid residual-coordinate replay data");
 }
 
+/* Read the bounded C1 generation header only. Full canonical verification is
+   performed after fitting both spaces and regenerating the candidate maps. */
+static void cca_separate_header(FILE *fp, THD_mva_permutations *p)
+{
+   char line[256], magic[32], version[32], axis[32], engine[32], kind[32], draws[32], seed[32], extra;
+   if (!fgets(line,sizeof(line),fp) || !strchr(line,'\n') ||
+       sscanf(line,"%31s %31s %31s %31s %31s %31s %31s %c",
+              magic,version,axis,engine,kind,draws,seed,&extra)!=7 ||
+       strcmp(magic,"3dCCA_SEPARATE_RESIDUAL") || strcmp(version,"1") ||
+       strcmp(axis,"x_residual_y_fixed") || strcmp(engine,THD_MVA_PERM_ENGINE) ||
+       (strcmp(kind,"exact") && strcmp(kind,"auto")))
+      ERROR_exit(PROGRAM ": invalid/unsupported separate nuisance replay header");
+   p->exact_requested = !strcmp(kind,"exact");
+   p->draws = THD_mva_decimal_integer(draws,p->exact_requested ? 0 : 1,"recorded draws");
+   p->seed = THD_mva_decimal_integer(seed,0,"recorded seed");
+   if (p->draws==INT_MAX || (p->exact_requested && (p->draws || p->seed)))
+      ERROR_exit(PROGRAM ": invalid separate nuisance replay counts/seed");
+   rewind(fp);
+}
+
+/* C1 candidate maps have no inference interpretation yet. Bind BOTH designs,
+   bases and feature/row identities to a distinct format; never reinterpret a
+   subject/common/cluster stream. Raw image/behavior contents are not archived.
+   The generator metadata and every regenerated map are verified byte-for-byte. */
+static void cca_separate_text(FILE *fp, int verify, const THD_mva_permutations *p,
+   const THD_cca_separate *fit, float **z, char ***znames, const THD_sampleset *ss,
+   const intvec *vox, char **behav, char **groups, char **conditions)
+{
+   char line[256];
+   int b,i,j;
+   snprintf(line,sizeof(line),"3dCCA_SEPARATE_RESIDUAL 1 x_residual_y_fixed %s %s %d %d\n",
+            THD_MVA_PERM_ENGINE,p->exact_requested ? "exact" : "auto",p->draws,p->seed);
+   THD_mva_permutation_piece(fp,verify,line);
+   snprintf(line,sizeof(line),"basis %s\ninference disabled\ndimensions %d %d %d %d %d %d\nrank_tol %.17g\ngap_tol %.17g\n",
+            THD_CCA_SEPARATE_BASIS,fit->n,fit->x.p,fit->y.p,fit->k,fit->union_dimension,
+            fit->forced,fit->rank_tol,THD_CCA_GAP_TOL);
+   THD_mva_permutation_piece(fp,verify,line);
+   snprintf(line,sizeof(line),"sampling %s %d %lld\ndirection destination_to_source\n",
+            p->is_exact ? "exact" : "monte_carlo",p->nperm,p->group_size);
+   THD_mva_permutation_piece(fp,verify,line);
+   for (i=0;i<fit->x.p;i++) {
+      snprintf(line,sizeof(line),"voxel %d %d\n",i+1,vox->ar[i]);
+      THD_mva_permutation_piece(fp,verify,line);
+   }
+   for (i=0;i<fit->y.p;i++) {
+      THD_mva_permutation_piece(fp,verify,"behavior ");
+      THD_mva_permutation_label(fp,verify,behav[i]);
+      THD_mva_permutation_piece(fp,verify,"\n");
+   }
+   for (i=0;i<fit->n;i++) {
+      snprintf(line,sizeof(line),"row %d %d ",i+1,ss->sample_brick[i]);
+      THD_mva_permutation_piece(fp,verify,line);
+      THD_mva_permutation_label(fp,verify,ss->subject_label[ss->subject[i]]);
+      THD_mva_permutation_piece(fp,verify," ");
+      THD_mva_permutation_label(fp,verify,DSET_HEADNAME(ss->dset[ss->sample_dset[i]]));
+      THD_mva_permutation_piece(fp,verify," ");
+      THD_mva_permutation_label(fp,verify,groups[0]);
+      THD_mva_permutation_piece(fp,verify," ");
+      THD_mva_permutation_label(fp,verify,conditions[0]);
+      THD_mva_permutation_piece(fp,verify,"\n");
+   }
+   for (b=0;b<2;b++) {
+      const THD_cca_separate_block *s = b ? &fit->y : &fit->x;
+      snprintf(line,sizeof(line),"block %s %d %d %d %d %d %d\ncolumns",
+               b ? "y" : "x",s->nz,s->nuisance_rank,s->d,s->rank,s->retained,s->pca);
+      THD_mva_permutation_piece(fp,verify,line);
+      for (j=0;j<s->nz;j++) {
+         THD_mva_permutation_piece(fp,verify," ");
+         THD_mva_permutation_label(fp,verify,znames[b][j]);
+      }
+      THD_mva_permutation_piece(fp,verify,"\n");
+      for (i=0;i<fit->n;i++) {
+         snprintf(line,sizeof(line),"design_row %d",i+1);
+         THD_mva_permutation_piece(fp,verify,line);
+         for (j=0;j<s->nz;j++) {
+            snprintf(line,sizeof(line)," %.9g",z[b][(size_t)i*s->nz+j]);
+            THD_mva_permutation_piece(fp,verify,line);
+         }
+         THD_mva_permutation_piece(fp,verify,"\n");
+         snprintf(line,sizeof(line),"basis_row %d",i+1);
+         THD_mva_permutation_piece(fp,verify,line);
+         for (j=0;j<s->d;j++) {
+            snprintf(line,sizeof(line)," %.17g",s->basis[(size_t)i*s->d+j]);
+            THD_mva_permutation_piece(fp,verify,line);
+         }
+         THD_mva_permutation_piece(fp,verify,"\n");
+      }
+   }
+   for (i=0;i<p->nperm;i++) {
+      snprintf(line,sizeof(line),"map %d",i+1);
+      THD_mva_permutation_piece(fp,verify,line);
+      for (j=0;j<fit->x.d;j++) {
+         snprintf(line,sizeof(line)," %d",p->rows[(size_t)i*fit->x.d+j]+1);
+         THD_mva_permutation_piece(fp,verify,line);
+      }
+      THD_mva_permutation_piece(fp,verify,"\n");
+   }
+   THD_mva_permutation_piece(fp,verify,"end\n");
+   if (verify && (fgetc(fp)!=EOF || ferror(fp)))
+      ERROR_exit(PROGRAM ": trailing/invalid separate nuisance replay data");
+}
+
+/* Write side-specific C1 nuisance provenance. No fitted transform for new
+   observations exists; means/coefficients for held-out prediction are absent. */
+static void cca_separate_json(FILE *fp, const THD_cca_separate *fit, char ***znames)
+{
+   int b,j;
+   fprintf(fp,",\"covariance_denominator_x\":%d,\"covariance_denominator_y\":%d,"
+           "\"covariance_denominator_xy\":%.17g,\"union_dimension\":%d,"
+           "\"inference_status\":\"disabled_pending_validation_and_calibration\","
+           "\"nuisance\":{\"method\":\"separate_space_cca\",\"basis_algorithm\":\"%s\","
+           "\"scores\":\"original_row_residuals\",\"loadings\":\"residual_feature_correlations\","
+           "\"permutation_axis\":\"x_residual_y_fixed\"",
+           fit->x.d,fit->y.d,sqrt((double)fit->x.d*fit->y.d),fit->union_dimension,
+           THD_CCA_SEPARATE_BASIS);
+   for (b=0;b<2;b++) {
+      const THD_cca_separate_block *s=b ? &fit->y : &fit->x;
+      fprintf(fp,",\"%s\":{\"intercept\":true,\"rank_including_intercept\":%d,"
+              "\"residual_dimension\":%d,\"columns\":[",b ? "y" : "x",s->nuisance_rank,s->d);
+      for (j=0;j<s->nz;j++) {
+         if (j) fputc(',',fp);
+         THD_mva_json_string(fp,znames[b][j]);
+      }
+      fputs("]}",fp);
+   }
+   fputc('}',fp);
+}
+
 /* Distinguish nested-hypothesis validity from identifiability of CCA directions.
    A missing predecessor prevents closure even when a later raw test is defined. */
 static void cca_inference_json(FILE *fp, const THD_cca_null *r)
@@ -953,6 +1115,7 @@ static void cca_provenance(FILE *fp, const THD_cca_model *m, const THD_sampleset
                            char **groups, char **conditions, const THD_mva_permutations *perm,
                            const THD_cca_null *test, const THD_cca_partial *partial, char **znames,
                            const THD_cca_rows *cluster, const cca_cluster_options *cluster_opt,
+                           const THD_cca_separate *separate, char ***separate_names,
                            int argc, char **argv)
 {
    int i;
@@ -966,18 +1129,22 @@ static void cca_provenance(FILE *fp, const THD_cca_model *m, const THD_sampleset
               THD_MVA_PERM_ENGINE, perm->nperm, perm->is_exact ? "true" : "false", perm->draws,
               perm->seed, perm->group_size,
               cluster ? (cluster->nc ? "whole residual clusters, fixed roles" : "whole original clusters, fixed roles")
+                      : separate ? "unvalidated X residual coordinates; Y fixed"
                       : partial ? "unrestricted residual coordinates" : "unrestricted independent rows");
+   fprintf(fp,",\"centering\":\"%s\",\"row_weighting\":\"equal\",\"covariance_denominator\":",
+           separate ? "separate_nuisance_residual_spaces" : partial ? "common_nuisance_residual_coordinates" : "pooled");
+   if (separate) fputs("null",fp);
+   else fprintf(fp,"%d",m->df);
    fprintf(fp,
-           ",\"centering\":\"%s\","
-           "\"row_weighting\":\"equal\",\"covariance_denominator\":%d,"
-           "\"n\":%d,\"p\":%d,\"q\":%d,\"components\":%d,"
+           ",\"n\":%d,\"p\":%d,\"q\":%d,\"components\":%d,"
            "\"rank_x\":%d,\"rank_y\":%d,\"retained_x\":%d,\"retained_y\":%d,"
            "\"pca_x_requested\":%d,\"pca_y_requested\":%d,\"forced_unit_correlations\":%d,"
            "\"rank_tol\":%.17g,\"gap_tol\":%.17g,\"program_version\":\"%s\",\"afni_version\":",
-           partial ? "common_nuisance_residual_coordinates" : "pooled", m->df, ss->nsample, m->p,
+           ss->nsample, m->p,
            m->q, m->k, m->rank_x, m->rank_y, m->rx, m->ry, m->pca_x, m->pca_y, m->forced,
-           m->rank_tol, THD_CCA_GAP_TOL, CCA_CLASSICAL_VERSION);
+           m->rank_tol, THD_CCA_GAP_TOL, separate ? "C1" : CCA_CLASSICAL_VERSION);
    THD_mva_json_string(fp, AFNI_VERSION_LABEL);
+   if (separate) cca_separate_json(fp,separate,separate_names);
    if (cluster) cca_cluster_json(fp,cluster,cluster_opt);
    if (partial && !cluster) {
       fprintf(
@@ -1002,9 +1169,11 @@ static void cca_provenance(FILE *fp, const THD_cca_model *m, const THD_sampleset
       fprintf(fp, "%s%d", i ? "," : "", m->flags[i]);
    fputs("],\"flag_meanings\":{\"1\":\"zero correlation\",\"2\":\"tied correlation\"}", fp);
    fputs(",\"x_mean\":", fp);
-   THD_mva_json_doubles(fp, m->xmean, m->p);
+   if (separate) fputs("null",fp);
+   else THD_mva_json_doubles(fp, m->xmean, m->p);
    fputs(",\"y_mean\":", fp);
-   THD_mva_json_doubles(fp, m->ymean, m->q);
+   if (separate) fputs("null",fp);
+   else THD_mva_json_doubles(fp, m->ymean, m->q);
    fputs(",\"x_sd\":", fp);
    THD_mva_json_doubles(fp, m->xsd, m->p);
    fputs(",\"y_sd\":", fp);
@@ -1134,6 +1303,7 @@ static void cca_run(const THD_sampleset *ss, const THD_pls_design *design, const
                     const char *pca_x, const char *pca_y, double tol, char **groups,
                     char **conditions, THD_mva_permutations *perm, int perm_test,
                     const char *perm_save, const char *perm_load, const char *nuisance,
+                    const char *nuisance_x, const char *nuisance_y,
                     const cca_cluster_options *cluster_opt, int argc, char **argv)
 {
    char err[512], *stem, *names[7], *mapnames[4];
@@ -1146,12 +1316,49 @@ static void cca_run(const THD_sampleset *ss, const THD_pls_design *design, const
    THD_cca_rows *cluster = NULL;
    THD_cca_null *test = NULL;
    THD_cca_partial *partial = NULL;
+   THD_cca_separate *separate = NULL;
+   /* Borrowed rendering view ONLY: no common df or reusable projection model.
+      Never pass this view to a numerical fit/project/test/free API. */
+   THD_cca_model separate_view = {0};
+   float *sz[2] = {NULL,NULL};
+   char **snames[2] = {NULL,NULL};
+   int snz[2] = {0,0};
    THD_cca_model *m;
    float *z = NULL;
    char **znames = NULL;
    int nz = 0, px = pca_x ? THD_mva_decimal_integer(pca_x, 1, "-cca_pca_x") : 0;
    int py = pca_y ? THD_mva_decimal_integer(pca_y, 1, "-cca_pca_y") : 0;
-   if (cluster_opt) {
+   if (nuisance_x || nuisance_y) {
+      const char *spec[2] = {nuisance_x,nuisance_y};
+      if (perm_test || cluster_opt || nuisance)
+         ERROR_exit(PROGRAM ": separate nuisance supports descriptive independent-row fitting only");
+      for (i=0;i<2;i++) if (spec[i]) {
+         snames[i] = THD_mva_comma_items(spec[i],&snz[i],i ? "-nuisance_y" : "-nuisance_x");
+         sz[i] = THD_sampleset_numeric_columns(ss,(const char *const *)snames[i],snz[i],err,sizeof(err));
+         if (!sz[i]) ERROR_exit(PROGRAM ": %s",err);
+      }
+      separate = THD_cca_separate_fit(x,y,sz[0],sz[1],ss->nsample,vox->nar,q,snz[0],snz[1],px,py,tol,err,sizeof(err));
+      if (!separate) ERROR_exit(PROGRAM ": %s",err);
+      m = &separate_view;
+      m->n=separate->n; m->p=separate->x.p; m->q=separate->y.p; m->k=separate->k;
+      m->rank_x=separate->x.rank; m->rank_y=separate->y.rank;
+      m->rx=separate->x.retained; m->ry=separate->y.retained;
+      m->pca_x=px; m->pca_y=py; m->forced=separate->forced; m->rank_tol=tol;
+      m->rho=separate->rho; m->flags=separate->flags;
+      m->xsd=separate->x.sd; m->ysd=separate->y.sd;
+      m->xweight=separate->x.weight; m->yweight=separate->y.weight;
+      m->xloading=separate->x.loading; m->yloading=separate->y.loading;
+      if (perm) {
+         THD_mva_permutation_build(perm,design,separate->x.d);
+         if (perm_load) {
+            FILE *input=fopen(perm_load,"rb");
+            if (!input) ERROR_exit(PROGRAM ": cannot reopen separate nuisance replay");
+            cca_separate_text(input,1,perm,separate,sz,snames,ss,vox,behav,groups,conditions);
+            if (fclose(input)) ERROR_exit(PROGRAM ": cannot close separate nuisance replay");
+         }
+         INFO_message(PROGRAM ": candidate X residual maps only; separate nuisance inference is disabled");
+      }
+   } else if (cluster_opt) {
       cluster = cca_cluster_prepare(ss,x,y,vox,behav,q,px,py,tol,cluster_opt);
       m = cluster->fit->model;
       partial = cluster->fit->partial; /* borrowed; cluster owns the fit */
@@ -1203,7 +1410,8 @@ static void cca_run(const THD_sampleset *ss, const THD_pls_design *design, const
    else {
       xs = THD_mva_allocate((size_t)ss->nsample * m->k, sizeof(double));
       ys = THD_mva_allocate((size_t)ss->nsample * m->k, sizeof(double));
-      if (!(partial ? THD_cca_partial_scores(partial, xs, ys, err, sizeof(err))
+      if (!(separate ? THD_cca_separate_scores(separate,xs,ys,err,sizeof(err))
+                    : partial ? THD_cca_partial_scores(partial, xs, ys, err, sizeof(err))
                     : THD_cca_project(m, x, y, m->n, xs, ys, err, sizeof(err))))
          ERROR_exit(PROGRAM ": %s", err);
    }
@@ -1233,6 +1441,8 @@ static void cca_run(const THD_sampleset *ss, const THD_pls_design *design, const
    if (perm_save) {
       FILE *out = THD_mva_new_text(perm_save);
       if (cluster) THD_cca_rows_save(cluster,out);
+      else if (separate)
+         cca_separate_text(out,0,perm,separate,sz,snames,ss,vox,behav,groups,conditions);
       else if (partial)
          cca_residual_text(out, 0, perm, partial, z, znames, ss, groups, conditions);
       else
@@ -1242,7 +1452,7 @@ static void cca_run(const THD_sampleset *ss, const THD_pls_design *design, const
    for (i = 0; i < ntext; i++)
       fp[i] = THD_mva_new_text(names[i]);
    cca_provenance(fp[0], m, ss, design, vox, behav, groups, conditions, perm, test, partial, znames,
-                  cluster, cluster_opt, argc, argv);
+                  cluster, cluster_opt, separate, snames, argc, argv);
    if (cluster) cca_cluster_table(fp[ntext-1],cluster);
    cca_tables(fp, m, ss->nsample, xs, ys);
    if (test)
@@ -1262,6 +1472,7 @@ static void cca_run(const THD_sampleset *ss, const THD_pls_design *design, const
    free(xs);
    free(ys);
    if (cluster) THD_cca_rows_free(cluster);
+   else if (separate) THD_cca_separate_free(separate);
    else if (partial)
       THD_cca_partial_free(partial);
    else
@@ -1270,6 +1481,10 @@ static void cca_run(const THD_sampleset *ss, const THD_pls_design *design, const
    for (i = 0; i < nz; i++)
       free(znames[i]);
    free(znames);
+   for (i=0;i<2;i++) {
+      free(sz[i]);
+      THD_sampleset_free_levels(snames[i],snz[i]);
+   }
 }
 /* Read one bounded whitespace-delimited token. No comments, quoting or ignored
    suffixes: an overlong token or unexpected EOF rejects the complete plan. */
@@ -1512,6 +1727,8 @@ int main(int argc, char **argv)
 {
    char *method = NULL, *mode = NULL, *behavior = NULL, *prefix = NULL, *maskname = NULL;
    char *pca_x = NULL, *pca_y = NULL, *nuisance = NULL, *tolerance = NULL;
+   char *nuisance_x = NULL, *nuisance_y = NULL;
+   int separate = 0;
    char *eval_unit=NULL, *eval_fold=NULL, *eval_order=NULL, *eval_modes=NULL, *eval_load=NULL;
    int eval_fixed=0, evaluation=0;
    char *ridge_plan=NULL,*ridge_load=NULL;
@@ -1601,6 +1818,8 @@ int main(int argc, char **argv)
          dest = &pca_y;
       else if (!strcmp(opt, "-nuisance"))
          dest = &nuisance;
+      else if (!strcmp(opt,"-nuisance_x")) dest = &nuisance_x;
+      else if (!strcmp(opt,"-nuisance_y")) dest = &nuisance_y;
       else if (!strcmp(opt,"-eval_unit")) dest = &eval_unit;
       else if (!strcmp(opt,"-eval_fold")) dest = &eval_fold;
       else if (!strcmp(opt,"-eval_order")) dest = &eval_order;
@@ -1653,6 +1872,14 @@ int main(int argc, char **argv)
    if (!THD_filename_ok(prefix) || strlen(prefix) > THD_MAX_PREFIX - 64)
       ERROR_exit(PROGRAM ": invalid/overlong output prefix");
    evaluation=eval_unit || eval_fold || eval_order || eval_modes || eval_load || eval_fixed || ridge_plan || ridge_load;
+   separate = nuisance_x || nuisance_y;
+   if (separate) {
+      if (nuisance) ERROR_exit(PROGRAM ": -nuisance cannot combine with -nuisance_x/-nuisance_y");
+      if (perm_test) ERROR_exit(PROGRAM ": separate nuisance inference is disabled pending validation and calibration");
+      if (evaluation || cluster.column || cluster.order || cluster.role || cluster.role_order ||
+          cluster.row_id || cluster.nuisance || cluster.drop || cluster.intercepts)
+         ERROR_exit(PROGRAM ": separate nuisance does not support cluster, evaluation or ridge controls");
+   }
    if ((ridge_load && !ridge_plan) || (ridge_plan && eval_load))
       ERROR_exit(PROGRAM ": -ridge_load requires -ridge_plan; -eval_load is only for classical C2 evaluation");
    if (evaluation) {
@@ -1698,7 +1925,7 @@ int main(int argc, char **argv)
                                      err, sizeof(err));
       if (!design)
          ERROR_exit(PROGRAM ": %s", err);
-      if ((nuisance || perm_count || perm_exact || perm_seed || perm_save || perm_load || perm_test) &&
+      if ((nuisance || separate || perm_count || perm_exact || perm_seed || perm_save || perm_load || perm_test) &&
           (ng != 1 || nc != 1 || ss->nsample != ss->nsubject))
          ERROR_exit(
              PROGRAM
@@ -1724,14 +1951,15 @@ int main(int argc, char **argv)
          input = fopen(perm_load, "rb");
          if (!input)
             ERROR_exit(PROGRAM ": cannot open permutation replay %s", perm_load);
-         THD_mva_permutation_header(input, perm, nuisance != NULL);
+         if (separate) cca_separate_header(input,perm);
+         else THD_mva_permutation_header(input, perm, nuisance != NULL);
       }
       if (perm_save && THD_is_file(perm_save))
          ERROR_exit(PROGRAM ": output already exists: %s", perm_save);
-      if (!nuisance && !cluster.column)
+      if (!nuisance && !separate && !cluster.column)
          THD_mva_permutation_build(perm, design, 0);
       if (input) {
-         if (!nuisance)
+         if (!nuisance && !separate)
             THD_mva_permutation_text(input, 1, perm, design, ss, groups, conditions);
          if (fclose(input))
             ERROR_exit(PROGRAM ": cannot close replay input");
@@ -1747,7 +1975,8 @@ int main(int argc, char **argv)
       cca_evaluate_cli(ss,x,y,&vox,behav,q,prefix,pca_x,pca_y,nuisance,tol,
                        eval_unit,eval_fold,eval_order,eval_fixed,eval_modes,eval_load,ridge_plan,ridge_load);
    else cca_run(ss, design, x, y, &vox, behav, q, prefix, pca_x, pca_y, tol, groups, conditions, perm,
-           perm_test, perm_save, perm_load, nuisance, cluster.column ? &cluster : NULL, argc, argv);
+           perm_test, perm_save, perm_load, nuisance, nuisance_x, nuisance_y,
+           cluster.column ? &cluster : NULL, argc, argv);
    free(x);
    free(y);
    free(group);

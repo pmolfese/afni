@@ -1,5 +1,5 @@
-/* Dataset-independent classical, common-nuisance partial and fixed ridge CCA.
-   Extracted from thd_pls; frozen fitting, rank and inference policies are unchanged. */
+/* Dataset-independent classical, common/separate-nuisance and fixed ridge CCA.
+   Extracted from thd_pls; legacy fitting, rank and inference policies are preserved. */
 #include "thd_cca.h"
 #include <limits.h>
 #include <float.h>
@@ -1149,21 +1149,16 @@ cleanup:
    return tail;
 }
 
-/* Evaluate one log-Wilks tail from two observation bases. Permuted unit roots
-   are +infinity, not clipped to a finite statistic or dropped from the null. */
-static int cca_wilks(const CCA_tail *x, const CCA_tail *y, const int *rows, double tol,
-                     double *product, double *statistic, char *err, int nerr)
+/* Evaluate a crossproduct of orthonormal tail bases. n is the original ambient
+   row count used for roundoff, including when separate coordinates are used.
+   Permuted unit roots are +infinity, never clipped or dropped from the null. */
+static int cca_wilks_product(double *product, int rx, int ry, int n, double tol,
+                             double *statistic, char *err, int nerr)
 {
-   int i, a, b;
+   int a;
    THD_svd *s;
-   double value = 0, roundoff = 64 * DBL_EPSILON * x->n;
-   memset(product, 0, (size_t)x->r * y->r * sizeof(double));
-   for (i = 0; i < x->n; i++)
-      for (a = 0; a < x->r; a++)
-         for (b = 0; b < y->r; b++)
-            product[(size_t)a * y->r + b] +=
-                x->u[(size_t)i * x->r + a] * y->u[(size_t)rows[i] * y->r + b];
-   s = THD_svd_prepare(product, x->r, y->r, tol, THD_SVD_CANONICAL, err, nerr);
+   double value = 0, roundoff = 64 * DBL_EPSILON * n;
+   s = THD_svd_prepare(product, rx, ry, tol, THD_SVD_CANONICAL, err, nerr);
    if (!s)
       return 0;
    for (a = 0; a < s->r; a++) {
@@ -1180,6 +1175,20 @@ static int cca_wilks(const CCA_tail *x, const CCA_tail *y, const int *rows, doub
    THD_svd_free(s);
    *statistic = value;
    return 1;
+}
+
+/* Legacy common-row arithmetic and permutation side remain unchanged. */
+static int cca_wilks(const CCA_tail *x, const CCA_tail *y, const int *rows, double tol,
+                     double *product, double *statistic, char *err, int nerr)
+{
+   int i, a, b;
+   memset(product, 0, (size_t)x->r*y->r*sizeof(double));
+   for (i = 0; i < x->n; i++)
+      for (a = 0; a < x->r; a++)
+         for (b = 0; b < y->r; b++)
+            product[(size_t)a*y->r+b] +=
+                x->u[(size_t)i*x->r+a]*y->u[(size_t)rows[i]*y->r+b];
+   return cca_wilks_product(product,x->r,y->r,x->n,tol,statistic,err,nerr);
 }
 
 /* Test the nested CCA hypotheses using PermCCA's completed coefficient spaces.
@@ -1340,6 +1349,55 @@ void THD_cca_partial_free(THD_cca_partial *fit)
    free(fit);
 }
 
+/* Complete an orthonormal nuisance span with Householder reflectors. h[n][r]
+   is caller-owned scratch and is overwritten; return owned Q[n][n-r]. Shared
+   by the legacy common design and C1, preserving the legacy loop order. */
+static double *cca_basis_complement(double *h, int n, int r, char *err, int nerr)
+{
+   int i, j, a, d = n-r;
+   double *basis = cca_array(n, d, sizeof(double));
+   if (!basis) {
+      cca_error(err, nerr, "cannot allocate CCA nuisance complement");
+      return NULL;
+   }
+   /* Store normalized reflectors below each diagonal. Applying them to the
+      unused coordinate axes in reverse order gives the residual columns of Q. */
+   for (j = 0; j < r; j++) {
+      double norm = 0;
+      for (i = j; i < n; i++)
+         norm = hypot(norm, h[(size_t)i * r + j]);
+      if (norm <= 64 * DBL_EPSILON * n) {
+         cca_error(err, nerr, "CCA nuisance basis lost a retained dimension");
+         free(basis);
+         return NULL;
+      }
+      h[(size_t)j * r + j] += copysign(norm, h[(size_t)j * r + j]);
+      norm = 0;
+      for (i = j; i < n; i++)
+         norm = hypot(norm, h[(size_t)i * r + j]);
+      for (i = j; i < n; i++)
+         h[(size_t)i * r + j] /= norm;
+      for (a = j + 1; a < r; a++) {
+         double dot = 0;
+         for (i = j; i < n; i++)
+            dot += h[(size_t)i * r + j] * h[(size_t)i * r + a];
+         for (i = j; i < n; i++)
+            h[(size_t)i * r + a] -= 2 * dot * h[(size_t)i * r + j];
+      }
+   }
+   for (a = 0; a < d; a++)
+      basis[(size_t)(a + r) * d + a] = 1;
+   for (j = r - 1; j >= 0; j--)
+      for (a = 0; a < d; a++) {
+         double dot = 0;
+         for (i = j; i < n; i++)
+            dot += h[(size_t)i * r + j] * basis[(size_t)i * d + a];
+         for (i = j; i < n; i++)
+            basis[(size_t)i * d + a] -= 2 * dot * h[(size_t)i * r + j];
+      }
+   return basis;
+}
+
 /* Build an orthonormal complement of [intercept, retained centered Z].
    Householder QR avoids decomposing a projector with repeated unit eigenvalues. */
 static double *cca_residual_basis(const float *z, int n, int nz, double tol, int *rank, char *err,
@@ -1347,7 +1405,7 @@ static double *cca_residual_basis(const float *z, int n, int nz, double tol, int
 {
    double *scaled = NULL, *h = NULL, *basis = NULL;
    THD_svd *s = NULL;
-   int i, j, a, r, d, ok = 0;
+   int i, j, r, d, ok = 0;
    scaled = cca_array(n, nz, sizeof(double));
    if (!scaled)
       goto allocation_failure;
@@ -1381,48 +1439,15 @@ static double *cca_residual_basis(const float *z, int n, int nz, double tol, int
       goto cleanup;
    }
    h = cca_array(n, r, sizeof(double));
-   basis = cca_array(n, d, sizeof(double));
-   if (!h || !basis)
+   if (!h)
       goto allocation_failure;
    for (i = 0; i < n; i++) {
       h[(size_t)i * r] = 1 / sqrt((double)n);
       for (j = 1; j < r; j++)
          h[(size_t)i * r + j] = s->u[(size_t)i * s->r + j - 1];
    }
-   /* Store normalized reflectors below each diagonal. Applying them to the
-      unused coordinate axes in reverse order gives the residual columns of Q. */
-   for (j = 0; j < r; j++) {
-      double norm = 0;
-      for (i = j; i < n; i++)
-         norm = hypot(norm, h[(size_t)i * r + j]);
-      if (norm <= 64 * DBL_EPSILON * n) {
-         cca_error(err, nerr, "CCA nuisance basis lost a retained dimension");
-         goto cleanup;
-      }
-      h[(size_t)j * r + j] += copysign(norm, h[(size_t)j * r + j]);
-      norm = 0;
-      for (i = j; i < n; i++)
-         norm = hypot(norm, h[(size_t)i * r + j]);
-      for (i = j; i < n; i++)
-         h[(size_t)i * r + j] /= norm;
-      for (a = j + 1; a < r; a++) {
-         double dot = 0;
-         for (i = j; i < n; i++)
-            dot += h[(size_t)i * r + j] * h[(size_t)i * r + a];
-         for (i = j; i < n; i++)
-            h[(size_t)i * r + a] -= 2 * dot * h[(size_t)i * r + j];
-      }
-   }
-   for (a = 0; a < d; a++)
-      basis[(size_t)(a + r) * d + a] = 1;
-   for (j = r - 1; j >= 0; j--)
-      for (a = 0; a < d; a++) {
-         double dot = 0;
-         for (i = j; i < n; i++)
-            dot += h[(size_t)i * r + j] * basis[(size_t)i * d + a];
-         for (i = j; i < n; i++)
-            basis[(size_t)i * d + a] -= 2 * dot * h[(size_t)i * r + j];
-      }
+   basis = cca_basis_complement(h, n, r, err, nerr);
+   if (!basis) goto cleanup;
    *rank = r;
    ok = 1;
    goto cleanup;
@@ -1477,6 +1502,493 @@ static double *cca_residual_coordinates(const float *x, int n, int p, const doub
             out[(size_t)a * p + j] = 0;
    }
    return out;
+}
+
+/* C1 uses the full normalized design rank, including the intercept, whereas
+   the legacy partial path keeps its historical rank calculation unchanged. */
+static double *cca_separate_basis(const float *z, int n, int nz, double tol,
+                                  int *rank, char *err, int nerr)
+{
+   THD_cca_train design_state = {0};
+   THD_svd *s = NULL;
+   double *design = NULL, *h = NULL, *basis = NULL;
+   int i, j;
+   design_state.n = n;
+   design_state.nz = nz;
+   if (nz) {
+      design_state.zmean = cca_array(nz, 1, sizeof(double));
+      design_state.zscale = cca_array(nz, 1, sizeof(double));
+      if (!design_state.zmean || !design_state.zscale) {
+         cca_error(err, nerr, "cannot allocate separate CCA nuisance normalization");
+         goto cleanup;
+      }
+   }
+   design = cca_train_design(&design_state, z, err, nerr);
+   if (!design) goto cleanup;
+   s = THD_svd_prepare(design, n, nz+1, tol, THD_SVD_CANONICAL, err, nerr);
+   if (!s) goto cleanup;
+   *rank = s->rank;
+   if (n-s->rank < 2) {
+      cca_error(err, nerr, "CCA nuisance leaves fewer than two residual dimensions");
+      goto cleanup;
+   }
+   h = cca_array(n, s->rank, sizeof(double));
+   if (!h) {
+      cca_error(err, nerr, "cannot allocate separate CCA nuisance span");
+      goto cleanup;
+   }
+   for (i = 0; i < n; i++)
+      for (j = 0; j < s->rank; j++)
+         h[(size_t)i*s->rank+j] = s->u[(size_t)i*s->r+j];
+   basis = cca_basis_complement(h, n, s->rank, err, nerr);
+cleanup:
+   free(design_state.zmean);
+   free(design_state.zscale);
+   free(design);
+   free(h);
+   THD_svd_free(s);
+   return basis;
+}
+
+/* Free partially or fully built C1 state; no arrays alias the input buffers. */
+void THD_cca_separate_free(THD_cca_separate *fit)
+{
+   int side;
+   if (!fit) return;
+   for (side = 0; side < 2; side++) {
+      THD_cca_separate_block *b = side ? &fit->y : &fit->x;
+      free(b->basis);
+      free(b->coordinates);
+      free(b->sd);
+      free(b->weight);
+      free(b->loading);
+   }
+   free(fit->rho);
+   free(fit->flags);
+   free(fit);
+}
+
+/* Prepare one independent nuisance space and residual PCA. The caller owns
+   returned factors and b's arrays, including partial state after failure. */
+static THD_svd *cca_separate_block_fit(THD_cca_separate_block *b, const float *value,
+                                       const float *z, int n, double tol, char *err, int nerr)
+{
+   THD_svd *s;
+   b->basis = cca_separate_basis(z, n, b->nz, tol, &b->nuisance_rank, err, nerr);
+   if (!b->basis) return NULL;
+   b->d = n-b->nuisance_rank;
+   b->coordinates = cca_residual_coordinates(value, n, b->p, b->basis, b->d, tol, err, nerr);
+   if (!b->coordinates) return NULL;
+   b->sd = cca_array(b->p, 1, sizeof(double));
+   if (!b->sd) {
+      cca_error(err, nerr, "cannot allocate separate CCA residual SDs");
+      return NULL;
+   }
+   s = cca_residual_block(b->coordinates, b->d, b->p, tol, b->sd, err, nerr);
+   if (!s) return NULL;
+   b->rank = s->rank;
+   if (!b->rank) {
+      cca_error(err, nerr, "CCA requires nonzero residual rank in both blocks");
+      THD_svd_free(s);
+      return NULL;
+   }
+   b->retained = cca_retained(s, b->pca, b->rank, err, nerr);
+   if (!b->retained) {
+      THD_svd_free(s);
+      return NULL;
+   }
+   return s;
+}
+
+/* Rank the union itself, rather than squaring its singular values in a Gram
+   matrix. The latter loses the prescribed 1e-10 rank threshold near overlap. */
+static int cca_separate_union(const THD_cca_separate *fit, char *err, int nerr)
+{
+   int i, width = fit->x.d+fit->y.d, rank = 0;
+   double *joined = cca_array(fit->n, width, sizeof(double));
+   THD_svd *s;
+   if (!joined) {
+      cca_error(err, nerr, "cannot allocate separate CCA ambient union");
+      return 0;
+   }
+   for (i = 0; i < fit->n; i++) {
+      memcpy(joined+(size_t)i*width, fit->x.basis+(size_t)i*fit->x.d,
+             (size_t)fit->x.d*sizeof(double));
+      memcpy(joined+(size_t)i*width+fit->x.d, fit->y.basis+(size_t)i*fit->y.d,
+             (size_t)fit->y.d*sizeof(double));
+   }
+   s = THD_svd_prepare(joined, fit->n, width, fit->rank_tol, THD_SVD_CANONICAL, err, nerr);
+   if (s) rank = s->rank;
+   THD_svd_free(s);
+   free(joined);
+   return rank;
+}
+
+/* Lift retained left singular vectors, preserving the two distinct residual
+   spaces. Their original-row inner product is Ux' Qx' Qy Uy. */
+static double *cca_separate_lift(const THD_cca_separate_block *b, const THD_svd *s,
+                                int n, char *err, int nerr)
+{
+   int i, a, j;
+   double *lifted = cca_array(n, b->retained, sizeof(double));
+   if (!lifted) {
+      cca_error(err, nerr, "cannot allocate separate CCA lifted support");
+      return NULL;
+   }
+   for (i = 0; i < n; i++)
+      for (a = 0; a < b->d; a++)
+         for (j = 0; j < b->retained; j++)
+            lifted[(size_t)i*b->retained+j] +=
+               b->basis[(size_t)i*b->d+a]*s->u[(size_t)a*s->r+j];
+   return lifted;
+}
+
+/* Separate-space classical CCA; see the public contract and frozen C1 protocol
+   for the covariance denominators and original-row geometry. */
+THD_cca_separate *THD_cca_separate_fit(const float *x, const float *y,
+   const float *zx, const float *zy, int n, int p, int q, int nzx, int nzy,
+   int px, int py, double tol, char *err, int nerr)
+{
+   THD_cca_separate *fit = NULL;
+   THD_svd *sx = NULL, *sy = NULL, *cross = NULL;
+   double *ux = NULL, *uy = NULL, *product = NULL;
+   int i, j, a, b, k, pivot, side, ok = 0;
+   size_t limit = THD_CCA_TEST_LIMIT/sizeof(double);
+   if (!x || !y || n < 3 || p < 1 || q < 1 || nzx < 0 || nzy < 0 ||
+       nzx == INT_MAX || nzy == INT_MAX || (!!zx != (nzx > 0)) || (!!zy != (nzy > 0)) ||
+       px < 0 || py < 0 || !isfinite(tol) || tol <= 0 || tol >= 1) {
+      cca_error(err, nerr, "invalid separate CCA dimensions, nuisance or controls");
+      return NULL;
+   }
+   /* Bound the union n-by-(dx+dy), input-sized scratch, and thin SVD factors
+      before reading any input. This also bounds integer dimension sums. */
+   if ((size_t)n > limit/(size_t)n/2 || (size_t)n > limit/(size_t)p ||
+       (size_t)n > limit/(size_t)q || (size_t)n > limit/(size_t)(nzx+1) ||
+       (size_t)n > limit/(size_t)(nzy+1)) {
+      cca_error(err, nerr, "excessive separate CCA workspace dimensions");
+      return NULL;
+   }
+   fit = calloc(1, sizeof(*fit));
+   if (!fit) goto allocation_failure;
+   fit->n = n; fit->rank_tol = tol;
+   fit->x.p = p; fit->x.nz = nzx; fit->x.pca = px;
+   fit->y.p = q; fit->y.nz = nzy; fit->y.pca = py;
+   sx = cca_separate_block_fit(&fit->x, x, zx, n, tol, err, nerr);
+   if (!sx) goto cleanup;
+   sy = cca_separate_block_fit(&fit->y, y, zy, n, tol, err, nerr);
+   if (!sy) goto cleanup;
+   fit->union_dimension = cca_separate_union(fit, err, nerr);
+   if (!fit->union_dimension) goto cleanup;
+   fit->forced = fit->x.retained > fit->union_dimension-fit->y.retained ?
+      fit->x.retained-(fit->union_dimension-fit->y.retained) : 0;
+   fit->k = k = fit->x.retained < fit->y.retained ? fit->x.retained : fit->y.retained;
+   ux = cca_separate_lift(&fit->x, sx, n, err, nerr);
+   if (!ux) goto cleanup;
+   uy = cca_separate_lift(&fit->y, sy, n, err, nerr);
+   if (!uy) goto cleanup;
+   product = cca_array(fit->x.retained, fit->y.retained, sizeof(double));
+   fit->rho = cca_array(k, 1, sizeof(double));
+   fit->flags = cca_array(k, 1, sizeof(int));
+   for (side = 0; side < 2; side++) {
+      THD_cca_separate_block *block = side ? &fit->y : &fit->x;
+      block->weight = cca_array(block->p, k, sizeof(double));
+      block->loading = cca_array(block->p, k, sizeof(double));
+      if (!block->weight || !block->loading) goto allocation_failure;
+   }
+   if (!product || !fit->rho || !fit->flags) goto allocation_failure;
+   for (a = 0; a < fit->x.retained; a++)
+      for (b = 0; b < fit->y.retained; b++)
+         for (i = 0; i < n; i++)
+            product[(size_t)a*fit->y.retained+b] +=
+               ux[(size_t)i*fit->x.retained+a]*uy[(size_t)i*fit->y.retained+b];
+   cross = THD_svd_prepare(product, fit->x.retained, fit->y.retained, tol,
+                           THD_SVD_CANONICAL, err, nerr);
+   if (!cross) goto cleanup;
+   for (a = 0; a < k; a++) {
+      if (cross->s[a] > 1+64*DBL_EPSILON*n) {
+         cca_error(err, nerr, "CCA correlation exceeds one beyond roundoff");
+         goto cleanup;
+      }
+      fit->rho[a] = fmin(1, cross->s[a]);
+      if (fit->rho[a] <= tol) fit->flags[a] |= THD_CCA_ZERO;
+      for (b = 0; b < a; b++)
+         if (fabs(fit->rho[a]-fit->rho[b]) <= THD_CCA_GAP_TOL) {
+            fit->flags[a] |= THD_CCA_TIED;
+            fit->flags[b] |= THD_CCA_TIED;
+         }
+   }
+   cca_coefficients(sx, cross->u, fit->x.retained, k, fit->x.sd,
+                    fit->x.weight, fit->x.loading, fit->x.d);
+   cca_coefficients(sy, cross->v, fit->y.retained, k, fit->y.sd,
+                    fit->y.weight, fit->y.loading, fit->y.d);
+   for (a = 0; a < k; a++) {
+      pivot = 0;
+      for (j = 1; j < p; j++)
+         if (fabs(fit->x.weight[(size_t)j*k+a]) > fabs(fit->x.weight[(size_t)pivot*k+a]))
+            pivot = j;
+      if (fit->x.weight[(size_t)pivot*k+a] < 0)
+         for (side = 0; side < 2; side++) {
+            THD_cca_separate_block *block = side ? &fit->y : &fit->x;
+            for (j = 0; j < block->p; j++) {
+               block->weight[(size_t)j*k+a] *= -1;
+               block->loading[(size_t)j*k+a] *= -1;
+            }
+         }
+   }
+   ok = 1;
+   goto cleanup;
+allocation_failure:
+   cca_error(err, nerr, "cannot allocate separate CCA fit arrays");
+cleanup:
+   free(ux); free(uy); free(product);
+   THD_svd_free(sx); THD_svd_free(sy); THD_svd_free(cross);
+   if (!ok) { THD_cca_separate_free(fit); fit = NULL; }
+   return fit;
+}
+
+/* Score through each block's own basis; scratch is private to this call. */
+int THD_cca_separate_scores(const THD_cca_separate *fit, double *xs, double *ys,
+                            char *err, int nerr)
+{
+   int side, i, a, j, k, d;
+   double *reduced;
+   if (!fit || !xs || !ys)
+      return cca_error(err, nerr, "invalid separate CCA score arguments");
+   d = fit->x.d > fit->y.d ? fit->x.d : fit->y.d;
+   reduced = cca_array(d, fit->k, sizeof(double));
+   if (!reduced) return cca_error(err, nerr, "cannot allocate separate CCA score scratch");
+   for (side = 0; side < 2; side++) {
+      const THD_cca_separate_block *b = side ? &fit->y : &fit->x;
+      double *out = side ? ys : xs;
+      memset(reduced, 0, (size_t)d*fit->k*sizeof(double));
+      memset(out, 0, (size_t)fit->n*fit->k*sizeof(double));
+      for (a = 0; a < b->d; a++)
+         for (j = 0; j < b->p; j++)
+            for (k = 0; k < fit->k; k++)
+               reduced[(size_t)a*fit->k+k] += b->coordinates[(size_t)a*b->p+j]*b->weight[(size_t)j*fit->k+k];
+      for (i = 0; i < fit->n; i++)
+         for (a = 0; a < b->d; a++)
+            for (k = 0; k < fit->k; k++)
+               out[(size_t)i*fit->k+k] += b->basis[(size_t)i*b->d+a]*reduced[(size_t)a*fit->k+k];
+   }
+   free(reduced);
+   return 1;
+}
+
+/* Validate C1's distinct X-coordinate stream before numerical work. Lehmer
+   ranks enforce exhaustive uniqueness without sorting or modifying the maps. */
+static int cca_separate_maps(int d, int np, const int *rows, int exact, char *err, int nerr)
+{
+   int i, j, ip, size = 1, ok = 0;
+   int *seen = NULL;
+   unsigned char *used = NULL;
+   if (d < 2 || !rows || np < 1 || (exact != 0 && exact != 1) || (!exact && np < 2) ||
+       (size_t)np > THD_CCA_TEST_LIMIT/sizeof(int)/(size_t)d)
+      return cca_error(err,nerr,"invalid/excessive separate CCA mapping set");
+   if (exact) {
+      for (i = 2; i <= d; i++) {
+         if (size > 100000/i)
+            return cca_error(err,nerr,"exact separate CCA group exceeds 100000 arrangements");
+         size *= i;
+      }
+      if (size != np) return cca_error(err,nerr,"incomplete exact separate CCA group");
+      used = cca_array(size,1,sizeof(unsigned char));
+      if (!used) goto allocation_failure;
+   }
+   seen = cca_array(d,1,sizeof(int));
+   if (!seen) goto allocation_failure;
+   for (ip = 0; ip < np; ip++) {
+      int rank = 0;
+      memset(seen,0,(size_t)d*sizeof(int));
+      for (i = 0; i < d; i++) {
+         int source = rows[(size_t)ip*d+i], smaller = 0;
+         if (source < 0 || source >= d || seen[source] || (!ip && source != i)) {
+            cca_error(err,nerr,"invalid/nonidentity separate CCA map at arrangement %d",ip+1);
+            goto cleanup;
+         }
+         if (exact) {
+            for (j = 0; j < source; j++) if (!seen[j]) smaller++;
+            rank = rank*(d-i)+smaller;
+         }
+         seen[source] = 1;
+      }
+      if (exact) {
+         if (used[rank]) {
+            cca_error(err,nerr,"duplicate exact separate CCA arrangement");
+            goto cleanup;
+         }
+         used[rank] = 1;
+      }
+   }
+   ok = 1;
+   goto cleanup;
+allocation_failure:
+   cca_error(err,nerr,"cannot allocate separate CCA mapping validation");
+cleanup:
+   free(seen); free(used);
+   return ok;
+}
+
+/* Recover retained coefficient coordinates from the immutable fitted weights.
+   Re-decompose the owned coordinates only to recover their PCA support, never
+   reselect it per permutation. cca_complete adds null(A_pca'), not null(scores'). */
+static double *cca_separate_complete(const THD_cca_separate_block *b, int k, double tol,
+                                     char *err, int nerr)
+{
+   THD_svd *s = THD_svd_prepare(b->coordinates,b->d,b->p,tol,THD_SVD_CANONICAL,err,nerr);
+   double *rotation = NULL, *out = NULL;
+   int a, j, c;
+   if (!s) return NULL;
+   if (s->rank != b->rank || cca_retained(s,b->pca,s->rank,err,nerr) != b->retained) {
+      cca_error(err,nerr,"separate CCA retained support changed during inference");
+      goto cleanup;
+   }
+   rotation = cca_array(b->retained,k,sizeof(double));
+   if (!rotation) {
+      cca_error(err,nerr,"cannot allocate separate CCA coefficient recovery");
+      goto cleanup;
+   }
+   for (a = 0; a < b->retained; a++)
+      for (c = 0; c < k; c++) {
+         double dot = 0;
+         for (j = 0; j < b->p; j++) dot += s->v[(size_t)j*s->r+a]*b->weight[(size_t)j*k+c];
+         rotation[(size_t)a*k+c] = dot*s->s[a]/sqrt((double)b->d);
+      }
+   out = cca_complete(s,rotation,b->retained,k,err,nerr);
+cleanup:
+   free(rotation); THD_svd_free(s);
+   return out;
+}
+
+/* Return Qx'Qy*Uy for a fixed orthonormal Y tail. This is a cross-space
+   projection, NOT an orthonormal Y basis: normalizing/whitening it would erase
+   the principal angles between the residual spaces and change the statistic. */
+static double *cca_separate_fixed_tail(const THD_cca_separate *f, const CCA_tail *y,
+                                       char *err, int nerr)
+{
+   double *lift = cca_array(f->n,y->r,sizeof(double));
+   double *out = cca_array(f->x.d,y->r,sizeof(double));
+   int i, a, j;
+   if (!lift || !out) {
+      cca_error(err,nerr,"cannot allocate separate CCA fixed-tail projection");
+      free(lift); free(out);
+      return NULL;
+   }
+   for (i = 0; i < f->n; i++)
+      for (a = 0; a < f->y.d; a++)
+         for (j = 0; j < y->r; j++)
+            lift[(size_t)i*y->r+j] += f->y.basis[(size_t)i*f->y.d+a]*y->u[(size_t)a*y->r+j];
+   for (a = 0; a < f->x.d; a++)
+      for (i = 0; i < f->n; i++)
+         for (j = 0; j < y->r; j++)
+            out[(size_t)a*y->r+j] += f->x.basis[(size_t)i*f->x.d+a]*lift[(size_t)i*y->r+j];
+   free(lift);
+   return out;
+}
+
+/* Candidate C1 sequential tests using separate spaces, with the unchanged
+   numerical policies. CLI enablement remains gated on fresh calibration. */
+THD_cca_null *THD_cca_separate_test(const THD_cca_separate *f, int np, const int *rows,
+                                   int exact, char *err, int nerr)
+{
+   THD_cca_null *r = NULL;
+   CCA_tail *tx = NULL, *ty = NULL;
+   double *xc = NULL, *yc = NULL, *fixed = NULL, *product = NULL, closed = 0;
+   int i, a, b, side, k = 0, ip = 0, blocked = 0, ok = 0;
+   size_t limit = THD_CCA_TEST_LIMIT/sizeof(double);
+   char detail[512] = "";
+   if (!f || f->n < 3 || f->k < 1 || !f->rho || !f->flags || !isfinite(f->rank_tol) ||
+       f->rank_tol <= 0 || f->rank_tol >= 1 || (size_t)f->n > limit/(size_t)f->n/2) {
+      cca_error(err,nerr,"invalid separate CCA inference fit");
+      return NULL;
+   }
+   for (side = 0; side < 2; side++) {
+      const THD_cca_separate_block *s = side ? &f->y : &f->x;
+      if (s->d < 2 || s->d >= f->n || s->p < 1 || s->retained < f->k ||
+          s->retained > s->rank || s->rank > s->d || s->rank > s->p || s->pca < 0 ||
+          !s->basis || !s->coordinates || !s->weight || (size_t)f->n > limit/(size_t)s->p) {
+         cca_error(err,nerr,"invalid separate CCA inference block");
+         return NULL;
+      }
+   }
+   if (np < 1 || (size_t)np > limit/(size_t)f->k) {
+      cca_error(err,nerr,"invalid/excessive separate CCA null statistics");
+      return NULL;
+   }
+   if (!cca_separate_maps(f->x.d,np,rows,exact,err,nerr)) return NULL;
+   r = calloc(1,sizeof(*r));
+   if (!r) goto allocation_failure;
+   r->k = f->k; r->nperm = np; r->is_exact = exact;
+   r->rx = f->x.retained; r->ry = f->y.retained;
+   r->rho = cca_array(f->k,1,sizeof(double));
+   r->statistics = cca_array(np,f->k,sizeof(double));
+   r->p = cca_array(f->k,1,sizeof(double));
+   r->p_fwer = cca_array(f->k,1,sizeof(double));
+   r->count = cca_array(f->k,1,sizeof(int));
+   r->mode_flags = cca_array(f->k,1,sizeof(int));
+   r->test_flags = cca_array(f->k,1,sizeof(int));
+   if (!r->rho || !r->statistics || !r->p || !r->p_fwer || !r->count || !r->mode_flags || !r->test_flags)
+      goto allocation_failure;
+   for (k = 0; k < f->k; k++) {
+      r->rho[k] = f->rho[k]; r->mode_flags[k] = f->flags[k];
+      r->p[k] = r->p_fwer[k] = NAN; r->count[k] = -1;
+      for (ip = 0; ip < np; ip++) r->statistics[(size_t)ip*f->k+k] = NAN;
+      if (f->forced || f->rho[0] >= 1-THD_CCA_GAP_TOL) r->test_flags[k] = THD_CCA_TEST_UNIT;
+      else if (k && f->rho[k-1]-f->rho[k] <= THD_CCA_GAP_TOL) r->test_flags[k] = THD_CCA_TEST_TIED_CUT;
+   }
+   for (k = 0; k < f->k; k++) {
+      if (r->test_flags[k]) { blocked = 1; continue; }
+      ip = 0;
+      if (!xc) {
+         xc = cca_separate_complete(&f->x,f->k,f->rank_tol,detail,sizeof(detail));
+         if (!xc) goto cleanup;
+         yc = cca_separate_complete(&f->y,f->k,f->rank_tol,detail,sizeof(detail));
+         if (!yc) goto cleanup;
+      }
+      tx = cca_tail(xc,f->x.d,r->rx,k,f->rank_tol,detail,sizeof(detail));
+      if (!tx) goto cleanup;
+      ty = cca_tail(yc,f->y.d,r->ry,k,f->rank_tol,detail,sizeof(detail));
+      if (!ty) goto cleanup;
+      fixed = cca_separate_fixed_tail(f,ty,detail,sizeof(detail));
+      if (!fixed) goto cleanup;
+      product = cca_array(tx->r,ty->r,sizeof(double));
+      if (!product) goto allocation_failure;
+      r->count[k] = 0;
+      for (ip = 0; ip < np; ip++) {
+         double *value = r->statistics+(size_t)ip*f->k+k;
+         memset(product,0,(size_t)tx->r*ty->r*sizeof(double));
+         for (i = 0; i < f->x.d; i++)
+            for (a = 0; a < tx->r; a++)
+               for (b = 0; b < ty->r; b++)
+                  product[(size_t)a*ty->r+b] +=
+                     tx->u[(size_t)rows[(size_t)ip*f->x.d+i]*tx->r+a]*fixed[(size_t)i*ty->r+b];
+         if (!cca_wilks_product(product,tx->r,ty->r,f->n,f->rank_tol,value,detail,sizeof(detail)))
+            goto cleanup;
+         if (!ip && f->rho[k] <= f->rank_tol) *value = 0;
+         if (!ip && !isfinite(*value)) {
+            cca_error(detail,sizeof(detail),"singular observed separate CCA statistic");
+            goto cleanup;
+         }
+         if (cca_null_exceeds(*value,r->statistics[k])) r->count[k]++;
+      }
+      r->p[k] = (double)r->count[k]/np;
+      if (blocked) r->test_flags[k] |= THD_CCA_TEST_CLOSURE;
+      else { closed = fmax(closed,r->p[k]); r->p_fwer[k] = closed; }
+      cca_tail_free(tx); tx = NULL; cca_tail_free(ty); ty = NULL;
+      free(fixed); fixed = NULL; free(product); product = NULL;
+   }
+   ok = 1;
+   goto cleanup;
+allocation_failure:
+   cca_error(detail,sizeof(detail),"cannot allocate separate CCA inference");
+cleanup:
+   cca_tail_free(tx); cca_tail_free(ty);
+   free(xc); free(yc); free(fixed); free(product);
+   if (!ok) {
+      cca_error(err,nerr,"separate CCA hypothesis %d, arrangement %d: %s",k+1,ip+1,detail);
+      THD_cca_null_free(r); r = NULL;
+   }
+   return r;
 }
 
 /* Fit partial CCA in a shared Huh-Jhun residual basis (Winkler et al., 2020,

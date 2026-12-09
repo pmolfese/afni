@@ -228,6 +228,72 @@ int THD_cca_partial_scores(const THD_cca_partial *fit, double *xs, double *ys,
 THD_cca_null *THD_cca_partial_test(const THD_cca_partial *fit, int nperm,
    const int *rows, int is_exact, char *err, int nerr);
 
+/* C1 separate-space classical fit (c1_separate_nuisance_reference_v1).
+   Borrow finite row-major float X[n][p], Y[n][q], Zx[n][nzx], Zy[n][nzy].
+   Each nz>=0; nz=0 requires NULL and means intercept-only on that side.
+   Independently normalize D=[1/sqrt(n), centered unit-norm Z] and retain its
+   SVD rank at rank_tol. Constants/duplicates consume no extra dimension.
+   Q is the Householder complement of retained D, d=n-rank(D)>=2. Coordinates
+   are Q' centered(input), with numerically explained columns zeroed as in
+   partial CCA. Fit Ux' Qx' Qy Uy after separate rank/PCA truncation; never
+   pair, pad or truncate residual rows. Rank/PCA/sign/flag policies are the
+   classical policies above. Each side's weights use its own sqrt(d), SDs use
+   d, and loadings correlate original-row residual features with own scores.
+   The ambient union dimension is rank([Qx,Qy]); forced is the lower bound
+   max(0,rx+ry-union_dimension), not a bound using min(dx,dy).
+
+   Result owns all arrays; treat as immutable. NULL plus diagnostic on failure;
+   free is NULL-safe. Each dense allocation/workspace is bounded to 256 MiB;
+   retained bases/coordinates cost O(n*(dx+dy)+dx*p+dy*q). No voxel-square
+   covariance. This distinct type has no new-row projection, ridge,
+   restricted-design or serialization API. Existing APIs are unchanged. */
+#define THD_CCA_SEPARATE_BASIS "normalized_design_svd_householder_v1"
+typedef struct {
+   int p, nz, nuisance_rank, d, rank, retained, pca;
+   double *basis;       /* [n][d], Householder complement, algorithm v1 */
+   double *coordinates; /* [d][p], owned residual coordinates */
+   double *sd;          /* [p], norm(coordinates column)/sqrt(d) */
+   double *weight, *loading; /* [p][k]; explained features: zero/NaN */
+} THD_cca_separate_block;
+typedef struct {
+   int n, k, union_dimension, forced;
+   double rank_tol;
+   THD_cca_separate_block x, y;
+   double *rho; /* [k], descending canonical correlations */
+   int *flags;  /* [k], THD_CCA_ZERO / THD_CCA_TIED */
+} THD_cca_separate;
+THD_cca_separate *THD_cca_separate_fit(const float *x, const float *y,
+   const float *zx, const float *zy, int n, int p, int q, int nzx, int nzy,
+   int pca_x, int pca_y, double rank_tol, char *err, int nerr);
+void THD_cca_separate_free(THD_cca_separate *fit);
+/* Original-row scores Qx*Cx*A and Qy*Cy*B; self-crossproducts dx*I and dy*I.
+   Both caller-owned [n][k] outputs are required and must be disjoint from each
+   other and fit storage. No input is borrowed after fitting, no refitting or
+   mutation; scratch is local so concurrent calls on one fit are supported.
+   Return 1 on success, 0 with diagnostic on invalid input/allocation failure
+   (both outputs invalid on failure). */
+int THD_cca_separate_scores(const THD_cca_separate *fit, double *xs, double *ys,
+   char *err, int nerr);
+
+/* C1 candidate sequential inference API: calibration is still required before
+   scientific/CLI enablement. Borrow an unmodified THD_cca_separate_fit result
+   and integer maps [nperm][fit->x.d], destination-to-source on X residual
+   coordinates ONLY; Y is fixed. Identity must be first. Monte Carlo requires
+   nperm>=2 and allows duplicates; exact requires every dx! distinct map once,
+   with dx!<=100000. Subject rows/common-nuisance maps are different contracts.
+   Complete coefficients in each retained PCA support, QR each tail without
+   recentering, and evaluate (P Ux)' Qx' Qy Uy. Never pair/truncate coordinates
+   or whiten Qx'Qy Uy. Same log-Wilks/count/zero/tied/unit/closure rules as above.
+   Each dense array, map input and statistics output is bounded to 256 MiB.
+   Returns owned THD_cca_null, freed with THD_cca_null_free; NULL on any invalid
+   configuration, allocation, rank or SVD failure (no dropped/redrawn maps).
+   Does not mutate/borrow fit or maps after return, and has no RNG/global scratch.
+   Fixed-design independent Gaussian block errors justify the global-null
+   action; later-mode assumptions and fresh null/FWER calibration remain gates.
+   Restricted designs, ridge and adaptive nuisance/PCA selection are unsupported. */
+THD_cca_null *THD_cca_separate_test(const THD_cca_separate *fit, int nperm,
+   const int *rows, int is_exact, char *err, int nerr);
+
 /* Equal-size whole-cluster CCA, in canonical (cluster, member-role) row order.
    X[G*m][p], Y[G*m][q] are finite floats. nc=0 means ordinary centered CCA:
    C and dropped must be NULL and ndropped=0. Otherwise C[G][nc] is double,

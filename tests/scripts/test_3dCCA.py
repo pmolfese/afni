@@ -10,6 +10,7 @@ import tempfile
 AUDIT = Path(__file__).resolve().parents[2] / 'src/pmolfese/tests/pls_audit'
 CASES = {'fit':'test_cca.py','inference':'test_cca_inference_cli.py',
          'partial':'test_cca_partial_cli.py','command':'test_cca_command.py',
+         'separate':'test_cca_separate_cli.py',
          'cluster':'test_cca_cluster_cli.py','evaluation':'test_cca_evaluation_cli.py'}
 
 
@@ -41,6 +42,7 @@ def check_case(binary,case,logdir):
 def test_cca_fit(tmp_path):check_case(selected_binary(),'fit',tmp_path)
 def test_cca_inference(tmp_path):check_case(selected_binary(),'inference',tmp_path)
 def test_cca_partial(tmp_path):check_case(selected_binary(),'partial',tmp_path)
+def test_cca_separate(tmp_path):check_case(selected_binary(),'separate',tmp_path)
 def test_cca_command(tmp_path):check_case(selected_binary(),'command',tmp_path)
 def test_cca_cluster(tmp_path):check_case(selected_binary(),'cluster',tmp_path)
 def test_cca_evaluation(tmp_path):check_case(selected_binary(),'evaluation',tmp_path)

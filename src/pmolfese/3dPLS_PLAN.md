@@ -6,9 +6,14 @@
 and [planning document](3dCCA_PLAN.md). The current release gate is M6: Linux
 Make/CMake validation, a pinned public-data comparison, and final release review.
 Formal group comparisons and M10–M12 are future extensions, not release blockers.
-Their priority will be discussed after validating the extraction.
+The user set the extension priority on 2026-12-08: formal group comparisons
+first, time-series/trial-level designs second, and ROI/surface/searchlight
+analyses third. Group comparisons now target brain–behavior correlations in a
+shared PLS representation learned independently of evaluation subjects (Section
+32). Start with GC0 design work; M6 release checks remain open.
+This priority does not waive any estimator's scientific or release gates.
 
-## Milestone overview — updated 2026-12-02
+## Milestone overview — updated 2026-12-08
 
 “Complete” means complete for the documented, tested scope, not every possible
 design. The prerequisites column distinguishes what is needed to start from
@@ -51,18 +56,19 @@ calibration status are not conflated:
 | M5e | Grouped held-out evaluation and split-half stability | Yes | Validated fits/projection/alignment; training-only transforms and subject-separated splits. |
 | M5f | Interval coverage investigation and calibrated correction | Yes — nested method's scoped gate | M5a–e; frozen coverage/failure gates, independent research confirmation and production parity. Original percentile/ordinary-cone methods failed; Sections 28–29 record the nested solution and limits. |
 
-The **GC extension** is planned separately, not an M6 prerequisite. Its
-implementation priority relative to M7/M8 is not yet assigned. Section 32
-contains the proposed syntax and scientific contracts; none of its new options
-is implemented.
+The **GC extension** is the next extension priority, separately from M6.
+Section 32 contains the proposed syntax and scientific contracts; none of its
+new options is implemented. Section 32.7 records the GC0 starting work and
+the subsequent time-series/trial-level and spatial queue. Existing milestone
+numbers remain stable; their numeric order no longer denotes work priority.
 
 | Milestone | Brief description | Completed? | What must precede it |
 | --- | --- | --- | --- |
-| GC0 | Freeze group-comparison estimands, syntax, nulls and validation protocol | No — proposal drafted | Review Section 32; settle feature policy, effect units, correction family and acceptance gates. Research planning may proceed without expanding M6. |
-| GC1 | Independent exact/robust inference research and confirmation | No — not started | GC0; independent derivations/oracles and frozen null/FWER/undefined/power scenarios. Must pass before production inference implementation. |
-| GC2 | Formal group main effects and group-by-condition interactions | No — not started | M6, GC0 and passing GC1 evidence for the enabled mean/interaction methods; production/reference parity before enabling inference. |
-| GC3 | Differences in brain–behavior correlations/covariances | No — not started | GC2 infrastructure plus separate passing GC1 association evidence; mean-test calibration cannot substitute for association validation. |
-| GC4 | Group-effect intervals and release | No — not started | GC2/GC3 as applicable; separate interval-coverage confirmation, cross-platform tests and release documentation. |
+| GC0 | Freeze shared PLS learner, held-out relationship target and protocol | In planning — refocused, not frozen | Section 32: common projections, discovery/evaluation isolation, score-correlation contrast, failure/output contracts and calibration manifest. |
+| GC1 | Independent shared-fit and group-correlation inference research | No — not started | GC0; influence derivation, numerical/leakage references, fixed-artifact and end-to-end null/power confirmation. |
+| GC2 | Shared-representation comparison: two groups, one condition, one LV | No — not started | Passing GC1 evidence; production/reference parity and existing regressions. M6 remains a release prerequisite. |
+| GC3 | Repeated conditions and multiple named group contrasts | No — not started | GC2; joint-subject inference and independent partial-null/multiplicity confirmation. |
+| GC4 | Conditional correlation-difference intervals and release | No — not started | Separate coverage/width/undefined gates, public-data illustration, cross-platform checks and final documentation. |
 
 Status: M0, minimal M1 SVD extraction, M2 behavioral PLS, M3 task PLS/fixed
 contrasts, M4a mappings/replay, and M4b global null statistics/p-values are
@@ -87,10 +93,10 @@ Section 25 makes `-mask` mandatory and removes `-automask`.
 Section 27 records the undercoverage diagnosis; Sections 28–29 record the
 scoped correction and its limitations, not a universal coverage guarantee.
 `3dFiniteMask` and fixed-contrast significance testing remain separate follow-ups.
-Section 32 plans formal group main effects, group-by-condition interactions
-and differences in brain–behavior associations, with proposed factor-wise
-contrast syntax and independent inference/validation gates. This is design
-work only; none of these new group tests or options is implemented.
+Section 32 now plans a shared PLS representation and tests of group differences
+in held-out brain–behavior score correlations. It specifies independent learning,
+a conditional target and separate method/validation gates. Mean-response tests
+are deferred. This is design work only; none of the new options is implemented.
 Prepared: 2026-11-30.
 Repository inspected: branch `petepls`, commit `61d1828a4`.
 Starting material: the supplied `3dPLS_PLAN.md` design draft.
@@ -535,13 +541,13 @@ registration, scientific calibration, and numerical validation are recorded.
 
 ### GC — Formal group comparisons (planned extension; not an M6 prerequisite)
 
-Section 32 defines the proposed estimands, factor-wise syntax, null models,
-multiplicity and validation sequence. Complete GC0's scientific contract and
-GC1's independent research validation before production implementation. Then
-add group means/interactions and association differences in separately gated
-steps. This extension does not renumber M7–M12 or silently expand the current
-M6 release. Its implementation priority relative to M7/M8 remains a separate
-work decision; the current request authorizes planning only.
+Section 32 defines the shared PLS learner, discovery/evaluation separation,
+conditional score-correlation target, candidate null method and validation.
+Complete GC0's contract and GC1's independent research before enabling production
+inference. GC2 starts with one LV/condition and two groups; GC3 adds repeated
+conditions and multiple group contrasts under separate gates. Group comparisons
+are the next extension priority, followed by time-series/trial work and spatial
+analyses. This planning work does not renumber M7–M12 or expand/complete M6.
 
 ### M7 — Add the shared PLS-regression front end
 
@@ -2897,371 +2903,529 @@ M6 remains in progress. The scoped M5 calibration, focused macOS audit,
 synthetic benchmark and main-suite integration are complete. M7/M8 have not
 started, and the program version remains M5f.
 
-## 32. Planned formal group comparisons (2026-12-01)
+## 32. Shared-representation PLS group comparisons (refocused 2026-12-08)
 
-**Status: proposed design, not implemented or calibrated.** The user requested
-this planning extension and clearer syntax. The existing `Group` column does
-not provide a group-difference test: task fitting removes group means, and
-behavioral fitting stacks within-cell associations. Existing `-permute_test`
-tests condition effects or X–Y pairing, not equality between groups. Neither
-significance in one group but not another, overlapping/non-overlapping U
-intervals, nor a difference between separately fitted LVs is a valid substitute
-for the requested comparison.
+**Status: design/research proposal; no new option is implemented or calibrated.**
+The user selected the scientific target: learn a shared PLS representation,
+then test whether the brain–behavior relationship expressed in that
+representation differs between groups. This replaces the earlier GC proposal
+centered on group mean responses and raw voxelwise association differences.
+Those tests are no longer GC deliverables. The earlier proposed `-mode group`,
+`-compare_group`, `-compare_interaction` and `-compare_association` syntax is
+withdrawn; none was implemented. Existing task contrasts remain unchanged.
 
-This section is a separate GC work package after the current M6 scope. It does
-not claim that the M4/M5 calibration transfers to these hypotheses. Freeze the
-contracts and independently validate the research estimator/test before adding
-production inference options. All syntax below is a preferred proposal to be
-reviewed at GC0, not a command supported by the present binary.
+The current behavioral fit stacks group/condition cross-block matrices and has
+group-specific behavioral weights and scaling. Its global permutation p-value
+tests X–Y pairing, not equality of associations between groups. It cannot simply
+be relabeled as the new shared-representation comparison. Significance in one
+group but not another, differences between separately fitted LV1s, or overlap
+of existing bootstrap intervals do not answer the new question.
 
-### 32.1 Estimands: three distinct questions
+### 32.1 Scientific target and first supported scope
 
-Let `M[g,c,v]` be the group/condition mean at voxel `v`; `a[g]` a prespecified
-group contrast with sum zero; `w[c]=1/C` equal condition-averaging weights; and
-`b[c]` a prespecified condition contrast with sum zero. Subjects are independent
-between groups; all repeated observations of one subject stay together.
+**Question:** for the same learned brain pattern and the same learned behavioral
+composite, is their within-group correlation different between patients and
+controls? PLS learns the two projections; the comparison tests their relationship
+in independent evaluation subjects. It does not test mean activation, mean
+brain scores, group classification, or equality of spatial loading maps.
 
-| Comparison | Effect to estimate | Null hypothesis |
-| --- | --- | --- |
-| Group main effect | `D[v] = sum_g a[g] sum_c w[c] M[g,c,v]` | `D[v]=0` jointly across the fixed analysis mask |
-| Group x condition | `D[v] = sum_g a[g] sum_c b[c] M[g,c,v]` | The specified within-subject condition effect is equal across the contrasted groups: `D=0` |
-| Brain–behavior association difference | `D[c,j,v] = sum_g a[g] R[g,c,j,v]`, with `R` the within-cell correlation or covariance between behavior `j` and voxel `v` | `D=0` jointly across the selected conditions, behaviors and mask |
+Recommended first scope:
 
-For means, first form each subject's condition average or condition contrast;
-then compare group means of those subject vectors. This preserves within-subject
-covariance and makes clear that repeated rows are not additional subjects.
-A group main effect is a marginal effect with equal condition weights, even
-when group sizes differ. It is not a condition-specific/simple group effect.
-Group-by-condition differences may be present while that marginal effect is
-zero; label this explicitly. Initial support requires complete condition
-profiles. Missing cells, unequal within-subject schedules, covariates and
-alternative averaging weights need separate estimands/validation.
+- Behavioral PLSC, whole-mask volumes, two independent groups, one condition,
+  one or several prespecified behavioral variables, and one isolated leading
+  latent pair (`K=1`). One behavior is a useful reference case, not a requirement.
+- A separate discovery cohort or one prespecified subject-level discovery /
+  evaluation split. Both groups occur in discovery and evaluation. The split
+  is fixed before inspecting X/Y or testing alternative splits.
+- No nuisance adjustment, missing conditions, imputation, related/matched
+  subjects or site/family clustering in the initial inferential contract.
+  Those require separately specified adjusted targets and independent units.
+- Unequal group sizes and unequal distributions are development requirements;
+  the supported sample sizes/moment regime are determined before confirmation.
+- Complete repeated conditions and multiple named group contrasts follow in
+  GC3 using the joint-subject construction below. Multiple LVs, covariance or
+  slope comparisons, and group-specific pattern/subspace tests remain deferred.
 
-For association differences, compute `R` separately within every group/cell
-using the selected `-normalization correlation|covariance`. Preserve the
-condition axis; do not average correlations across conditions or pool rows.
-Correlation equality and covariance equality are different nulls, especially
-when groups have different marginal scales. This is not regression-slope
-equality, a comparison of unit-U weights, or a test of whether two groups
-share the same strongest LV. Initial confirmatory targets are the complete
-specified effect vectors/matrices. Named simple effects, association-by-condition
-contrasts, all-group omnibus models and tests of individual ordered LVs are
-separate additions, not implied by these three targets.
+Let `A` denote the entire frozen discovery artifact: mask/feature order,
+transforms, condition/behavior order, shared weights, rank/gap diagnostics,
+chosen component, and selection rules. For a new subject in group `g`, condition
+`c`, let `t` be the projected brain score and `u` the behavioral score. Define
 
-### 32.2 Preferred syntax: factor-wise inline comparisons
-
-Use explicit comparison options with a name and one expression per factor,
-retaining the familiar `SYM:` grammar. A group name and a condition name are
-resolved against their own table columns; the user need not expand a Cartesian
-product of group/condition labels.
-
-```sh
-# Proposed new mean-comparison mode; common input/mask/prefix options omitted.
-# Patients minus controls, averaged equally across all conditions:
--mode group \
-  -compare_group patients_vs_controls 'SYM: +patients -controls'
-
-# (Patients A-B) minus (controls A-B):
--mode group \
-  -compare_interaction group_by_task \
-    'SYM: +patients -controls' 'SYM: +A -B'
-
-# Difference in within-cell brain–behavior correlations, across the chosen Y
-# columns and every condition jointly (not a pooled correlation):
--mode behavior -behav Memory,RT -normalization correlation \
-  -compare_association association_difference 'SYM: +patients -controls'
-
-# Weighted multi-group contrasts, once the robust method is validated:
--mode group \
-  -compare_group patients_vs_controls \
-    'SYM: +patients -0.5*control1 -0.5*control2'
-
-# Proposed explicit inference request; estimates alone remain descriptive:
--compare_test robust -compare_draws 9999 -compare_seed 42 \
-  -compare_save group_null.txt
+```text
+rho[g,c | A] = Corr(t, u | group=g, condition=c, frozen artifact A)
+delta[h,c | A] = sum_g a[h,g] * rho[g,c | A]
+H0[h | A]: delta[h,c | A] = 0 for every prespecified condition c in test h
 ```
 
-The preferred new `-mode group` keeps mean-comparison semantics separate from
-the current within-group task decomposition. It permits one condition for a
-group main effect; interactions require at least two. It requires a `Group`
-column with at least two participating groups, and rejects `-behav` and
-behavioral normalization options. Group/interaction comparisons may coexist
-in this mode. Association comparisons require `-mode behavior` and `-behav`.
-The original behavioral fit can still be reported descriptively, but its
-global p-value is never relabeled as a group-comparison p-value. No SVD across
-a collection of user contrasts may rotate or redefine their hypotheses.
+The first contrast is `a[patients]=+1, a[controls]=-1`. The effect is a difference
+in Pearson correlations, reported on the raw correlation scale. This is not
+slope equality, covariance equality, or equality of every original voxel–behavior
+correlation. A nonsignificant result is not evidence of equivalence; a formal
+negligible-difference claim would require an equivalence margin/test.
 
-Parser/reporting contract to freeze before implementation:
+The inferential target is **conditional on the learned artifact**. It describes
+these frozen scores in new subjects from the evaluation populations; it is not
+inference for unique population-optimal PLS weights or the average result of
+rerunning the learning algorithm. Discovery uncertainty affects which question
+is learned and its power/stability. It is not added to a conditional test's SE.
+To address a population-optimal or repeated-learning target later, define that
+new target and propagate training uncertainty with its own validation.
 
-- Comparison options are repeatable with unique names. Parse two separate
-  arguments for an interaction; the resulting cell coefficients are
-  `a[g]*b[c]`. For a main effect they are `a[g]/C`. Quoted labels, e.g.
-  `"SYM: +'patient group' -'control group'"`, follow the existing token rules.
-- Preserve supplied coefficient scale in raw effect maps: `+patients -controls`
-  yields the actual difference, and the interaction yields the actual
-  difference of differences. Do not silently apply the existing `-contrast`
-  unit-L2 normalization to these new effect estimates. Export original and
-  expanded coefficients; any internally scaled statistic must be equivalent
-  and record its transformation. Uniform scaling changes raw effects, not a
-  two-sided studentized p-value; reversing all signs reverses the effect map.
-- Require finite coefficients, nonzero expressions, zero sum per contrast
-  factor and at least two nonzero levels. Unmentioned levels have zero weight.
-  Unknown/ambiguous/repeated terms and duplicate names are errors. Allow
-  linearly dependent *distinct* named hypotheses (e.g. three pairwise group
-  comparisons); Holm correction counts every requested hypothesis. Do not
-  impose a fictitious full-rank multi-contrast model or silently drop tests.
-- Before fitting, print each comparison as a readable sentence, participating
-  group sizes, condition averaging/contrast, expanded cell coefficients,
-  normalization, null method and correction family. Save that same design in
-  JSON. A dry-run/design-only route should expose this expansion for review.
-- Keep `-mode task -contrast NAME 'SYM: ...'`, its normalization and all current
-  outputs unchanged. The equivalent four-cell descriptive interaction remains
-  available there. Do not infer new group tests from old contrast expressions.
-- New inference uses `-compare_test exchangeable|robust`, explicit draw/seed
-  options and `-compare_save`/`-compare_load`; plan a separate exact-enumeration
-  option for eligible exchangeable cases. No inference-method default. Initial
-  comparison runs reject simultaneous old `-permute_test` inference, so the
-  two nulls cannot be confused. Descriptive legacy fits remain supported.
+Worked interpretation: discovery learns a shared hippocampal/frontal pattern
+and a Memory/Accuracy composite. Evaluation correlations of .60 in controls and
+.20 in patients yield `delta=-.40`. Test that difference directly; testing each
+correlation against zero is a different hypothesis. The numbers illustrate
+reporting only and make no significance claim without the data and uncertainty.
 
-### 32.3 Inference contracts to establish before production
+### 32.2 Learning a genuinely shared representation
 
-**Exchangeable route: narrow, explicitly declared scope.** For a two-group
-mean comparison, exchange group labels of the subject-level averages; for an
-interaction, labels of the subject-level condition-contrast vectors. Retain
-group sizes and complete subject identities. This requires exchangeability
-of those vectors (or a justified randomization design), not merely equality
-of their means. In particular, arbitrary interaction-null data can have real
-group and condition main effects: the resampling must target the transformed
-condition effect, not shuffle raw repeated rows. For association differences,
-an exact raw-label route requires exchangeable *paired* X/Y subject profiles;
-move X and Y together, recompute cell means/scales and correlations/covariances,
-and never shuffle Y against X. Equal correlations alone do not imply that
-exchangeability condition. Initial exchangeable support should be pairwise;
-general weighted group contrasts under a partial null require the robust route
-or another separately justified method.
+**Proposed research baseline: group-balanced, within-cell centered covariance
+PLS with common feature scales.** This is a new explicit fitting contract, not
+an alias for the existing cell-standardized/stacked behavioral fit.
 
-The statistical distinction between identical distributions and equality of
-selected parameters is essential here; a naive permutation test need not test
-the latter correctly. Studentization can support asymptotically robust tests
-under additional conditions, which must be established for our estimator and
-dimension regime. [Chung and Romano, 2013](https://arxiv.org/abs/1304.5939).
+For discovery matrices `X[g,c]` of shape `nD[g] x p` and `Y[g,c]` of shape
+`nD[g] x q`, estimate cell means and unbiased sample covariance blocks. Define
+common diagonal scales for each condition using equal group weights:
 
-**Robust route: the research priority for unequal groups/distributions.** Derive
-a null-centered, studentized subject-level multiplier/wild bootstrap or an
-appropriately studentized permutation test for each estimand. The preferred
-prototype is a group-wise influence-function multiplier construction: estimate
-each subject's joint contribution to the mean/covariance/correlation estimator,
-center contributions within group, use the same multiplier for all that
-subject's conditions, voxels and behaviors, and construct null-centered
-contrast replicates. Derive the correlation influence function with estimated
-means and variances; it is not just the covariance formula on fixed z-scores.
-Validate that derivation independently (analytic cases, numerical perturbations,
-and a second implementation). Freeze the multiplier distribution, finite-sample
-variance correction and whether studentization is fixed or recomputed before
-confirmation. An ordinary uncentered bootstrap of the observed group difference
-is not a null test. This paragraph is a candidate algorithm, not a validity
-claim; do not implement a `robust` production switch until GC1 passes.
+```text
+SX[c,v]^2 = (1/G) * sum_g Var_D(X[g,c,v])
+SY[c,j]^2 = (1/G) * sum_g Var_D(Y[g,c,j])
+B[g,c] = diag(SY[c])^-1 * Cov_D(Y[g,c], X[g,c]) * diag(SX[c])^-1
+Bbar[c] = (1/G) * sum_g B[g,c]                    # q x p
+R = vertical_stack_c(Bbar[c] / sqrt(C))           # (C*q) x p
+R = U diag(s) V'
+```
 
-A useful scalar benchmark for the research is the diagonal-studentized energy
-`T = sum_l (D[l]/SE(D[l]))^2` over the declared coordinates, with covariance
-across coordinates represented by joint resampling. For means/interactions,
-check `Var(D[l]) = sum_g a[g]^2 S_g[l,l]/n_g` using subject-level summaries.
-It avoids inverting a voxel-by-voxel covariance when `p >> n`. It still needs
-theory/simulation for the proposed dimensionality and moments; avoiding an
-inverse does not establish high-dimensional validity. Compare candidate raw
-norm and studentized statistics in development, then freeze one for each
-enabled method. Record their units/scale sensitivity. Do not pick whichever
-statistic has the smallest p-value for the user's data. Full Mahalanobis or
-regularized alternatives require independent tuning/inference contracts.
+`C` is the number of conditions. Equal
+weights give groups and conditions equal design importance regardless of sample
+size; do not substitute row pooling. Within-cell centering excludes correlations
+created solely by between-group mean offsets. Common scales make the same raw
+linear combination apply in both groups. Individual `B[g,c]` entries are
+common-scale covariances, not necessarily within-cell Pearson correlations.
+The fitting criterion and the evaluation correlation are different quantities.
 
-**Nuisance and dependence are separate gates.** Initially support independent
-subjects with complete profiles and no nuisance adjustment. Site, family,
-matched-pair and longitudinal-between-subject dependence require declared
-exchangeability/cluster restrictions and adequate independent clusters; neither
-the `Group` column nor CV folds supply those restrictions. Reject requests for
-unsupported adjustments/blocks. Later residual-based GLM methods must preserve
-the other effects under the tested null, refit appropriate nuisance terms,
-handle variance groups and be validated for each contrast. Residualization
-alone does not justify a shuffle. The GLM framework provides design guidance,
-not automatic validation of this multivariate PLS extension.
-[Winkler et al., 2014](https://pmc.ncbi.nlm.nih.gov/articles/PMC4010955/).
+For the first component, `v=V[:,1]` is shared across groups/conditions and
+`u_c=U[condition c's q rows,1]` is shared across groups within condition. Store
+training group-balanced mean offsets `mx[c]=(1/G)sum_g mean_D(X[g,c])` and the
+analogous `my[c]`. Freeze projection for every evaluation subject as
 
-### 32.4 Endpoints, multiplicity, degeneracy and output contract
+```text
+t[i,c] = ((X[i,c] - mx[c]) / SX[c]) dot v
+u[i,c] = ((Y[i,c] - my[c]) / SY[c]) dot u_c
+```
 
-- One primary whole-mask p-value per named comparison, testing `D=0` jointly
-  across its declared coordinates. For associations this includes the selected
-  behavior and condition axes. Report unadjusted and **Holm-adjusted** p-values
-  across all requested comparison names in the run, including mixed main
-  effects/interactions. This avoids assuming subset pivotality for a max-T
-  shortcut. Separate runs are not automatically one corrected family; help
-  must say so. Per-voxel, per-behavior, per-condition, ordered-LV and post hoc
-  selected-score p-values are outside the first scope.
-- Exact eligible tests include every distinct label assignment once and count
-  ties conservatively. Random permutation p-values use the established
-  plus-one convention; robust-bootstrap p-values also record finite-draw tail
-  counts/Monte Carlo uncertainty, but must not be advertised as finite-sample
-  exact merely because a plus-one correction is used. Calibrate the selected
-  tie rule and draw counts. Store method, null, independent unit, support,
-  statistic, correction family and assumptions beside every result.
-- Fix the input mask/feature eligibility policy in advance and reproduce all
-  label-dependent fitting/selection in the null when required. Derive which
-  screening operations are invariant under the exact scheme. Current
-  within-group constant-feature exclusion cannot simply be assumed invariant
-  to new group relabeling. Avoid zero-filling a resample's undefined association
-  or allowing resamples to test different voxel sets. GC0 must settle this
-  before exactness claims; the initial conservative route is to make the
-  comparison undefined if any required statistic cannot be evaluated.
-- Zero variance/SE, constant Y, nonfinite values, singular variance estimates
-  and unsupported sample sizes have named invalidity reasons. No epsilon SE,
-  clipped statistic, dropped failed draws or redraw-until-valid. If any required
-  null draw is undefined, return no p-value for that comparison and retain
-  diagnostic counts. Keep undefined hypotheses in the declared multiplicity
-  family; internally using p=1 for Holm bookkeeping must not turn their
-  reported p-value into a valid result. Test this behavior under partial nulls.
-- Raw fixed effects do not require LV matching. If an optional SVD summarizes
-  an association-difference matrix, repeated/near-tied LVs identify only a
-  subspace: retain the existing explicit gap/rank/matching flags for any
-  mode-specific stability output. A defined basis-invariant global effect
-  statistic may coexist with undefined individual LV directions. Never rotate
-  a permutation fit toward the observed fit to manufacture a test statistic.
-- Existing BSRs and nested U intervals remain uncertainty for their original
-  fit, not tests/intervals for these group effects. New effect intervals require
-  a separate coverage gate; bootstrap independent subjects within group,
-  preserve complete profiles and apply the same no-drop/undefined policy.
-  Tied-mode intervals remain undefined. Publish no new group-effect interval
-  until its own target and pointwise/simultaneous family are calibrated.
-- Add separate named comparison effect maps, design/coefficients, statistics,
-  p-value/correction tables, validity/reason fields and resampling diagnostics.
-  Preserve raw units and label each condition/Y axis. Use JSON null for
-  unavailable numbers, explicit text NaN plus validity, and finite map storage
-  with companion validity masks. Raw effects, LV summaries and BSRs receive no
-  unjustified statistic codes. Freeze exact suffixes/schema at GC0; existing
-  file names/schema and inference fields must retain their current meaning.
-- Resampling export/replay needs a versioned, method-specific contract: label
-  assignments for exact/permutation routes or subject multipliers for robust
-  routes, participating subjects/levels, counts, seeds, method and hypothesis
-  ordering. Reuse old index machinery only where its semantics match. Do not
-  reinterpret v1/v2 within-group bootstrap files as between-group null plans.
+The projection does not require an evaluation group label. Sample centering of
+the resulting scalar scores when calculating a within-group correlation is
+part of estimating that correlation, not refitting the representation. Do not
+restandardize voxel/behavior columns separately by evaluation group: that would
+change the raw projections and therefore the compared quantities. Report raw
+projection coefficients `v/SX[c]` and `u_c/SY[c]`, as well as standardized weights.
+Group differences in score means may be displayed descriptively, without a
+new inferential claim. For several conditions the behavioral composite can
+vary by condition; cross-condition differences then need that interpretation.
 
-### 32.5 Independent validation required
+**Analytic worked example (population reference, not a simulated result).**
+Take one condition, two brain features and two behaviors, with zero means and
+identity within-block covariance in each group. Let `v=(.8,.6)` and
+`u=(.6,.8)` be unit vectors, and set `Cov_g(Y,X)=rho_g*u*v'`, where
+`rho_controls=.6` and `rho_patients=.2`. These define valid Gaussian joint
+covariances because their cross-block singular values are less than one.
+All common scales are one. The group-balanced cross-block matrix is
 
-**Deterministic/parser oracles.** Use hand-computable two-group/two-condition
-means, unequal group sizes, three-group weighted contrasts and correlation/
-covariance matrices with known targets. Verify factor expansion against an
-explicit cell vector, label/row-order invariance, quoted labels, zero sums,
-coefficient scale and sign, single-condition group tests, rejection paths and
-all map/metadata identities. Test all-pairwise contrasts without imposing
-linear independence. In low dimensions, check mean/interactions against the
-corresponding univariate Welch/GLM contrast calculations under matched design
-and variance assumptions. Validate association effects against independently
-computed cell correlations/covariances, not only another PLS decomposition.
+```text
+R = .4 * u * v' = [ .192  .144 ]
+                  [ .256  .192 ]
+leading singular value = .4; brain weights = v; behavior weights = u
+t = .8*X1 + .6*X2; behavioral score = .6*Y1 + .8*Y2
+Var_g(t) = Var_g(behavioral score) = 1
+Corr_controls(t, behavioral score) = .6
+Corr_patients(t, behavioral score) = .2; delta = -.4
+```
 
-**Exact and explicit-draw references.** Exhaust all assignments in tiny eligible
-two-group designs, preserving sizes and subject profiles; compare statistics,
-tail counts, ties, identity handling and p-values to a separate enumerator.
-For robust tests, replay identical multipliers in independent scalar and
-vectorized research implementations, then in C. Test that changing group
-means alone does not create an interaction, that genuine condition effects
-can coexist with a null interaction, and that equal nonzero associations are
-not mistaken for a null of no association. Verify failure propagation,
-allocation/error paths, deterministic replay and independent-unit accounting.
+Here both composites genuinely combine variables, and PLS supplies their common
+weights. Changing the patient correlation to .6 gives a nonzero-association
+null. Changing it to -.6 cancels R and exposes the shared learner's sensitivity
+limit. Finite-sample discovery will estimate different weights: simulations must
+use the actual learned weights to compute the true conditional effect rather
+than assuming that the population value -.4 remains the target of every fit.
 
-**Freeze a new calibration manifest before production.** Include:
+Implementation details to freeze during GC0/GC1:
 
-1. All three estimands; correlation and covariance separately; one and several
-   behaviors; one/two/multiple conditions; two and three groups; balanced and
-   1:2/1:4 sample-size ratios; small, moderate and large independent group sizes.
-2. Complete null and partial null: nonzero group main effects under null
-   interactions, real condition effects with equal group responses, equal
-   nonzero associations with different means/scales, and mixtures of true and
-   false named hypotheses for strong familywise-error checks.
-3. Unequal group variances/covariance structures and within-subject correlations,
-   skewed and heavy-tailed distributions with the method's required moments,
-   high voxel correlation, `p<n`, `p≈n`, `p>>n`, weak and strong planted effects.
-   Finite-moment assumptions and the permitted dimension/sample-size regime
-   must be explicit. Include outside-assumption stress cases as such, not as
-   claimed supported cases. Verify exact-route limitations rather than silently
-   labeling heteroscedastic parameter-null examples exchangeable.
-4. Constant/near-constant variables, zero effect, zero SE, rank loss, repeated
-   singular values, ambiguous matching and invalid null draws. Report both
-   the error rate among defined tests and the unconditional rejection rate,
-   plus the undefined rate. A procedure that avoids false positives by making
-   ordinary datasets undefined has not passed a usability gate.
+- The analysis mask is prespecified. Training-only eligibility removes X
+  features with zero common discovery variance in any required condition;
+  nonfinite discovery inputs and zero common Y variance are errors. Do not use
+  evaluation data to choose the mask, remove voxels or choose behaviors.
+- Reject rank zero, a non-isolated selected singular mode, or a zero behavioral
+  block `u_c` for a required condition. Freeze numerical rank/gap/near-zero
+  policies before confirmation. A numerical gap check is not proof of sampling
+  stability. Do not pick a different LV after observing evaluation results.
+- Use one deterministic joint sign convention on U and V. Their simultaneous
+  sign reversal leaves score correlations unchanged. Discovery-only stability
+  diagnostics may supplement maps but must not become an unrecorded filter.
+- `K=1` is prespecified for the first release. Any tuning or stability-based
+  selection is entirely inside discovery and part of A. No evaluation-driven
+  choice of LV, mask, scale, contrast, or split. Discovery includes no objective
+  that maximizes the group difference.
+- Averaging cross-block matrices can cancel equal-and-opposite associations;
+  a common strong relation can also obscure weaker group-specific directions.
+  Report these as sensitivity limits and include cancellation/orthogonal-effect
+  stress tests. Do not silently replace the fit by an SVD of the group-difference
+  matrix. Alternative shared-subspace learners need separately named contracts.
 
-Proposed new-test acceptance protocol to freeze at GC0: independent development
-and confirmation seeds; at least 10,000 datasets per regular null scenario,
-with the final count determined prospectively for the number of endpoints.
-At alpha .01/.05/.10, require family-adjusted one-sided 99% Clopper–Pearson
-upper bounds on rejection/FWER no greater than alpha plus .005/.01/.015,
-respectively; also flag inflation when the corresponding lower bound exceeds
-alpha. Report complete intervals and conservatism. Require at most 1% undefined
-tests in the predeclared regular family; intentionally degenerate fixtures
-must meet their exact expected failure behavior instead. Demonstrate increasing
-power with increasing prespecified effect/sample size and nontrivial power
-in a frozen strong-effect positive control. If intervals are added, preregister
-their separate coverage/width/undefined gates before confirmation.
+A serialized discovery artifact must contain its own axes/transforms and
+provenance; existing `.json` fit output is not assumed to be a portable model.
+External artifacts need the same strict schema and compatible units, geometry,
+behavior definitions and training provenance. Detect overlapping subject IDs;
+require a declaration of independent discovery/evaluation cohorts because IDs
+alone cannot detect renamed participants or relatives. Freeze explicit subject
+roles, including all conditions, before running the analysis. Do not choose a
+convenient split percentage or minimum n silently; show counts at design review.
 
-These are prospective gates for a **new** inference family, not changes to
-the existing M4/M5 thresholds. Freeze numeric settings, scenario inclusion,
-statistic, multiplicity, failure policy and analysis code before confirmation.
-If a candidate fails, diagnose it and run fresh confirmation after a justified
-method change; do not loosen the gate, drop failing scenarios or treat a
-successful small smoke test as calibration. Restrictions learned during
-development must be explicit before confirmation, not chosen after seeing
-which confirmation datasets fail.
+### 32.3 Evaluation, independence and scope of conclusions
 
-**Production regression/release checks.** After research passes, compare C
-and independent references on identical explicit assignments/multipliers,
-including every invalidity case; run Make/CMake on macOS and Linux, sanitizer
-and allocation-failure checks, and the existing PLS tests without weakened
-assertions. Add small synthetic main-suite contracts plus extended calibration
-scripts. Validate joint inference over the requested hypotheses, not just each
-test in isolation. Use a pinned accessible public-data illustration with a
-matched model/reference, never as a replacement for null calibration.
+All feature selection, centering/scaling for projection, SVD, rank decisions,
+and any tuning use discovery subjects only. A subject's complete profile stays
+in one role. The initial implementation accepts explicit roles or an external
+frozen artifact, not repeated split searching. No shared full-data preprocessing
+that learns parameters from evaluation subjects is allowed in the confirmatory
+path; preprocessing provenance must disclose upstream leakage outside the tool.
 
-### 32.6 Implementation order and expected files
+Evaluate fixed scores separately within each group/condition. Report sample
+sizes, each group's `r`, signed `delta`, its SE/validity, and the comparison test.
+The reference null permits a nonzero common correlation. It also permits group
+mean offsets and unequal distributions consistent with equal score correlation.
+In particular, equal original X–Y cross-covariances do NOT alone imply equal
+projected score correlations: the projected X and Y variances matter too.
 
-- **GC0: freeze design.** Review the proposed CLI, matrices/effect units, null
-  assumptions, feature policy, output schema, correction family and calibration
-  manifest. Audit reusable resampling APIs. No production inference yet.
-- **GC1: independent research.** Derive/test the subject-level mean and
-  association influence calculations; compare exact and robust candidates;
-  complete the frozen null/FWER/undefined/power confirmation. Each method and
-  estimand needs its own passing evidence. This stage precedes C implementation.
-- **GC2: group means and interactions.** Implement parsing, effect estimates,
-  separately validated null routes, replay and corrected reporting. Run the
-  independent parity and existing regressions before enabling inference.
-- **GC3: association differences.** Add separately gated correlation/covariance
-  comparisons with joint condition/Y axes and correct refitting/studentization.
-  Do not infer their validity from GC2's mean tests.
-- **GC4: uncertainty and release.** Add effect intervals only after their own
-  confirmation; complete documentation and cross-platform release checks.
-  Optional LV-specific inference, nuisance models and dependent-subject designs
-  remain separately gated extensions.
+The first method does not concatenate out-of-fold scores from different fitted
+PLS bases. Cross-fitting is deferred: different folds define different weights,
+signs and scales, and overlapping training sets induce dependence. Neither
+naively pooling their scores nor averaging fold p-values has the proposed
+conditional-test interpretation. A later cross-fit method needs its own target,
+alignment/aggregation rule, dependence treatment and confirmation study.
 
-Expected authored files: `src/3dPLS.c`, `src/thd_pls.c/.h`, the PLS unit/audit
-tests and manifest, `tests/scripts/test_3dPLS.py`, this plan, and the maintainer's
-history file. Shared registration may require `tests/CMakeLists.txt`; change
-Make/CMake source lists only if actual new compiled files require it. Inspect
-`thd_permute` and other shared helpers read-only first. Broader helper changes
-need an explicit ownership/scope check and regressions for their existing
-callers; do not duplicate their code merely to avoid that decision.
+A full-data refit for visualization, if ever offered, must be a separate
+explicitly descriptive artifact. Its maps/scores cannot inherit the held-out
+p-value. For the initial implementation, report the actual discovery maps used
+for evaluation so the inferential result and displayed representation agree.
+No BSR or LV uncertainty result from the current program automatically becomes
+a group-difference test or interval.
 
-Methodological references for the contract review include the two papers
-linked above and the primary report
-[DiCiccio and Romano, Robust Permutation Tests for Correlation and Regression
-Coefficients](https://statistics.stanford.edu/technical-reports/robust-permutation-tests-correlation-and-regression-coefficients).
-These motivate required assumptions and further derivation; they are not
-evidence that our proposed high-dimensional/repeated-condition implementation
-already satisfies them.
+### 32.4 Candidate null test, multiplicity and uncertainty
 
-Planning validation for this update: reviewed the current task/behavior help,
-contrast and permutation contracts, M4/M5 failure policies and release checklist;
-checked the methodological sources; reviewed the plan diff. No executable,
-test, inference threshold or existing release status changed. M6's outstanding
-Linux validation, public-data comparison and final release documentation/review
-remain as listed in Section 31.
+**Research priority: studentized subject-level multiplier inference on frozen
+scores.** This tests equality of score correlations under specified moments and
+sample sizes, without asserting exchangeability of group distributions. It is
+an asymptotic candidate to derive and calibrate, not a validated production test.
+Conditional on A, inference operates on a small fixed number of score endpoints;
+high voxel dimension affects discovery stability and power but does not create
+p separately tested score coordinates. Growth in conditions/LVs would require
+additional theory/calibration rather than automatic high-dimensional claims.
 
+For endpoint `c` in group `g`, use evaluation scores standardized with empirical
+means and variances defined with divisor `n_g`. Let `z_t,z_u` denote these
+standardized scores and `r_gc=mean(z_t*z_u)`. The correlation influence function
+candidate, including estimation of both variances, is
+
+```text
+phi[i,g,c] = z_t[i,g,c]*z_u[i,g,c]
+             - (r[g,c]/2) * (z_t[i,g,c]^2 + z_u[i,g,c]^2)
+psi[i,g,c] = phi[i,g,c] - mean_i(phi[i,g,c])
+SE[h,c]^2 = sum_g a[h,g]^2 * sum_i psi[i,g,c]^2 / (n_g*(n_g-1))
+delta_star[b,h,c] = sum_g a[h,g] * sum_i xi[b,g,i]*psi[i,g,c]
+                    / sqrt(n_g*(n_g-1))
+T[h] = max_c abs(delta[h,c] / SE[h,c])
+T_star[b,h] = max_c abs(delta_star[b,h,c] / SE[h,c])
+```
+
+Start development with independent Rademacher multipliers `xi=+1/-1` with equal
+probability, fixed observed studentization, and the finite-sample variance
+factor shown. The same subject multiplier is shared across all of that subject's
+conditions and all named hypotheses. Different independent subjects get
+independent multipliers. The null replicates are centered at zero, not at the
+observed group difference. These formulas and finite-sample choices must pass
+independent analytic/perturbation/parity checks before being frozen; covariance
+and slope influence functions cannot be substituted for correlation.
+
+For `K=1,C=1`, this is a two-sided standardized correlation-difference test.
+For a declared condition family, the maximum statistic supplies one omnibus
+p-value per named group contrast; it does not supply per-condition p-values.
+If later offered, prespecified condition-specific tests must join the declared
+multiplicity family. No voxelwise or latent-subspace significance is implied.
+
+Use conservative `>=` ties and `(1 + exceedances)/(B + 1)` for the Monte Carlo
+candidate; record B, tail counts, seed and Monte Carlo uncertainty. The plus-one
+formula does not make multiplier inference finite-sample exact. Start calibration
+with B=9,999; freeze B or its supported range and tolerances before confirmation.
+Apply Holm adjustment across every named comparison requested in a run. Shared
+multipliers retain dependence but do not alone justify a max-T correction
+across hypotheses under partial nulls. Separate runs/splits are not one corrected
+family. First production scope can expose only the single two-group comparison;
+GC3 must validate multi-contrast FWER before enabling the generalized syntax.
+
+**Narrow exact reference:** with A fixed independently, whole paired score
+profiles can be reassigned between groups if their joint distributions are
+exchangeable (or the design justifies the randomization). Preserve group sizes
+and X/Y pairing; recompute group correlations and SEs for each assignment.
+Never shuffle Y against X to test equal nonzero associations. Enumerate all
+unique assignments for tiny designs, including the observed assignment once,
+and count ties conservatively. This route is an exact reference under its
+stronger null, not the robust method's calibration substitute. Equal correlations
+alone do not justify it. Initially retain it as a research oracle rather than
+adding a second production method without independent evidence.
+
+**Degeneracy:** zero score variance, perfect correlation with zero influence
+variance, zero contrast SE, nonfinite arithmetic, insufficient independent
+subjects, incompatible artifact and failed learning have distinct reasons.
+No epsilon SE, clipped correlation, dropped coordinate or redraw-until-valid.
+If any required endpoint/draw is undefined, its comparison has no p-value;
+retain diagnostics. Invalid hypotheses remain in the declared Holm family
+(using p=1 internally only for bookkeeping, never reporting a valid p=1).
+Freeze roundoff versus genuine-boundary policies and test extreme magnitudes.
+
+**Intervals are a separate GC4 deliverable.** Report point estimates and SEs
+first; do not automatically turn the asymptotic SE into an advertised interval.
+Research conditional-on-A pointwise and simultaneous intervals using joint
+within-group subject resampling or validated multiplier inversion. Hold A fixed,
+retain the same coordinate/failure policy, and explicitly test coverage, width
+and boundary behavior. Refitting discovery changes the uncertainty target and
+is not part of these intervals. Existing nested U intervals do not apply.
+
+### 32.5 Proposed user workflow and output contract
+
+The following illustrates a proposed interface only. All new options and the
+artifact format need a parser/schema review before implementation:
+
+```sh
+# Discovery subjects only; common image/mask/table options omitted.
+-method pls -mode behavior -behav Memory,Accuracy \
+  -shared_fit balanced_within_covariance -shared_components 1 \
+  -shared_save discovery_model.json
+
+# Independent evaluation subjects only; load weights and transforms unchanged.
+-shared_load discovery_model.json \
+  -compare_relationship patients_vs_controls 'SYM: +patients -controls' \
+  -compare_test multiplier -compare_draws 9999 -compare_seed 42 \
+  -compare_save subject_multipliers.txt
+```
+
+The proposed `shared_fit` name deliberately distinguishes the new training
+criterion from existing `-normalization correlation|covariance` semantics.
+Model loading fixes behavior order, mask/geometry and transforms; conflicting
+fit/normalization options are errors. Require an explicit method for inference;
+loading/projecting alone is descriptive. A later combined fit/evaluate command
+may accept a subject-role manifest, with identical isolation and output. Do not
+reuse old permutation/within-group bootstrap indices for new null multipliers.
+Reject simultaneous legacy `-permute_test` or unsupported mean/group modes.
+
+Before calculation, a design-only report must expose discovery/evaluation
+counts and disjoint identities, input/behavior/condition order, the learning
+criterion, model identity, chosen component, group coefficients, endpoint
+family, inferential target and unsupported-design errors. Contrast expressions
+retain the familiar `SYM:` grammar; finite nonzero zero-sum coefficients,
+unique names and unambiguous known labels are required. Do not unit-normalize
+user coefficients. Scaling a contrast scales delta/SE; reversing it reverses
+delta, leaving its two-sided p-value unchanged.
+
+Candidate artifacts (exact schema/version to freeze in GC0):
+
+- `.shared.json` plus referenced weight maps/tables: complete portable model,
+  coordinate conventions, masks, transforms, axes, training roles/counts,
+  selection and gap diagnostics, version and integrity/provenance metadata.
+- `.shared_scores.1D`: subject/group/condition/role, brain and behavior scores,
+  artifact identity and validity. Discovery/evaluation rows remain distinguishable.
+- `.relationship.1D`: per-group r/n, signed contrast delta/SE, omnibus statistic,
+  raw and Holm p-values, endpoint/family IDs, method and failure reasons.
+- `.relationship.json`: matching structured design/results, conditional-target
+  statement, Monte Carlo details and unsupported/invalid diagnostics.
+- Versioned multiplier replay: subject IDs/order, group/condition mappings,
+  artifact/endpoint identity, multiplier law/values, seed/count and method.
+  Validate finite allowed draws and exact agreement of axes before replay.
+
+Unavailable numbers use JSON null, text NaN with explicit validity, and finite
+map storage with companion validity masks where applicable. Weight maps are
+not significance maps and receive no unjustified statistic codes. Preserve all
+existing PLSC/PLSR output names, semantics, numerical thresholds and metadata.
+
+### 32.6 Validation and prospective acceptance gates
+
+**A. Deterministic construction and estimator references.** Build a small
+hand-computable discovery/evaluation fixture (two groups, several voxels, two
+behaviors), with independently derived means/scales/cross-block matrix, thin
+SVD, raw projection coefficients, held-out scores, correlations and contrasts.
+Use independent scalar and vectorized references, not wrappers around C or each
+other. Match nondegenerate SVDs after joint signs; verify reconstruction and
+subspaces for tied fixtures rather than asserting unique tied vectors. Test:
+
+- Row/subject order invariance, group relabeling with coefficient remapping,
+  feature/behavior reorder with matching axes, and contrast sign/scale rules.
+- Common positive feature-unit rescaling with a corresponding model refit;
+  known fixed-model projection calculations; geometry and selected sub-bricks.
+- Equal-group weighting versus an intentionally unequal row-pooled reference;
+  mean-offset examples with zero within-group association to expose pooling
+  artifacts; opposite-sign cancellation and training rank/gap boundaries.
+- The analytic population score correlation for fixed raw weights `w_x,w_y`:
+  `rho = w_x' Sigma_XY w_y / sqrt((w_x' Sigma_XX w_x)*(w_y' Sigma_YY w_y))`.
+  Distinguish equal covariance, equal correlation and equal regression slope.
+- Influence-function derivation using the delta method and independent
+  finite-weight perturbations of empirical distributions; known bivariate
+  Gaussian asymptotic variance `(1-rho^2)^2/n` as a check, not a nonnormal SE.
+- Explicit identical multipliers against scalar/vectorized references;
+  within-subject repeated-condition covariance, ties/tails, Holm bookkeeping,
+  failure propagation, zero/extreme scales, replay and all rejection paths.
+
+**B. Leakage and selection tests.** Mutating evaluation X/Y must leave the saved
+model, scales, mask, selected component and discovery diagnostics byte-identical.
+Permuting evaluation group labels must not alter projected scores. All rows of
+a subject stay together; overlaps/duplicate role assignments fail. Fail closed
+on missing/misordered/incompatible artifact fields. Include negative controls
+that intentionally fit/select on evaluation data or try many splits, to show
+what the protected path prevents; never include those as supported procedures.
+No relabeling of descriptive full-data results as held-out inference is allowed.
+
+**C. Exact references and conditional calibration.** Enumerate tiny eligible
+label assignments independently, verifying statistics, identity/tie counts and
+p-values. Test robust inference separately with a fixed artifact and known score
+distributions. Freeze a scenario manifest with actual numerical parameters,
+seeds, replication counts, B, thresholds and endpoint families before running
+confirmation. The following is the development grid, not a completed manifest:
+
+| Axis | Required development coverage |
+| --- | --- |
+| Associations | Equal zero and equal nonzero correlations (e.g. 0, .3, .7); signed alternatives, reversed associations and correlations near the boundary. |
+| Sample sizes | Evaluation smaller-group n=20, 40, 80, 160 with 1:1, 1:2 and 1:4 ratios. Small-n failures may restrict support only before fresh confirmation. |
+| Distributions | Gaussian, skewed and heavy-tailed score pairs with the required finite fourth moments; t with df=5 and 8 as stress/development cases. Infinite-fourth-moment examples are explicitly outside the proposed regular assumptions. |
+| Nuisance differences | Large mean offsets, unequal score variances and distributional shapes at equal score correlation; dependence within each paired score must be preserved. |
+| Families | C=1 first; then C=2/4 repeated conditions, correlated endpoints, three-group/all-pairwise contrasts and partial-null mixtures for GC3. |
+| Failures | Constant/near-constant scores, perfect correlations, zero influence SE, nonfinite inputs, invalid draws, learning rank loss/ties, canceled common signal and incompatible models. |
+
+In a fixed-artifact study, construct paired score laws with known correlations
+and unequal marginals; provide an analytic construction or independent numerical
+verification of their true targets. A scenario labeled null must satisfy the
+*score-correlation* null, not merely equality of a latent parameter or of raw
+X–Y covariance. Do not discard simulations whose fitted model is inconvenient.
+
+**D. End-to-end learning plus evaluation.** Repeat independently generated
+discovery/evaluation samples, fitting A anew each time, with known joint X/Y
+models. Vary p below/near/above discovery n (including thousands of features),
+q=1/3/10, discovery n=40/80/160 per group, group imbalance, signal rank/gaps,
+voxel correlation and planted shared versus orthogonal group-specific effects.
+Record actual projected population correlations using the covariance formula
+above for each A. For size studies, use constructions proving H0[A] for every
+eligible learned A (e.g. common standardized joint covariance with group-specific
+block-wide scales/offsets), or independently justified conditional constructions.
+Equal raw cross-block matrices with unequal within-block covariance need not be
+null after projection. Never classify replicates as null by noisy estimated r.
+
+Measure discovery failure/stability, conditional type-I error, unconditional
+rejection, evaluation failure, effect bias and power separately. Cancellation
+and effects outside the learned representation quantify sensitivity limits;
+a lack of power there does not establish population equality. Include strong
+shared-signal positive controls as well as weak/noisy discovery. A fixed-model
+calibration alone cannot validate the full split/selection implementation.
+For repeated conditions, every simulation/resample preserves subject profiles.
+
+**E. Frozen confirmation gates.** Retain the earlier proposal's stringent
+new-family gates; no existing M4/M5 threshold is changed:
+
+- Separate development and untouched confirmation seeds. At least 10,000
+  independent datasets per regular null scenario, increasing that count
+  prospectively if needed for the number of endpoints and interval precision.
+- At alpha .01/.05/.10, require family-adjusted one-sided 99% Clopper–Pearson
+  upper bounds for type-I error/FWER no larger than alpha+.005/.01/.015.
+  Predeclare the full scenario/alpha/endpoint count and use Bonferroni allocation
+  of the .01 confidence error budget. Flag lower bounds above alpha; report
+  bounds and conservatism as well as pass/fail.
+- Evaluate rejection among defined comparisons and unconditional rejection;
+  separately require at most 1% undefined analyses in the regular family,
+  counting discovery failures. Use a prospective simultaneous upper-bound gate
+  for this rate as well. Degenerate fixtures have exact expected failure rules.
+- Predeclare power alternatives/positive controls and numeric acceptance levels
+  before confirmation (recommended strong-control power lower bound >=.80,
+  with the same prespecified confidence accounting). Examine ordered effect/n
+  power trends with Monte Carlo uncertainty; do not demand noisy pointwise
+  monotonicity. Report low power and effect bias, not only false positives.
+- Freeze method, finite-sample factors, B, moment/sample-size scope, gap/rank
+  rules, tolerances, families and source versions. A failed gate triggers
+  diagnosis and fresh confirmation after a justified change, never relaxed
+  tolerances, dropped failing scenarios or a renamed successful smoke test.
+- GC4 intervals need separate nominal coverage, width and undefined gates,
+  specifying pointwise versus simultaneous families before confirmation.
+
+**F. Production parity and release.** Only after a method passes research
+confirmation, compare C against both independent references with identical
+models/data/draws, including every invalidity case. Validate Make and CMake on
+macOS and Linux; test allocations, sanitizers, model round trips, serialization
+precision, short writes and metadata. Reuse existing main-suite fixtures and
+small synthetic cases; register extended research scripts separately. Run
+existing PLSC/PLSR regressions and shared-helper consumers without weakened
+assertions. Benchmark equivalent inputs with fixed compiler/thread settings,
+including discovery feature dimension and evaluation/draw costs. A pinned
+public-data illustration must use independent roles and matched reference
+calculations; it supplements, rather than replaces, null/coverage calibration.
+
+### 32.7 Milestones, remaining decisions and subsequent queue
+
+The user has selected the shared-representation scientific objective. The
+specific learner, conditional test and interface above are recommended research
+contracts, not completed evidence. GC0 should produce a decision record, worked
+fixture and executable versioned development/confirmation protocol. Open items
+before freezing are: required covariates/dependence in the intended application;
+external discovery versus explicit internal split/counts; common-scale learner
+acceptance; numerical gap/near-zero rules; supported sample sizes; and final
+schema/power scenario parameters. Do not invent dataset properties to close them.
+
+| Milestone | Refocused deliverable | Completion gate |
+| --- | --- | --- |
+| GC0 | Shared learner, frozen-score correlation target, role isolation and protocol | Worked design, exact contracts, interface/schema and prospective validation manifest reviewed/frozen. |
+| GC1 | Independent shared-fit and correlation-difference research | Deterministic references, influence derivation, leakage controls, fixed-artifact and end-to-end confirmation pass for K=1/C=1/two groups. |
+| GC2 | First production shared-representation group comparison | Fit/save/load/project plus robust comparison and diagnostics; reference parity, regressions and both build systems. M6 release checks remain prerequisites for release, not for current research planning. |
+| GC3 | Complete repeated conditions and multiple group contrasts | Joint-subject endpoint inference, partial-null/Holm FWER and condition/composite interpretation independently confirmed before enabling. |
+| GC4 | Conditional effect intervals and release | Separate coverage/width/undefined confirmation, documentation/history, public-data illustration and cross-platform release review. |
+
+Expected implementation work stays in `3dPLS.c`, `thd_pls.c/.h`, the PLS tests
+and audit manifest, and applicable build/test registrations. Reuse the design,
+SVD, rank/gap and projection infrastructure where contracts match. The current
+`THD_pls_behavior_fit` and `THD_pls_project` use group-specific cell transforms
+and U blocks; a common-model contract requires an explicit adapter/new API,
+not passing differently interpreted arrays through the old API. Current
+`THD_pls_score_correlation` is an estimation helper, not a group test. Audit
+`thd_permute` for RNG/replay support; old within-group permutation rows do not
+implement these nulls. Preserve existing API ownership and behavior, and update
+both build systems if actual new compiled files are added.
+
+The subsequent extension queue remains:
+
+1. **GC0–GC4:** shared-representation brain–behavior relationship comparisons.
+2. **M11 plus trial-level M12:** distinguish continuous series from trial beta
+   images; define subject/run/trial/stimulus units, lags/censoring, temporal
+   dependence, beta uncertainty, held-out units and nulls. Their relative
+   implementation order remains open; unrelated M12 QC/interoperability is
+   not automatically promoted.
+3. **M10:** ROI summaries versus patterns, surface correspondence/area weighting,
+   searchlight neighborhoods/boundaries, local statistics and spatial correction.
+
+M6 still requires Linux Make/CMake validation, a pinned public-data comparison
+and final documentation/history/release review. This refocus does not close it.
+Mean-response comparisons, slope/covariance targets, spatial-pattern equality,
+multiple-LV/subspace inference, cross-fitting and nuisance/dependence models are
+separate future proposals, not hidden additions to the first GC release.
+
+Methodological grounding: [Krishnan et al., 2011](https://doi.org/10.1016/j.neuroimage.2010.07.034)
+for PLS brain/behavior scores; [Kriegeskorte et al., 2009](https://doi.org/10.1038/nn.2303)
+for selection/inference independence; [Chung and Romano, 2013](https://arxiv.org/abs/1304.5939)
+for the distinction between distributional exchangeability and parameter-null
+inference. These sources motivate the design, not validate the particular
+common-scale learner/multiplier procedure proposed here. The correlation
+influence function and finite-sample method require the independent derivation
+and confirmation described above.
+
+Planning validation: reviewed the current design/fit/projection/evaluation
+contracts in `thd_pls.h/.c`, resampling declarations, main test setup, and the
+methodological sources. This change adds no code, supported options or claimed
+calibration results. Validation is limited to documentation consistency, the
+analytic example and `git diff --check`; no numerical executable tests or
+confirmation simulations were run for this planning-only update.
 
 ## 33. M7 shared PLS-regression front end (2026-12-01)
 

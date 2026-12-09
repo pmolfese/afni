@@ -631,6 +631,14 @@ if(ENABLE_TESTS)
   target_link_libraries(thd_cca_rows_audit PRIVATE AFNI::mri eispack NIFTI::nifti2 NIFTI::nifticdf m)
   set_target_properties(thd_cca_rows_audit PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/src/pmolfese/tests/bin")
+  add_executable(thd_cca_separate_audit
+    ${CMAKE_SOURCE_DIR}/src/pmolfese/tests/pls_audit/cca_separate_driver.c
+    ${CMAKE_SOURCE_DIR}/src/thd_cca.c
+    ${CMAKE_SOURCE_DIR}/src/thd_linalg.c)
+  target_include_directories(thd_cca_separate_audit PRIVATE ${CMAKE_SOURCE_DIR}/src)
+  target_link_libraries(thd_cca_separate_audit PRIVATE eispack m)
+  set_target_properties(thd_cca_separate_audit PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/src/pmolfese/tests/bin")
   add_executable(thd_cca_ridge_audit
     ${CMAKE_SOURCE_DIR}/src/pmolfese/tests/pls_audit/cca_ridge_driver.c
     ${CMAKE_SOURCE_DIR}/src/thd_cca.c
@@ -786,6 +794,34 @@ if(ENABLE_TESTS)
               ${CMAKE_SOURCE_DIR}/src/pmolfese/tests/pls_audit/test_cca_separate.py)
           set_tests_properties(3dCCA:separate-nuisance-contract PROPERTIES
             LABELS "3dCCA;numeric;reference"
+            ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;VECLIB_MAXIMUM_THREADS=1")
+          add_test(NAME 3dCCA:separate-nuisance-production
+            COMMAND ${Python_EXECUTABLE}
+              ${CMAKE_SOURCE_DIR}/src/pmolfese/tests/pls_audit/test_cca_separate_production.py
+              --driver $<TARGET_FILE:thd_cca_separate_audit>)
+          set_tests_properties(3dCCA:separate-nuisance-production PROPERTIES
+            LABELS "3dCCA;numeric;unit"
+            ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;VECLIB_MAXIMUM_THREADS=1")
+          add_test(NAME 3dCCA:separate-nuisance-cli
+            COMMAND ${Python_EXECUTABLE}
+              ${CMAKE_SOURCE_DIR}/src/pmolfese/tests/pls_audit/test_cca_separate_cli.py
+              --bin $<TARGET_FILE:3dCCA>)
+          set_tests_properties(3dCCA:separate-nuisance-cli PROPERTIES
+            LABELS "3dCCA;numeric;integration"
+            ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;VECLIB_MAXIMUM_THREADS=1")
+          add_test(NAME 3dCCA:separate-method-operator
+            COMMAND ${Python_EXECUTABLE}
+              ${CMAKE_SOURCE_DIR}/src/pmolfese/tests/pls_audit/test_cca_separate_method.py
+              --driver $<TARGET_FILE:thd_cca_separate_audit>)
+          set_tests_properties(3dCCA:separate-method-operator PROPERTIES
+            LABELS "3dCCA;numeric;reference"
+            ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;VECLIB_MAXIMUM_THREADS=1")
+          add_test(NAME 3dCCA:separate-inference-api
+            COMMAND ${Python_EXECUTABLE}
+              ${CMAKE_SOURCE_DIR}/src/pmolfese/tests/pls_audit/test_cca_separate_inference.py
+              --driver $<TARGET_FILE:thd_cca_separate_audit>)
+          set_tests_properties(3dCCA:separate-inference-api PROPERTIES
+            LABELS "3dCCA;numeric;unit"
             ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1;VECLIB_MAXIMUM_THREADS=1")
           add_test(NAME 3dCCA:evaluation-cli
             COMMAND ${Python_EXECUTABLE}

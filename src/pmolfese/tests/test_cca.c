@@ -556,9 +556,133 @@ static int cca_ridge_contract(void)
    return 0;
 }
 
+/* C1 owns both spaces; test ordinary/part/common/bipartial normalization,
+   compatibility and failure cleanup for every local fit/score allocation. */
+static int cca_separate_contract(void)
+{
+   float x[48], y[32], zx[16], zy[32], bad[16];
+   double xs[32], ys[32], oldxs[32], oldys[32];
+   THD_cca_separate *fit;
+   THD_cca_model *ordinary;
+   THD_cca_partial *partial;
+   int mode, i, j, a, calls, baseline, total = 0, test_total = 0;
+   char err[512] = "";
+   for (i = 0; i < 16; i++) {
+      zx[i] = i;
+      zy[2*i] = i%2; zy[2*i+1] = i*i;
+      bad[i] = NAN;
+      for (j = 0; j < 3; j++) x[3*i+j] = sin((i+1)*(j+1)*.71)+i;
+      for (j = 0; j < 2; j++) y[2*i+j] = cos((i+2)*(j+1)*.39)-i;
+   }
+   for (mode = 0; mode < 4; mode++) {
+      const float *z1 = mode ? zx : NULL;
+      const float *z2 = mode == 2 ? zx : (mode == 3 ? zy : NULL);
+      int nz1 = mode ? 1 : 0, nz2 = mode == 2 ? 1 : (mode == 3 ? 2 : 0);
+      alloc_call = 0;
+      fit = THD_cca_separate_fit(x,y,z1,z2,16,3,2,nz1,nz2,0,0,1e-10,err,sizeof(err));
+      CHECK(fit);
+      calls = alloc_call; total += calls;
+      CHECK(fit->x.d == (mode ? 14 : 15));
+      CHECK(fit->y.d == (mode == 3 ? 13 : (mode == 2 ? 14 : 15)));
+      CHECK(THD_cca_separate_scores(fit,xs,ys,err,sizeof(err)));
+      for (j = 0; j < fit->k; j++) {
+         double dot = 0, xx = 0, yy = 0;
+         for (i = 0; i < 16; i++) {
+            dot += xs[2*i+j]*ys[2*i+j];
+            xx += xs[2*i+j]*xs[2*i+j]; yy += ys[2*i+j]*ys[2*i+j];
+         }
+         CHECK(NEAR(xx,(double)fit->x.d) && NEAR(yy,(double)fit->y.d));
+         CHECK(NEAR(dot/sqrt((double)fit->x.d*fit->y.d),fit->rho[j]));
+      }
+      if (!mode) {
+         ordinary = THD_cca_fit(x,y,16,3,2,0,0,1e-10,err,sizeof(err)); CHECK(ordinary);
+         CHECK(THD_cca_project(ordinary,x,y,16,oldxs,oldys,err,sizeof(err)));
+         for (i = 0; i < 32; i++) CHECK(NEAR(xs[i],oldxs[i]) && NEAR(ys[i],oldys[i]));
+         THD_cca_free(ordinary);
+      }
+      if (mode == 2) {
+         partial = THD_cca_partial_fit(x,y,zx,16,3,2,1,0,0,1e-10,err,sizeof(err)); CHECK(partial);
+         CHECK(THD_cca_partial_scores(partial,oldxs,oldys,err,sizeof(err)));
+         for (i = 0; i < 32; i++) CHECK(NEAR(xs[i],oldxs[i]) && NEAR(ys[i],oldys[i]));
+         THD_cca_partial_free(partial);
+      }
+      baseline = live;
+      alloc_call = 0; fail_call = 1;
+      CHECK(!THD_cca_separate_scores(fit,xs,ys,err,sizeof(err)) && live == baseline);
+      fail_call = 0;
+      CHECK(!THD_cca_separate_scores(fit,NULL,ys,err,sizeof(err)));
+      CHECK(!THD_cca_separate_scores(fit,xs,NULL,err,sizeof(err)));
+      {
+         int rows[30], test_calls;
+         THD_cca_null *test;
+         for (i = 0; i < 2*fit->x.d; i++) rows[i] = i%fit->x.d;
+         alloc_call = 0;
+         test = THD_cca_separate_test(fit,2,rows,0,err,sizeof(err)); CHECK(test);
+         test_calls = alloc_call; test_total += test_calls;
+         for (i = 0; i < fit->k; i++) CHECK(test->count[i] == 2 && test->p_fwer[i] == 1);
+         THD_cca_null_free(test); CHECK(live == baseline);
+         for (i = 1; i <= test_calls; i++) {
+            alloc_call = 0; fail_call = i; err[0] = '\0';
+            CHECK(!THD_cca_separate_test(fit,2,rows,0,err,sizeof(err)));
+            CHECK(live == baseline && err[0]);
+         }
+         fail_call = 0;
+         CHECK(!THD_cca_separate_test(fit,INT_MAX,rows,0,err,sizeof(err)));
+         CHECK(!THD_cca_separate_test(fit,2,NULL,0,err,sizeof(err)));
+         CHECK(!THD_cca_separate_test(fit,2,rows,1,err,sizeof(err)));
+         CHECK(live == baseline);
+         /* Caller corruption is outside the contract, but numerical failure
+            must still abort, report the hypothesis, and release scratch. */
+         for (j = 0; j < fit->x.p; j++) fit->x.weight[j*fit->k] = 0;
+         CHECK(!THD_cca_separate_test(fit,2,rows,0,err,sizeof(err)));
+         CHECK(strstr(err,"hypothesis 1") && live == baseline);
+      }
+      THD_cca_separate_free(fit); CHECK(!live);
+      for (a = 1; a <= calls; a++) {
+         alloc_call = 0; fail_call = a; err[0] = '\0';
+         CHECK(!THD_cca_separate_fit(x,y,z1,z2,16,3,2,nz1,nz2,0,0,1e-10,err,sizeof(err)));
+         CHECK(!live && err[0]);
+      }
+      fail_call = 0;
+   }
+   CHECK(!THD_cca_separate_fit(x,y,bad,NULL,16,3,2,1,0,0,0,1e-10,err,sizeof(err)));
+   CHECK(!THD_cca_separate_fit(x,y,NULL,bad,16,3,2,0,1,0,0,1e-10,err,sizeof(err)));
+   CHECK(!THD_cca_separate_fit(x,y,zx,NULL,16,3,2,0,0,0,0,1e-10,err,sizeof(err)));
+   CHECK(!THD_cca_separate_fit(x,y,NULL,NULL,16,3,2,1,0,0,0,1e-10,err,sizeof(err)));
+   CHECK(!THD_cca_separate_fit(x,y,NULL,NULL,INT_MAX,3,2,0,0,0,0,1e-10,err,sizeof(err)));
+   CHECK(!THD_cca_separate_fit(x,y,NULL,NULL,16,INT_MAX,2,0,0,0,0,1e-10,err,sizeof(err)));
+   CHECK(!THD_cca_separate_fit(x,y,zx,NULL,16,3,2,INT_MAX,0,0,0,1e-10,err,sizeof(err)));
+   CHECK(!THD_cca_separate_fit(x,y,NULL,NULL,16,3,2,0,0,0,0,NAN,err,sizeof(err)));
+   CHECK(!THD_cca_separate_fit(zx,y,zx,NULL,16,1,2,1,0,0,0,1e-10,err,sizeof(err)));
+   CHECK(!THD_cca_separate_scores(NULL,xs,ys,err,sizeof(err)));
+   CHECK(!THD_cca_separate_test(NULL,2,NULL,0,err,sizeof(err)));
+   {
+      int rows[] = {0,1,2, 0,2,1, 1,0,2, 1,2,0, 2,0,1, 2,1,0};
+      THD_cca_null *test;
+      fit = THD_cca_separate_fit(x,y,zx,zy,5,3,2,1,2,1,1,1e-10,err,sizeof(err)); CHECK(fit);
+      baseline = live; alloc_call = 0;
+      test = THD_cca_separate_test(fit,6,rows,1,err,sizeof(err)); CHECK(test);
+      calls = alloc_call; test_total += calls;
+      CHECK(test->is_exact && test->count[0] >= 1 && test->count[0] <= 6);
+      THD_cca_null_free(test); CHECK(live == baseline);
+      for (i = 1; i <= calls; i++) {
+         alloc_call = 0; fail_call = i; err[0] = '\0';
+         CHECK(!THD_cca_separate_test(fit,6,rows,1,err,sizeof(err)));
+         CHECK(live == baseline && err[0]);
+      }
+      fail_call = 0; THD_cca_separate_free(fit);
+   }
+   THD_cca_separate_free(NULL);
+   CHECK(!live);
+   printf("C1 separate-space compatibility, score guards and %d local fit allocation failures passed\n",total);
+   printf("C1 candidate inference, exact/Monte Carlo guards and %d local allocation failures passed\n",test_total);
+   return 0;
+}
+
 int main(void)
 {
    char err[256] = "";
+   CHECK(!cca_separate_contract());
    CHECK(!cca_ridge_selection_contract());
    CHECK(!cca_ridge_contract());
    CHECK(!cca_metrics_contract());

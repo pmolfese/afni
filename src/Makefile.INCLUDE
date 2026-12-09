@@ -1896,6 +1896,12 @@ pmolfese/tests/bin/thd_cca_ridge_audit: pmolfese/tests/pls_audit/cca_ridge_drive
 	$(CCOMP) -o $@ pmolfese/tests/pls_audit/cca_ridge_driver.c thd_cca.o thd_linalg.o $(INFLAGS) $(LFLAGS) -lmri -lf2c -lm
 
 .PHONY: thd_cca_heldout_audit
+.PHONY: thd_cca_separate_audit
+thd_cca_separate_audit: pmolfese/tests/bin/thd_cca_separate_audit
+pmolfese/tests/bin/thd_cca_separate_audit: pmolfese/tests/pls_audit/cca_separate_driver.c thd_cca.h thd_cca.o thd_linalg.o $(LIBMRI_OBJ)
+	@mkdir -p pmolfese/tests/bin
+	$(CCOMP) -o $@ pmolfese/tests/pls_audit/cca_separate_driver.c thd_cca.o thd_linalg.o $(INFLAGS) $(LFLAGS) -lmri -lf2c -lm
+
 thd_cca_heldout_audit: pmolfese/tests/bin/thd_cca_heldout_audit
 pmolfese/tests/bin/thd_cca_heldout_audit: pmolfese/tests/pls_audit/cca_heldout_driver.c thd_cca.h thd_cca.o thd_linalg.o $(LIBMRI_OBJ)
 	@mkdir -p pmolfese/tests/bin

@@ -14,7 +14,7 @@ retained below so earlier validation records remain traceable.
 | M8b | Unrestricted sequential inference | Yes — independent single rows | Null-space completion, closed testing, PermCCA references and frozen calibration passed. |
 | M8c | Common-nuisance partial CCA | Yes — scoped | Shared numeric nuisance plus intercept, residual-coordinate replay, independent references and frozen calibration passed. |
 | M8d | Restricted-exchangeability inference | Yes — equal-size whole clusters, bounded nuisance scope | C API, frozen exact/calibration gates, row alignment, strict replay and CLI/output/help tests pass in macOS Make/CMake. General nesting, unequal clusters and arbitrary row nuisance remain unsupported; Linux release validation remains in C3. |
-| C1 | Separate nuisance designs (part/bipartial CCA) | In progress — reference stage | Separate-space fitting/normalization contract and executable exact-tail references added below. Production API/CLI, native unequal-basis inference comparison and fresh calibration remain pending. Common-nuisance validation does not cover it. |
+| C1 | Separate nuisance designs (part/bipartial CCA) | In progress — candidate C inference API validated; calibration protocol frozen | Descriptive CLI/replay and one-sided external comparison are complete. Production C candidate inference passes numerical/native/negative/allocation tests. Fresh null/FWER calibration and inference integration remain pending; CLI inference is disabled. |
 | C2 | Held-out evaluation and nuisance projection | Yes — scoped, completed 2026-12-07 | Fixed holdout/grouped K-fold CLI, train-only common-nuisance/PCA transforms, signed metrics, complete-fold aggregation, full JSON provenance/state and strict replay. Positive/leakage/negative/legacy replay tests pass in macOS Make/CMake; three executable help examples. Nested tuning and role-specific transforms remain separate extensions. |
 | M9a | Ridge CCA | Yes — scoped fitting and nested held-out evaluation, 2026-12-07 | Objective/reference, frozen C state, grouped tuning/refits, provenance, CLI/help/examples and strict serialized replay pass in macOS Make/CMake. Fixed/tuned inference requires its own contract and calibration; Linux release validation remains C3. |
 | M9b | PMD sparse CCA | No — not started | Freeze PMD variant, normalization, constraints and deflation; C2 for tuning; matched-objective reference, convergence and separate inference checks. |
@@ -57,41 +57,138 @@ These extensions are not prerequisites for the C3 release review.
 Historical statements below that M8c is outstanding describe earlier milestones;
 the current milestone table supersedes them.
 
-## Neuroimaging CCA toolbox comparison — 2026-12-06
+## Neuroimaging CCA toolbox comparison — reassessed 2026-12-07
 
-This is a comparison of documented capabilities, not a new numerical benchmark
-or a claim of equivalent estimators or p-values. Links identify upstream
-documentation/source; pin versions and objectives before using a package as a
-validation reference. Existing pinned PermCCA evidence below remains unchanged.
+**Assessment updated for the C1 descriptive CLI on 2026-12-08:** 3dCCA now combines a native AFNI
+volume/table workflow, scoped classical permutation inference and nested
+held-out ridge evaluation. The previous table's statement that regularization
+and tuning were absent was stale. C1 adds independently validated separate-space
+fitting to the C API and command line, with outputs and descriptive mapping
+replay. Separate nuisance held-out evaluation and calibrated permutation tests
+remain unavailable. External package information below was checked on 2026-12-07.
 
-| Package / environment | Relevant documented features | Implications for 3dCCA |
+This is a review of the current development checkout and upstream documentation,
+not a new cross-package benchmark. Upstream links were checked for this review;
+version-pin software before numerical comparisons. Existing frozen references,
+calibrations and their historical source hashes remain unchanged. A feature
+being documented elsewhere does not establish equivalent objectives, defaults,
+statistical guarantees or end-to-end usability.
+
+### What is available in 3dCCA now?
+
+| Capability | Availability | Boundary that matters for comparison |
 | --- | --- | --- |
-| **3dCCA / AFNI, C command** | Classical CCA, optional PCA on either block, common-nuisance partial CCA, sequential permutation tests with closed testing, verified index replay, and volume weights/loadings/scores with validity and provenance. | Current strength is a direct mask/table/image workflow with explicit rank, degeneracy and inferential contracts. Restricted permutations are completed for validated equal-size whole clusters. Prespecified grouped held-out evaluation, train-only common-nuisance/PCA transforms and bound JSON replay are now supported. Regularization/tuning and surface input remain absent. |
-| **[PermCCA / MATLAB–Octave](https://github.com/andersonwinkler/PermCCA/blob/master/permcca.m)** | Classical sequential inference with closure; partial, part and bipartial CCA; Huh–Jhun and Theil constructions; user-supplied permutation sets, including suitably constructed restricted arrangements. | Closest inference reference. M8d and C1 address its broader exchangeability and nuisance scope. Theil selection and permutation sets must be compatible; supplying arbitrary block indices is not sufficient. |
-| **[UCL CCA/PLS Toolkit / MATLAB](https://anaston.github.io/cca_pls_toolkit/)** | Classical, PCA and regularized CCA, alongside PLS/sparse PLS. Its [configuration](https://anaston.github.io/cca_pls_toolkit/cfg/) supports holdout/validation splits, parameter search, confound preprocessing, block structures, permutation testing and weight-stability measures. | Closest broader brain–behavior workflow comparison. C2 and M9a close the main evaluation/tuning gaps. Its documented sparse PLS option should not be counted as sparse classical CCA. |
-| **[SCCAN / ANTsR](https://antsx.github.io/ANTsR/reference/sparseDecom2.html)** | Sparse paired decompositions with masks, spatial cluster constraints, smoothing, priors/initialization and empirical per-vector permutation significance. The [neuroimaging tutorial](https://stnava.github.io/sccanTutorial/) demonstrates training/test evaluation. | Relevant to interpretable spatial maps. M9b introduces PMD sparsity, but does not by itself reproduce SCCAN's spatial constraints or estimator. Spatial penalties would need a separate contract and validation. |
-| **[Pyrcca / Python](https://github.com/gallantlab/pyrcca)** | Regularized/kernel CCA with fMRI examples and held-out cross-dataset prediction. The [methods paper](https://escholarship.org/uc/item/1b47s3vq) describes cross-validation over regularization and component count. | Useful reference for C2/M9a after matching objectives, scaling and penalty units. Cross-dataset prediction correlations are distinct from held-out canonical score correlations and sequential hypothesis tests. |
-| **[Fusion ICA Toolbox (FIT) / MATLAB](https://github.com/trendscenter/fit)** | Neuroimaging fusion including CCA–joint ICA, alongside joint and parallel ICA; example applications span fMRI, EEG and genetic measurements. | Relevant to a future multimodal fusion program. This is a different analysis objective from the current two-block brain–behavior command, not a missing switch in classical CCA. |
+| Classical CCA and optional separate PCA caps | Command and C API | Prespecified caps, rank and tied-cut guards; no automatic feature standardization. |
+| Common-nuisance partial CCA | Command, C API and validated scoped inference | Same numeric nuisance columns plus intercept on both blocks; residual-coordinate inference has stated exchangeability assumptions. |
+| Separate X/Y nuisance designs: part/bipartial CCA | **Descriptive command and C fit/score API** | Own bases, dimensions and normalization; outputs and strict descriptive mapping replay. New-row transforms and inference/calibration remain pending. |
+| Sequential classical permutation inference | Command and C API | Complete remaining-mode spaces and closed testing; undefined tied/unit cases remain explicit. This does not validate ridge inference. |
+| Restricted permutations | Command and C API, bounded scope | Equal-size whole clusters with fixed roles and supported role nuisance. Not arbitrary nesting, unequal clusters or arbitrary row-level nuisance. |
+| Held-out evaluation | Command and C API | Prespecified grouped K-fold/fixed holdout; train-only common-nuisance/PCA transforms; signed score correlations and complete-fold aggregation. Grouped splitting and exchangeability are different contracts. |
+| Ridge CCA and nested tuning | Command and C API | Prespecified alpha-pair grid; inner leading-mode signed correlation criterion; complete outer refits. Does not tune masks, nuisance sets, PCA caps or mode count; no calibrated ridge p-values. |
+| Volume weights/loadings, scores and provenance | Command | Explicit mask/table/geometry checks, validity output, numerical state and strict replay binding. These are not voxelwise significance maps. |
+| General matrices/connectomes/surfaces | Numeric arrays in the C API; broader command adapters pending C4 | The current image frontend should not be described as a general matrix or surface command. |
+| Sparse, spatially constrained, kernel/deep or multiset CCA | Not implemented | M9b proposes PMD; PMD alone would not reproduce SCCAN spatial penalties or multimodal fusion. |
+| Stability/uncertainty and study-design tooling | Direction flags and held-out metrics exist; broader tools pending | No CCA bootstrap confidence intervals or sample-size planning workflow. 3dPLS features do not automatically belong to 3dCCA. |
+| Release readiness | Development validation, not completed C3 | macOS Make/CMake and independent synthetic/reference evidence exist. Linux validation, a pinned public-data comparison and final release review remain open. |
 
-Other useful references:
+### Packages, inputs and scientific roles
 
-- **[CCA-Zoo](https://github.com/jameschapman19/cca_zoo)** is a general Python
-  library with classical, ridge, partial, multiset/generalized, sparse (including
-  PMD), kernel and deep CCA, plus cross-validated model selection. It supplies
-  candidate algorithm references, not a direct neuroimaging input workflow.
-- **[gemmr](https://github.com/murraylab/gemmr)** provides generative modeling and
-  CCA/PLS sample-size assessment. It is useful for stability and study-design
-  investigations, rather than a replacement for the image-analysis command.
-- **[CCA-fMRI for SPM](https://cca-fmri.sourceforge.net/)** uses CCA for adaptive
-  spatial filtering and task-activation detection in fMRI time series. Its site
-  lists historical releases from 2007. Its within-run application differs from
-  our across-subject analysis; current compatibility has not been assessed.
+“Neuroimaging capable” has several meanings. **Image-aware** tools integrate
+images/masks or imaging experiments. **Neuroimaging-oriented matrix** tools were
+designed for or demonstrated on brain data, but receive extracted numeric
+features. **General matrix** tools can analyze imaging-derived matrices without
+understanding voxel geometry, surfaces or subject identities. **Study-design**
+tools support planning and evaluation rather than replacing the analysis
+workflow. Extraction, row alignment, feature identity and mapping results back
+to brain space remain the caller's responsibility for a matrix API.
 
-Permutation capability alone is not evidence of equivalent inference. Compare
-the null hypothesis, nuisance treatment, allowed rearrangements, treatment of
-earlier modes and multiple-testing family. In particular, classical CCA,
-regularized/sparse objectives and held-out prediction tests do not inherit one
-another's validity. See the [PermCCA methodology](https://pmc.ncbi.nlm.nih.gov/articles/PMC7573815/).
+| Package / environment | Neuroimaging relationship and input route | Main method/workflow strengths | Inference/evaluation and comparison caveat |
+| --- | --- | --- | --- |
+| **3dCCA / AFNI — C command and C API** | Image-aware volume X plus behavioral table Y; numerical APIs take matrices. | Classical/PCA, common nuisance, scoped restricted inference, grouped evaluation, nested ridge, strict state/replay; C1 descriptive separate-space fitting in command/API. | Strong documented local validation for declared scopes. C1 inference, general matrix/surface adapters, sparsity and C3 release gates remain open. |
+| **[PermCCA — MATLAB/Octave](https://github.com/andersonwinkler/PermCCA)** | Neuroimaging-oriented methodology; paired matrices, nuisance designs and optional supplied permutations. | Classical sequential CCA; partial, part and bipartial nuisance; Huh–Jhun/Theil constructions. | Closest inferential reference. Valid restricted permutations require compatible residualization and exchangeability; not an image I/O or nested predictive-model workflow. See the [methodology](https://pmc.ncbi.nlm.nih.gov/articles/PMC7573815/). |
+| **[UCL CCA/PLS Toolkit — MATLAB](https://anaston.github.io/cca_pls_toolkit/)** | Neuroimaging-oriented matrix workflow; X/Y/C `.mat` arrays, imaging examples and PALM exchangeability information. | CCA/PCA-CCA, ridge CCA, PLS and sparse PLS; train-only preprocessing, parameter search, model-stability criteria and visualization. | Statistical/holdout frameworks and restricted permutations. Closest overall workflow comparator; its choices of optimization/deflation and test target require matching. Documented sparse PLS is not evidence of a classical sparse-CCA implementation. [Configuration](https://anaston.github.io/cca_pls_toolkit/cfg/), [inputs/PALM](https://anaston.github.io/cca_pls_toolkit/analysis/), [plots](https://anaston.github.io/cca_pls_toolkit/visualization/). |
+| **[SCCAN / ANTsR](https://antsx.github.io/ANTsR/reference/sparseDecom2.html), also [ANTsPy](https://antspyx.readthedocs.io/en/latest/learn.html) — R/Python with ANTs** | Image-aware matrix decomposition: paired feature matrices with optional ANTs image masks. | Sparse components, spatial cluster constraints, mask-based smoothing, initialization/prior controls. | Empirical per-vector permutation significance is documented; input scaling affects results. Strong spatial-interpretability comparator. Its estimator, spatial constraints and p-values must not be equated with PMD or classical closed testing. |
+| **[Pyrcca — Python](https://github.com/gallantlab/pyrcca)** | Matrix library with published fMRI/cross-subject examples; imaging extraction belongs to the workflow around it. | Regularized/kernel CCA and relationships among datasets; useful nonlinear and cross-dataset prediction comparator. | Cross-validation over regularization/component count and held-out prediction in its [methods paper](https://pmc.ncbi.nlm.nih.gov/articles/PMC5118469/). Prediction of another dataset's variables is a different endpoint from 3dCCA's held-out canonical-score correlation. |
+| **[Fusion ICA Toolbox (FIT) — MATLAB](https://github.com/trendscenter/fit)** | Image-aware multimodal fusion; examples combine fMRI, EEG and genetic features. | Joint/parallel ICA and CCA–joint ICA workflows; broader modality-fusion objective. | Relevant when the scientific goal is shared multimodal sources. CCA combined with ICA is not a drop-in estimator or inferential reference for two-block brain–behavior CCA. |
+| **[CCA-Zoo — Python](https://github.com/jameschapman19/cca_zoo)** | General multiview matrix library; imaging features can be supplied after extraction. | Broad classical/ridge/partial, PMD and other sparse, multiset/generalized, kernel, deep and probabilistic methods. | Estimator/model-selection ecosystem and many candidate algorithm references. Model availability does not by itself supply imaging metadata handling or the exact nuisance/block/sequential-test guarantees of the AFNI scope. Match the particular class/objective, not the package name. |
+| **[PMA — R](https://cran.r-project.org/web/packages/PMA/PMA.pdf)** | General matrix methods with genomics-oriented examples; imaging-derived features are usable. | Penalized matrix decomposition, sparse CCA and MultiCCA; useful explicit comparator for planned M9b. | `CCA.permute` selects sparsity penalties; its `standard` and ordered/fused penalties are specific objectives. Ordered genomic-feature smoothness is not general 3-D spatial regularization, and penalty-selection permutations are not automatically sequential closed-testing inference. |
+| **[scikit-learn CCA — Python](https://scikit-learn.org/stable/modules/generated/sklearn.cross_decomposition.CCA.html)** | General paired-array estimator; caller provides imaging extraction, splits and mapping. | Convenient fit/transform/predict interface within Python pipelines; useful classical baseline. | No built-in nuisance/block permutation contract in this estimator. Default `scale=True` and iterative tolerances need matching; `score()` reports prediction R², not canonical-score correlation. |
+| **[MATLAB `canoncorr`](https://www.mathworks.com/help/stats/canoncorr.html) — Statistics and Machine Learning Toolbox** | General paired-matrix function; imaging preparation is external. | Classical coefficients, roots and scores; useful independent numerical fit reference. | Returns approximate parametric sequential F/chi-square tests. These are not PermCCA permutation p-values or a substitute for nuisance-aware restricted inference; tuning/evaluation requires surrounding code. |
+| **[gemmr — Python](https://gemmr.readthedocs.io/en/latest/)** | Study-design and simulation companion, with matrix estimators and a PMA wrapper. | CCA/PLS sample-size calculations, generative data and parameter-dependence studies. | Useful for power/stability/sample-size planning around imaging studies. Not an image-analysis frontend or evidence that a fitted association will generalize in a particular real dataset. |
+| **[CCA-fMRI for SPM — MATLAB/SPM](https://cca-fmri.sourceforge.net/)** | Image-aware, specialized within-run fMRI activation analysis with a GUI. | Adaptive local spatial filtering followed by comparison with expected temporal activation. | Different observation unit and scientific target from across-subject 3dCCA. The website lists 2007 releases; compatibility with current MATLAB/SPM was not tested here. |
+
+These tools are therefore **not all neuroimaging packages in the same sense**.
+Most estimators can operate on voxel, parcel or connectivity features once
+converted to matrices; that does not imply direct NIfTI/CIFTI/GIFTI handling,
+spatial constraints, valid repeated-subject inference or a turnkey imaging study.
+FIT and CCA-fMRI also solve meaningfully different scientific problems.
+
+### 3dCCA strengths supported by the current implementation
+
+- **AFNI integration:** explicit volume-mask/table processing, geometry checks,
+  original-row scores and spatial coefficient/loading outputs reduce the glue
+  code needed for the supported brain–behavior workflow. No MATLAB runtime is
+  required for the command; MATLAB is used for external validation.
+- **Explicit inferential scope:** classical sequential tests complete the
+  remaining spaces and apply closure, with common-nuisance and bounded cluster
+  cases separately validated. Rank, ties, zero/unit roots and failed fits have
+  stated behavior rather than silently producing an apparently valid result.
+- **Generalization is now a substantive capability:** grouped holdout/K-fold,
+  train-only nuisance/PCA transforms and nested ridge selection/refits address
+  a major earlier gap. Provenance and strict replay make these choices auditable.
+- **Evidence is unusually concrete within this repository:** frozen protocols,
+  independent algebraic/external comparisons, calibration records for supported
+  classical inference, leakage/negative tests, allocation failures, sanitizers
+  and Make/CMake comparisons. This is evidence about our implementation, not a
+  claim that competitors lack tests or have less valid statistics.
+- **C1 establishes a reusable extension point:** separate residual spaces and
+  their normalization are implemented without weakening existing ordinary,
+  common-nuisance, ridge or inference contracts. Command options now expose
+  descriptive part/bipartial fitting with the existing volume/table outputs.
+
+### Current weaknesses and limits
+
+- **Breadth and input coverage:** no sparse/spatial, kernel/deep or multiset
+  estimator; no general matrix/connectome or surface frontend. CCA-Zoo, SCCAN,
+  Pyrcca and FIT are useful comparators for different parts of that gap.
+- **Incomplete combinations:** separate nuisance is descriptive fitting/scoring only;
+  ridge inference, C1 held-out transforms and C1/M8d combinations are not
+  validated extensions. A feature implemented in one path must not be advertised
+  as available in every other path.
+- **Restricted designs remain narrow:** equal-size whole clusters and supported
+  nuisance are not general family trees, arbitrary repeated-measures structures
+  or unequal clusters. UCL/PALM and PermCCA motivate broader design work, but
+  cannot establish validity merely by providing a permutation matrix.
+- **Stability and workflow breadth:** no CCA bootstrap intervals/sample-size
+  planning, and no dedicated CCA diagnostic-plot workflow comparable to UCL's
+  documented [visualizations](https://anaston.github.io/cca_pls_toolkit/visualization/).
+  Existing maps can still be viewed with AFNI tools. Mask/PCA/nuisance/mode
+  selection must be prespecified; ridge tuning is not general pipeline search.
+- **Scale and external maturity are not established:** the C1 basis/union
+  operations use dense observation-space matrices and a 256 MiB per-array
+  bound. Compiled C and avoiding voxel-square covariance do not establish that
+  it is faster or more memory-efficient than another implementation. C3 still
+  needs Linux builds, a pinned public-data demonstration and final release
+  review; this remains a development-checkout assessment.
+
+### Practical priorities after this pause
+
+For making the current work useful and credible, prioritize **C3 release
+validation and a reproducible public-data example**, then **C1 command/output/
+replay integration with inference gated separately**. C4 matrix/connectome and
+surface inputs would broaden the audience without requiring a new estimator.
+Sparse/spatial modeling and stability/QC would then address concrete workflow
+needs; kernel/deep/multiset expansion should follow an explicit scientific use
+case rather than a feature-count contest. This is an assessment, not a change
+to frozen protocols or authorization to resume implementation.
+
+For a fair package benchmark, freeze the same rows/features, nuisance designs,
+scaling, PCA ranks, penalty objective/units, tuning splits and test target.
+Compare roots and identified score/subspaces before coefficients, then held-out
+metrics or p-values only when their estimands agree. Record wall time and peak
+memory separately. A permutation option, a function named `CCA`, or a high
+in-sample correlation alone does not demonstrate equivalent inference,
+prediction or scientific usefulness.
 
 ## Feature priorities and dependencies — 2026-12-07
 
@@ -107,7 +204,7 @@ Future feature work does not close those checks, and C3 need not wait for it.
 | 1 | **M8d — restricted-exchangeability inference — Completed** | Closes the bounded equal-size whole-cluster gap relative to PermCCA. | Completed contract, C implementation, independent exact references, frozen null/FWER calibration, row/role alignment, replay binding and CLI/help/provenance tests in both macOS builds. General nesting, unequal clusters and arbitrary row nuisance remain unsupported. |
 | 2 | **C2 — held-out evaluation and nuisance projection — Completed** | Addresses the largest workflow gap relative to UCL/Pyrcca and establishes the foundation for tuning. | Completed contract, frozen C train/project state, grouped evaluation, signed metrics/aggregation, row/schema/geometry binding, CLI/help/examples and serialized output/replay tests in both macOS builds. Nested tuning, role-specific transforms and stability/intervals remain separate gates. |
 | 3 | **M9a — ridge CCA with nested tuning — Completed for evaluation scope** | Adds a high-dimensional alternative to prespecified PCA truncation. | Completed objective/penalty units, references, frozen C state, nested selection/refits, row/schema/parent/grid binding, CLI/help/examples and strict serialized output/replay. Positive, leakage, failed-candidate/refit, negative and legacy tests pass in both macOS builds. Ridge inference remains a separate full-retuning calibration gate. |
-| 4 | **C1 — separate X/Y nuisance designs** | Completes the part/bipartial nuisance gap relative to PermCCA. Lower initial priority than generalization and regularization. | Resolve unequal residual spaces, normalization and projection; independently validate fitting/inference. If held-out use is exposed, extend C2 explicitly. M8d does not automatically validate this combination. |
+| 4 | **C1 — separate X/Y nuisance designs** | Completes the part/bipartial nuisance gap relative to PermCCA. Lower initial priority than generalization and regularization. | Separate-space fit/score, descriptive CLI/replay, full-loop external comparison and candidate C inference API are complete. Global/partial-null calibration protocol is frozen; calibration and CLI inference integration remain. If held-out use is exposed, extend C2 explicitly. M8d does not automatically validate this combination. |
 | 5 | **M9b — PMD sparse CCA** | Adds feature selection and more compact maps; SCCAN and CCA-Zoo motivate comparisons. | C2 is required for tuning. Freeze the PMD objective, constraints, initialization, convergence and deflation; use a matched-objective reference and separate inference calibration. Spatial constraints and bootstrap intervals are additional work. |
 | 6 | **C4 — matrix/connectome and surface inputs (proposed)** | Broadens applicability beyond masked volume features without changing the estimator. | Begin with explicit matrix rows and feature labels, then surface identity/geometry and map output. Test fit equivalence, row ordering and metadata; update both build systems if targets/files change. No numerical dependency on M9a/M9b. |
 
@@ -124,9 +221,436 @@ intervals for individual directions require a separate contract, especially
 when canonical modes are tied. No existing calibration thresholds are changed
 to obtain feature parity with another toolbox.
 
-## C1 separate X/Y nuisance designs — reference stage, 2026-12-07
+## C1 frozen calibration protocol and candidate C inference API — 2026-12-08
 
-**C1 is in progress, not production-enabled.** This first stage freezes the
+**Completed: protocol freeze and numerical/API validation. Calibration has not
+been run; command-line inference remains disabled.** `3dCCA.c` is byte-for-byte
+unchanged in this stage, including rejection of `-permute_test` with either
+separate-design option. Existing calibrated inference scopes are unchanged.
+
+### Frozen calibration
+
+`tests/pls_audit/cca_separate_calibration_protocol.json` was written and hashed
+before implementing the C inference API. Protocol ID is
+`c1_separate_global_partial_null_calibration_v1`; SHA256 is
+`eff8e7a1d10c83404e7c99fefd9f2b069a60eb08af9f32ee783b88f47e4d42b8`.
+`cca_separate_calibration.py` enforces the hash and implements deterministic
+data/design/seed generation and the endpoint inflation diagnostic.
+
+The budget is **20 scenarios × 2,000 datasets = 40,000 datasets**, each with
+**1,999 random X residual-coordinate permutations plus identity**, at alpha
+`.05`. Ten global-null scenarios cover intercept-only, either one-sided design,
+equal-rank distinct spaces, unequal residual dimensions in both directions,
+overlapping/common/redundant designs and smaller n. Eight partial-null scenarios
+have rank-one/rank-two Gaussian latent associations with genuinely null later
+tail hypotheses. Two further scenarios cover prespecified PCA under global and
+partial nulls. Fixed nuisance effects, feature mixing, float32 conversion,
+dataset/permutation seeds and the production map generator are specified fully.
+
+There are **40 fixed diagnostics**: true-null closed-family FWER and rejection
+of the first true-null raw hypothesis in each scenario. Flag inflation when
+the one-sided exact binomial lower confidence bound at `1-.01/40` exceeds `.05`.
+Every scenario must complete all datasets with zero numerical failures and zero
+unexpected undefined families. No dropping/redrawing, post-result adjustment
+of seeds/budgets/scenarios/thresholds, or conditioning on successful earlier
+tests is permitted. Power is descriptive. Passing these diagnostics would
+support only the declared Gaussian/fixed-design scope.
+
+Only deterministic generator/budget checks were run in this stage; no
+calibration rejection rates were inspected. The production calibration runner
+and archived per-dataset calibration results remain subsequent work.
+
+### Production API and numerical implementation
+
+`THD_cca_separate_test(fit,nperm,rows,is_exact,err,nerr)` borrows owned C1 fit
+state and identity-first `[nperm][dx]` destination-to-source mappings. It returns
+an independently owned `THD_cca_null`, released with `THD_cca_null_free`.
+Monte Carlo repetitions remain in the denominator. Exact sets must contain all
+`dx!` distinct maps exactly once (cap 100000); a Lehmer-rank bitmap verifies
+completeness/uniqueness. Dimensions, mappings and 256 MiB array limits are
+checked before numerical testing. No RNG or caller mutation is introduced.
+
+The implementation recovers the retained PCA coefficient coordinates from the
+fit's owned residual coordinates and weights, checks that the retained support
+is unchanged, and reuses coefficient-space completion and twice-reorthogonalized
+QR. For each hypothesis it caches `Qx'Qy Uy`, then evaluates
+`(P Ux)'(Qx'Qy Uy)`. The cached projection is **not whitened**: doing so would
+remove the angles between the spaces and change the statistic. Each QR tail
+retains its own full coordinate dimension; no pairing, padding or recentering.
+Only the shared product-to-log-Wilks operation was factored out of the old
+engine; legacy summation order and permutation side are preserved.
+
+Existing zero/tied/unit/blocked-closure conventions, inclusive `64*eps` counts
+and infinite permuted unit-root statistics are retained. A rank/SVD/allocation
+failure aborts the family with hypothesis/arrangement context. The API is a
+candidate implementation pending calibration, not authorization for inference
+in the command, ridge, restricted designs or adaptive model selection.
+
+### Validation and the identical-basis compiler boundary
+
+Both macOS builds pass **26 numerical fixtures / 1,954 arrangements** against
+the frozen reference on their actual fitted bases, plus malformed maps,
+incomplete/duplicate exact sets, arbitrary exact ordering and repeated Monte
+Carlo identities. The fixtures include PCA/wide/deficient/explained blocks,
+near-overlapping spaces, minimum residual dimensions, zero/tied/unit roots and
+blocked closure. Fit state and maps remain unchanged across repeated calls;
+inference output remains valid after freeing the fit and maps.
+
+The unmodified pinned PermCCA full-loop adapter also passes on **14 continuous
+fixtures / 1,032 arrangements / 2,480 statistics per build**, now using C API
+inference results as the expectations. Counts and raw/closed p-values agree
+exactly; maximum statistic discrepancies are `4.09e-14` (Make) and `5.42e-14`
+(CMake), within the unchanged `rtol=1e-9`, `atol=1e-10`.
+
+A direct comparison using each compiler's independently generated Q exposed
+different valid basis orientations and hence different finite permutation
+streams. Identical integer maps alone are **not identical transformations**.
+The non-installed adapter now supports an exact numeric fit-state copy for
+compiler comparison, including both bases/coordinates/weights and observed
+roots/flags. With identical stored state and maps, counts, p-vectors and flags
+agree exactly across Make/CMake on all 26 fixtures. Each build's own bases are
+also independently validated against the QR/eigen and native references.
+
+The frozen protocol's exact compiler-confirmation requirement must likewise
+use identical stored fit/basis state and maps; independent native-basis runs
+are separate permutation streams whose outcomes must be reported separately.
+This is an execution requirement, not a relaxed p-value tolerance or a changed
+calibration endpoint. No protocol bytes or acceptance thresholds were changed.
+There is no production model-loading API in this stage; state copying exists
+only in the non-installed audit driver.
+
+The C unit test exhausts **167 local inference allocation failures**, including
+exact-group storage and cleanup after numerical failure. ASan/UBSan passes the
+unit tests and numerical/negative API audit, including identical-state compiler
+comparison. Linked EISPACK/f2c is not instrumented and LeakSanitizer is disabled
+on macOS; local allocation counters check cleanup. Both build targets pass;
+all **21/21 CCA CTests** pass. Saved pre-stage binaries match **23 legacy
+ordinary/common command cases per build** exactly. The C1 CLI rejection audit
+passes in both builds. No installed target or packaging change was needed.
+
+Reproduction:
+
+```sh
+make -C src 3dCCA thd_cca_unit thd_cca_separate_audit
+cmake --build build/macos-arm64 --target 3dCCA thd_cca_unit \
+  thd_cca_separate_audit --parallel 4
+python src/pmolfese/tests/pls_audit/test_cca_separate_inference.py \
+  --driver /absolute/path/to/make/thd_cca_separate_audit \
+  --compare-driver /absolute/path/to/cmake/thd_cca_separate_audit \
+  --export-matlab /tmp/c1-inference.mat --report /tmp/c1-inference.json
+ctest --test-dir build/macos-arm64 -L 3dCCA --output-on-failure
+```
+
+Use the existing `cca_separate_native_loop` MATLAB adapter on the export.
+Hashes and validation scope are archived in
+`tests/pls_audit/cca_separate_inference_manifest.json`; logs/exports/sanitizers
+are under `/tmp/cca-c1-inference/`. Next: execute the frozen calibration with
+complete failure accounting and identical-state compiler confirmation, then
+finish inference integration checks. CLI enablement requires both gates.
+Linux/C3 remains independent and incomplete.
+
+## C1 unequal-basis permutation method — historical external comparison stage, 2026-12-08
+
+**The external comparison gap is resolved for the declared one-sided candidate
+operator, through an equivalent call to the full unmodified PermCCA loop.**
+This is numerical/operator validation, not calibration or a production inference
+implementation. `3dCCA.c` and `thd_cca.[ch]` were not changed in this stage;
+`-permute_test` remains disabled with either separate-nuisance option.
+
+### Why one supplied basis is sufficient for this comparison
+
+The prior adapter supplied individual tails to `permcca(...,nP=1)`; it did not
+exercise upstream's complete permutation procedure. Its single `Sel` argument
+cannot directly inject two unequal explicit bases. However, C1 permutes only
+X and leaves Y fixed. The fixed side can therefore be residualized independently
+before the external call, without changing any sequential tail space.
+
+Write `Xr = Rx X Vx` and `Yf = Ry Y Vy`, where `Vx,Vy` are the prespecified
+retained feature supports, and use the actual C1 orthonormal basis `Qx`.
+Let `Zc` be centered X nuisance without the intercept, and
+`R0 = I-Zc pinv(Zc)`. Upstream's public matrix-valued selection path computes:
+
+```text
+Sel = Qx
+Qexternal = R0 Qx (Qx' R0 Qx)^(-1/2) = Qx
+```
+
+The equality follows from `R0 Qx=Qx` and `Qx'Qx=I`; `Qx` also annihilates the
+intercept. The adapter calls:
+
+```matlab
+permcca(X*Vx, Yf, nP, Zleft, [], Qx, false, Pset)
+```
+
+AFNI's X is the first (named Y) argument in upstream's convention. For omitted
+X nuisance, a nonempty constant placeholder enters upstream's `semiortho`
+branch; upstream `center()` removes that column, giving `R0=I`, while `Sel=Qx`
+still removes the intercept. The fixed right side uses upstream `Qw=I` after
+independent preprocessing. Its centering leaves the already centered `Yf`
+unchanged. The initial fit is consequently on `(Xr,Yf)`, and each permuted
+tail has the intended form `(Qx P Cx A_tail, Yf B_tail)`.
+
+Upstream performs its own initial CCA, coefficient completion, sequential
+refits, counting and closure. Its coefficient normalization differs from C1's
+separate df normalization, but nonsingular column scaling does not alter tail
+spaces or their canonical roots. The MATLAB adapter imports raw data/designs,
+bases/maps and expected results, **not canonical coefficients or supplied
+sequential tails**. It independently residualizes and chooses PCA supports.
+The pinned external source is hash-checked before and after the run.
+
+This tests the complete native loop via equivalent **part-CCA arguments**. It
+does not claim injection of two bases through one `Sel`, or equivalence of
+finite permutation streams under upstream's default Huh–Jhun basis (which
+handles centering differently) or its default two-sided random permutations.
+The method context is [Winkler et al. (2020), Sections 2.6–2.8 and Algorithm 1](https://pmc.ncbi.nlm.nih.gov/articles/PMC7573815/);
+the exact implementation is [pinned PermCCA](https://github.com/andersonwinkler/PermCCA/blob/f08f686c3cf47742320a0707e03effca8b896ebf/permcca.m).
+
+### Operator checks and statistical boundary
+
+For a residual permutation P, define the full-row action
+`T(P)=I-Qx Qx'+Qx P Qx'`. The new tests verify its orthogonality, composition
+law, preservation of the nuisance space and residual covariance, and
+`T(P)Xr=Qx P Cx Vx`. Row permutations leave the feature Gram matrix unchanged,
+so a prespecified residual PCA support need not be selected anew for each map.
+A rotation of the fixed Y basis leaves every statistic unchanged; rotating the
+permuted X basis can change a finite stream's statistics. Negative controls
+detect direct pairing of equal-sized but different residual coordinates and
+ordinary subject-row permutation outside the residual space.
+
+With fixed designs and independent homoscedastic Gaussian blocks under the
+global null, X's residual coordinates have identity row covariance and are
+independent of fixed-side Y. Permuting those coordinates preserves that null
+law. This argument does **not** automatically establish finite-sample validity
+for later hypotheses formed using estimated canonical directions. The
+remaining-mode assumptions and fresh partial-null/FWER calibration are still
+required; this stage supplies no rejection-rate evidence. Arbitrary
+non-Gaussian errors, ridge, adaptive PCA selection and restricted/repeated
+designs remain outside this scope.
+
+### Evidence and reproduction
+
+`cca_separate_method_protocol.json` freezes this audit (seed `2026120801`),
+separately from the unchanged original reference and calibration protocols.
+`test_cca_separate_method.py` compares all candidate statistics against
+independent covariance/eigen tails and exports raw fixtures for
+`cca_separate_native_loop.m`. The latter compares the full native-loop closed
+p-values, uses upstream's own coefficients for additional statistic checks,
+and obtains each raw count from the first hypothesis of a native tail run.
+The latter checks supplement, not replace, the complete original-family call.
+
+All **16 fixtures, 1,192 arrangements and 2,800 statistics per basis set** pass
+in MATLAB R2026a Update 3 for SciPy bases and the actual Make/GCC and
+CMake/Clang fit bases. Raw counts, raw p-values and full-loop closed p-values
+agree exactly. Maximum statistic discrepancies are `7.82e-14`, `6.75e-14`
+and `3.89e-14`, respectively, within unchanged `rtol=1e-9`, `atol=1e-10`.
+The cases include both unequal nuisance/feature directions, one-sided designs,
+equal-rank distinct/common/nested/redundant nuisance, PCA, rank-one/rank-two
+signal examples and both basis rotation controls. Signal examples are
+deterministic method fixtures, **not a partial-null calibration sample**.
+
+Upstream uses strict `>=` counting without C1's `64*eps` allowance. These
+continuous fixtures agree under both policies; native parity is not claimed
+for the analytic zero/tied/unit cases, which retain C1's separate guard tests.
+Both macOS build targets succeed; **4/4 focused C1 CTests** pass, including
+the CLI tests that require inference rejection for every fixture. The new
+operator audit is registered with CTest; MATLAB is an explicit external check,
+not an implicit CI dependency. There are no new compiled/installed sources.
+
+```sh
+python src/pmolfese/tests/pls_audit/test_cca_separate_method.py \
+  --driver /absolute/path/to/thd_cca_separate_audit \
+  --export-matlab /tmp/c1-method.mat --report /tmp/c1-method.json
+ctest --test-dir build/macos-arm64 -R '3dCCA:separate' --output-on-failure
+```
+
+In MATLAB, add the audit directory and call
+`cca_separate_native_loop(input_mat, output_json, pinned_reference_dir)`.
+The adapter verifies SHA256
+`61902bc80dcc0e30a28301db251a721f2a4475ff0c8c8ae917aa55501a77ad60` for the
+unmodified `permcca.m`. Results/source hashes are archived in
+`tests/pls_audit/cca_separate_method_manifest.json`; local logs/exports are in
+`/tmp/cca-c1-method/`. Earlier manifests remain historical evidence.
+
+**Next gates:** freeze a fresh C1 global/partial-null calibration protocol;
+implement and validate the production C inference API without enabling the
+CLI; run the unchanged frozen calibration against both builds; then complete
+inference output/replay and regression checks. Any failed gate keeps inference
+disabled. Linux/C3 release gates remain independent.
+
+## C1 separate-space command, outputs and replay — completed descriptive stage, 2026-12-08
+
+`3dCCA -nuisance_x COLS [-nuisance_y COLS]` now uses the owned separate-space
+C fit/score API. Either option selects C1; an omitted side is intercept-only.
+Each supplied design includes its own intercept. Independent rows, one Group
+and one Condition are required. `-nuisance` cannot be combined with these
+options. Cluster, C2 evaluation and ridge combinations are rejected rather than
+silently using the common-nuisance path.
+
+**C1 inference remains disabled.** Every `-permute_test` request with either
+separate-design option fails before fitting or writing outputs, including
+identical designs and constant-only designs. No new null/FWER calibration had
+been completed at this stage; the subsequent one-sided external comparison is
+recorded above. The
+existing ordinary/common and restricted inference scopes are unchanged.
+
+The usual `.cca.1D`, `.cca_scores.1D`, `.cca_y.1D`, weight/loading/validity/mask
+maps and `.cca.json` are written. Scores retain original input-row order;
+both maps and voxel identities retain the input geometry/feature selection.
+C1 JSON has program marker `C1`, separate nuisance columns/ranks/dimensions,
+the residual-space union dimension, separate XX/YY/XY covariance denominators,
+and an explicit disabled-inference status. The legacy single denominator and
+means are `null` for C1: there is neither a common residual df nor a fitted
+new-row projection transform. A borrowed rendering view shares only dimensions
+and descriptive arrays with the existing map/table writers; it is never passed
+to numerical projection, inference or model-free APIs.
+
+Optional generation uses the existing `-permute N`, `-permute_seed S`,
+`-permute_exact`, `-permute_save FILE` and `-permute_load FILE` controls.
+**These are candidate mappings only:** destination-to-source permutations of
+the X residual coordinates, with Y fixed. They produce no permuted statistics,
+p-values, inference table or null table. The stream starts with
+`3dCCA_SEPARATE_RESIDUAL 1 x_residual_y_fixed` and binds:
+
+- Generator version/settings, exact/Monte Carlo status and every map, identity first.
+- Both raw float32 nuisance designs and column names, including omitted sides.
+- Both complete double residual bases and `normalized_design_svd_householder_v1`.
+- Row subjects, dataset paths/bricks, Group/Condition labels, selected voxel
+  indices, behavior names and their order.
+- Dimensions, nuisance/feature/retained ranks, union rank, structural bound,
+  requested PCA caps, rank tolerance and gap tolerance.
+
+Replay regenerates and verifies every canonical byte, including the complete
+header and terminating record. Changed bases across builds are rejected; old
+subject/common/cluster streams cannot be reinterpreted. This is mapping
+provenance, not archived fit replay: image and behavior contents are not
+checksummed. The numerical fit is recomputed from the supplied inputs.
+
+Example (all table columns numeric except subject/dataset identities):
+
+```sh
+3dCCA -behav Memory,RT -nuisance_x Age,Motion -nuisance_y Age \
+  -cca_pca_x 2 -mask mask.nii.gz -dataTableFile subjects.txt \
+  -permute 99 -permute_seed 13 -permute_save separate.idx \
+  -prefix separate.nii.gz
+3dCCA -behav Memory,RT -nuisance_x Age,Motion -nuisance_y Age \
+  -cca_pca_x 2 -mask mask.nii.gz -dataTableFile subjects.txt \
+  -permute_load separate.idx -prefix separate_replay.nii.gz
+```
+
+Omit permutation controls entirely for a descriptive fit without mappings.
+
+### CLI validation
+
+`tests/pls_audit/test_cca_separate_cli.py --bin /absolute/path/to/3dCCA`
+passes **22 numerical fixtures** in both macOS Make/GCC and CMake/Clang builds.
+The frozen reference, protocol and tolerances (`rtol=1e-9`, `atol=1e-10`) are
+unchanged. Cases cover either side omitted, both directions of unequal residual
+dimensions, equal-rank distinct designs, common/nested/redundant designs,
+near-overlapping spaces, explained/constant features, wide/PCA blocks,
+zero/tied/unit roots and minimum residual dimensions. Checks cover roots,
+identified coefficients/loadings, original-row scores and Grams, separate
+normalization, noncontiguous voxel mapping/geometry, validity flags, text/JSON
+agreement, exact/Monte Carlo maps and byte-identical replay output.
+
+Negative checks cover both bases/designs, replay identities/settings/maps,
+truncation/trailing bytes, old stream incompatibility, inference refusal for
+every fixture, unsupported combinations, missing/duplicate/non-finite nuisance,
+insufficient residual dimensions, zero residual blocks and output collisions.
+All **19/19 CCA CTests** pass. After adding non-finite CLI rejection cases and
+final help wording, the expanded CLI test was rerun successfully in both builds.
+The saved pre-change binaries match **23 ordinary/common command cases per
+build** exactly, including numerical tables, maps, normalized JSON and replay.
+The expanded C1 CLI audit also passes ASan/UBSan with all ten command translation
+units instrumented; linked AFNI/EISPACK/f2c/NIfTI libraries are not instrumented,
+and LeakSanitizer is disabled on this macOS run.
+
+The new Python audit is registered with CTest and `tests/scripts/test_3dCCA.py`.
+No new installed or compiled source/target was introduced; existing Make and
+CMake command targets both build. Logs and sanitizer artifacts are under
+`/tmp/cca-c1-cli/`. Linux validation remains part of C3. No inference or
+calibration completion is implied by descriptive fitting/replay validation.
+
+## C1 separate-space C fit/score API — historical completed stage, 2026-12-07
+
+**The numerical C API is implemented; C1 remains incomplete.**
+`THD_cca_separate_fit`, `THD_cca_separate_scores` and NULL-safe
+`THD_cca_separate_free` now live in `thd_cca.[ch]`. The distinct owned
+`THD_cca_separate` type holds each block's nuisance rank, residual dimension,
+full basis, residual coordinates, numerical/retained feature ranks, SDs,
+weights and loadings, plus roots, direction flags, ambient union rank and
+structural unit-root bound. It is not a `THD_cca_model` and cannot be passed
+to existing projection/inference functions. Both nuisance designs may be
+omitted independently; omission means intercept-only on that side.
+
+The implementation follows the frozen contract below. It reuses normalized
+nuisance-design construction, residual-coordinate exclusion, SVD/PCA checks
+and coefficient/loading helpers. The legacy Householder complement loops were
+extracted into one private helper without changing their arithmetic. C1
+determines rank from the complete normalized design, then constructs its
+complement with algorithm ID `normalized_design_svd_householder_v1`.
+This differs from the reference's arbitrary SciPy null-space basis; validation
+compares projectors, residuals and identified scores/coefficients, not raw basis
+entries. Each side's retained left singular vectors are lifted into original
+rows before their crossproduct is decomposed. Separate `sqrt(dx)`/`sqrt(dy)`
+normalizations and paired signs are retained.
+
+The union is ranked by directly decomposing `[Qx,Qy]`, avoiding the loss of
+small singular values that a squared Gram matrix would introduce near
+overlapping nuisance spaces. Dimensions are checked before reading input;
+each dense array/SVD workspace is bounded to 256 MiB, including the union.
+The fit owns all arrays after return. Scoring requires two caller-owned outputs,
+uses local scratch, restores original row order and leaves fitted state unchanged.
+There is no new-row nuisance projection, permutation testing or replay API for
+this type, and no new `3dCCA` command option.
+
+### C API validation
+
+`tests/pls_audit/cca_separate_driver.c` is a non-installed numeric adapter,
+registered in both platform Make and CMake. It destroys input buffers before
+scoring, exports all owned state before/after, and requires repeated scores to
+match exactly. `test_cca_separate_production.py` checks it against the frozen
+reference and independent original-row QR nuisance/covariance-eigen fits.
+
+Both macOS builds pass **24 numerical fixtures** and **14 negative adapter
+cases**. These include the ten reference fixtures, explained/duplicate/constant
+features, wide full-rank/PCA blocks, zero/tied/unit roots, minimum residual
+dimensions, rank cutoffs, row-order/nuisance recoding, and almost-overlapping
+nuisance spaces on both sides of the union-rank threshold. Comparisons retain
+`rtol=1e-9`, `atol=1e-10`; maximum root errors are `2.03e-15` (Make/GCC) and
+`2.56e-15` (CMake/Clang). Nonidentified individual directions are compared via
+normalization/score crossproducts rather than arbitrary coefficient bases.
+
+The C unit test checks compatibility with ordinary/common fits, ownership
+contracts, invalid/oversized requests, **94 local fit allocation failures**
+across ordinary/part/common/bipartial cases, and score-scratch failures.
+ASan/UBSan passes for the unit test and all 24 adapter fixtures/14 negatives.
+The SVD adapter is instrumented; linked EISPACK/f2c is not. LeakSanitizer is
+disabled on this macOS run; explicit allocation counters check local cleanup.
+Existing ordinary/common command outputs and replay streams match saved
+pre-change binaries exactly in **23 cases per build**. All **18/18 CCA CTests**
+pass, including the existing ridge, held-out, restricted, common-nuisance and
+ordinary checks. `git diff --check` passes. Evidence is recorded in
+`tests/pls_audit/cca_separate_implementation_manifest.json`.
+
+```sh
+make -C src 3dCCA thd_cca_unit thd_cca_separate_audit
+cmake --build build/macos-arm64 --target 3dCCA thd_cca_unit \
+  thd_cca_separate_audit --parallel 4
+python src/pmolfese/tests/pls_audit/test_cca_separate_production.py \
+  --driver /absolute/path/to/thd_cca_separate_audit --report REPORT.json
+ctest --test-dir build/macos-arm64 -L 3dCCA --output-on-failure
+```
+
+The frozen reference protocol/implementation and previous external-reference
+evidence are unchanged; MATLAB was not rerun for this C API stage. Logs and
+reports are under `/tmp/cca-c1-c-api/`. No new null/FWER calibration or Linux
+validation was run. Next are the native unequal-basis external inference gate,
+a frozen fresh calibration protocol, and separately scoped CLI/replay support.
+C2 held-out and M8d restricted combinations remain separate extensions.
+
+## C1 separate X/Y nuisance designs — historical reference stage, 2026-12-07
+
+**Completed reference stage; the subsequent C fit/score implementation is above.** This first stage freezes the
 fitting and candidate inference algebra in
 `tests/pls_audit/cca_separate_protocol.json` (`c1_separate_nuisance_reference_v1`,
 SHA256 `709658177052f9d70ca977b297b97d8152bcef2bf01e2610548c75a563092a82`).
@@ -254,7 +778,8 @@ binary's existing common-nuisance CLI audit pass. `git diff --check` passes.
 No Linux build or fresh null/FWER calibration was run. Local reports/logs are
 under `/tmp/cca-c1-reference/`; the manifest retains their hashes and results.
 
-Next: implement and validate the separate-space C fit/score state; resolve the
+At this reference stage, the next work was the separate-space C fit/score state
+(now completed above). Remaining: resolve the
 native unequal-basis external inference gate and freeze/run a fresh null/FWER
 calibration protocol before exposing inference; then add table roles/options,
 strict replay, outputs/help and Make/CMake integration. C2 held-out projection,
@@ -777,8 +1302,8 @@ ctest --test-dir build/macos-arm64 -L 3dCCA --output-on-failure
 ```
 
 **Remaining:** C3 Linux Make/CMake, pinned public-data comparison and release
-review. C1's nuisance/unequal-space reference contract is now recorded above;
-production implementation and calibration remain pending. Fixed/tuned ridge
+review. C1's nuisance/unequal-space reference contract and C fit/score API are
+now recorded above; CLI/inference/calibration remain pending. Fixed/tuned ridge
 inference needs an explicit null/full-retuning
 contract and independent calibration. No long classical or ridge null/FWER
 calibration was run for this CLI/serialization stage.
@@ -1351,8 +1876,9 @@ serialized output/replay stage. Feature Order #3 is completed for evaluation.
 The following sequence is completed for the bounded M8d scope; retain it as
 historical rationale for the reference-first implementation. The current
 release starting point is C3 Linux validation and a pinned public-data comparison;
-M9a CLI/replay and C2 are now completed above. C1's first separate X/Y nuisance
-contract and exact references are now recorded above; production remains pending.
+M9a CLI/replay and C2 are now completed above. C1's separate X/Y nuisance
+contract, exact references and C fit/score API are recorded above;
+CLI/inference/calibration remain pending.
 
 1. **Define the first supported design.** A candidate is independent,
    equal-size clusters with matched member roles and whole-cluster shuffling,
