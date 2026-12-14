@@ -29,6 +29,13 @@ class ts_obj:
     """An object for holding physio time series (e.g., card and resp) and
 derived data.
 
+This object now includes some record of where TRs would have been before the
+actual EPI dataset was acquired ("pre-scan" items). This is to help with 
+estimation of regressors that use convolution in their estimation: having 
+physio data before the EPI's t=0 is useful for not needing to interpolate 
+data, which will have a strong effect on outcomes. Thus, having the "*_pre"
+times can be useful in those calculations.
+
     """
 
     def __init__(self, ts_orig, samp_freq = 0.0, 
@@ -40,7 +47,7 @@ derived data.
                  do_slibase_out=False,
                  duration_vol = None, vol_tr = None,
                  bp_sig_fac=1.0,
-                 verb=0):
+                 verb=0, hrcrf_mode="full", retro_sign_mode="extrema"):
         """Create object holding a physio time series data.
         
         """
@@ -50,22 +57,25 @@ derived data.
         self.fname      = fname               # str, fname, just for info
 
         self.ts_orig    = np.array(ts_orig)   # arr, original time series
+        self.ts_orig_ref = np.zeros(0, dtype=float) # pre-interpolation samples
+        self.user_rect_intervals = []         # green time intervals for QC
+        self.saved_user_rect_intervals = []   # successfully interpolated intervals
         self.samp_freq  = float(samp_freq)    # float, sampling freq (in Hz)
-        self.start_time = start_time         # float, time offset (<=0, in s)
-                                             # from start of MRI
-        self.min_bps    = min_bps            # float, min beats/breaths per sec
-        self.max_bps    = max_bps            # float, max beats/breaths per sec
+        self.start_time = start_time          # float, time offset (<=0, in s)
+                                              # from start of MRI
+        self.min_bps    = min_bps             # float, min beats/breaths per sec
+        self.max_bps    = max_bps             # float, max beats/breaths per sec
         self.ts_unfilt  = np.array(ts_unfilt) # arr, store raw ts
         self.ts_orig_bp = np.zeros(0, dtype=float) # arr, orig ts post-bandpass
-        self.bp_idx_freq_mode = 0.           # flt, peak freq idx in bandpass
-        self.bp_sig_fac = bp_sig_fac         # float, scale sigma in bandpass
+        self.bp_idx_freq_mode = 0.            # flt, peak freq idx in bandpass
+        self.bp_sig_fac = bp_sig_fac          # float, scale sigma in bandpass
 
-        self.duration_vol = duration_vol     # float, length of MRI in sec
-        self.vol_tr       = vol_tr           # float, MRI TR in sec
+        self.duration_vol = duration_vol      # float, length of MRI in sec
+        self.vol_tr       = vol_tr            # float, MRI TR in sec
 
         # plotting specific
-        self.img_idx   = 0                   # int, for naming QC plots
-        self.img_dot_freq = img_dot_freq     # flt, pt density in plts
+        self.img_idx   = 0                    # int, for naming QC plots
+        self.img_dot_freq = img_dot_freq      # flt, pt density in plts
 
         # array selectors, for slicewise regressors.  Basically, these 
         # contain a tuple for each slice:  label, list_of_ind
@@ -74,6 +84,7 @@ derived data.
         # esp. self.phases and self.rvt_ts
         self.list_slice_sel_phys    = []        # list, lab+ind for ts_orig sel
         self.list_slice_sel_volbase = []        # list, lab+ind for ts_orig sel
+        self.list_slice_sel_volbase_pre = []    # list, pre-scan TR indices
 
         # peak/trough stuff
         self.peaks     = []                      # list, for indices of peaks
@@ -84,13 +95,16 @@ derived data.
         # al. 2000, Eq. 1)
         self.phases    = np.zeros(0, dtype=int)  # arr, for phase info
         self.M         = 2                       # int, later can vary
+        self.retro_sign_mode = retro_sign_mode   # str, mode for resp phase dir
 
         # rvt stuff (for resp only)
         self.rvt_ts    = np.zeros(0, dtype=float) # arr, 'raw' rvt time series
 
         # hr stuff (for card only)
         self.hr_ts     = np.zeros(0, dtype=float) # arr, 'raw' HR time series
+        self.hr_ts_pre = np.zeros(0, dtype=float) # arr, pre-scan HR time series
         self.hr_win    = 6.0             # flt, window with for HR est (in s)
+        self.hrcrf_mode = hrcrf_mode      # str, HR boundary interval mode
 
         # regressor stuff: lists of labels and the actual values
         # NB: at present, rvt likely only for resp (but doesn't matter deeply)
@@ -100,6 +114,8 @@ derived data.
         self.regress_dict_rvtrrf = {}    # dict of list, (lab, value)
         self.regress_dict_hr     = {}    # dict of list, (lab, value)
         self.regress_dict_hrcrf  = {}    # dict of list, (lab, value)
+        self.regress_shift = {}         # dict, scaling shift per regr type
+        self.regress_scale = {}         # dict, scaling scale per regr type
 
         # prefiltering related: not used in proc, just to be able to report
         self.prefilt_init_freq = prefilt_init_freq # flt, freq (Hz) before filt
@@ -253,14 +269,20 @@ derived data.
 
     @property
     def duration_ts_orig(self):
-        """The total amount of time (in sec) in the original time series."""
+        """Physio duration (s): number of samples times sampling interval."""
         return self.n_ts_orig * self.samp_delt
 
     @property
     def end_time(self):
-        """The end time (in sec) of the original time series, starting from
-        the start_time."""
+        """Physio recording end time (s): start_time plus duration_ts_orig."""
         return self.start_time + self.duration_ts_orig
+
+    @property
+    def last_sample_time(self):
+        """Time of last physio sample (s), relative to EPI start."""
+        if self.n_ts_orig == 0:
+            raise ValueError("An empty time series has no last sample")
+        return self.start_time + (self.n_ts_orig - 1) * self.samp_delt
 
     @property
     def start_phys_idx(self):
@@ -418,6 +440,7 @@ Each ts_obj is now held as a value to the data[LABEL] dictionary here
 
         self.do_slibase_out  = False   # only modern slice/vol regressor *.1D
         self.do_interact     = False   # only automatic peak/trough est
+        self.do_pad_phys2epi = False   # allow padding to the EPI duration
         self.exit_on_rag     = True    # exit if raggedness in data files?
         self.exit_on_nan     = True    # exit if NaN values in data files?
         self.exit_on_null    = True    # exit if null values in data files?
@@ -425,6 +448,11 @@ Each ts_obj is now held as a value to the data[LABEL] dictionary here
         self.extra_fix_list  = []      # list of to-be-bad values (-> interp)
         self.remove_val_list = []      # list of values to be purged
         self.rvt_shift_list  = []      # list of RVT shift values
+        self.rvtrrf_shift_list = []    # list of RVTRRF shift values
+        self.hrcrf_mode = DEF.DEF_hrcrf_mode # str, HR boundary interval mode
+        self.retro_sign_mode = DEF.DEF_retro_sign_mode  # str, RETROICOR param
+        self.do_scale_regress = True   # bool, center and MAD-scale output
+        self.do_scale_regress = True   # bool, center and MAD-scale output
 
         # physio info (-> some now in data['resp'] and data['card'] objs)
         self.start_time   = None       # float, time offset (<=0, in s) from 
@@ -691,6 +719,7 @@ Each ts_obj is now held as a value to the data[LABEL] dictionary here
                                      duration_vol = self.duration_vol,
                                      vol_tr = self.vol_tr,
                                      bp_sig_fac = self.bp_sig_fac['resp'],
+                                     retro_sign_mode = self.retro_sign_mode,
                                      verb=self.verb)
             elif label == 'card' :
                 self.data['card'] = ts_obj(arr_fixed,
@@ -708,6 +737,7 @@ Each ts_obj is now held as a value to the data[LABEL] dictionary here
                                      duration_vol = self.duration_vol,
                                      vol_tr = self.vol_tr,
                                      bp_sig_fac = self.bp_sig_fac['card'],
+                                     hrcrf_mode = self.hrcrf_mode,
                                      verb=self.verb)
         return 0
 
@@ -749,6 +779,9 @@ Each ts_obj is now held as a value to the data[LABEL] dictionary here
         self.do_out_rvt          = AD['do_out_rvt']
         self.do_out_rvtrrf       = AD['do_out_rvtrrf']
         self.do_calc_hr          = AD['do_calc_hr']
+        self.hrcrf_mode          = AD['hrcrf_mode']
+        self.retro_sign_mode     = AD['retro_sign_mode']
+        self.do_scale_regress    = AD['do_scale_regress']
         self.do_calc_hrcrf       = AD['do_calc_hrcrf']
         self.do_out_hr           = AD['do_out_hr']
         self.do_out_hrcrf        = AD['do_out_hrcrf']
@@ -782,7 +815,9 @@ Each ts_obj is now held as a value to the data[LABEL] dictionary here
         self.extra_fix_list   = copy.deepcopy(AD['extra_fix_list'])
         self.remove_val_list  = copy.deepcopy(AD['remove_val_list'])
         self.rvt_shift_list   = copy.deepcopy(AD['rvt_shift_list'])
+        self.rvtrrf_shift_list = copy.deepcopy(AD['rvtrrf_shift_list'])
         self.do_interact      = AD['do_interact']
+        self.do_pad_phys2epi  = AD['do_pad_phys2epi']
         self.do_slibase_out   = AD['do_slibase_out']
     # -----------------------
 
@@ -1010,11 +1045,14 @@ Each ts_obj is now held as a value to the data[LABEL] dictionary here
             return True
 
     def check_end_time_phys_ge_final_slice(self, label):
-        """Check if the 'label' physio time series's end time (which is offset
-        by the start_time parameter) is greater than or equal to the
-        time at which the final slice of the volumetric data (= MRI)
-        is acquired.  This essentially determines if it makes sense to
-        continue with the calculation.
+        """Check if the final EPI slice is covered by the label's physio
+        time series, using last_sample_time and the endpoint tolerance from
+        lpf.find_vol_slice_times(...). If physio coverage is short of the EPI
+        duration by one slice or less, it will be extrapolated automatically.
+        Padded is done by repeating the final physio value. More non-covered
+        slices require '-do_pad_phys2epi Yes', which extends the recording 
+        end_time to duration_vol on the physio sampling grid. Only short
+        extensions are intended; each padding operation produces a warning.
         """
 
         if not(self.have_label(label)) :
@@ -1024,17 +1062,87 @@ Each ts_obj is now held as a value to the data[LABEL] dictionary here
         start_time    = self.start_time
         phys_end_time = self.data[label].end_time
         mri_end_time  = self.vol_final_slice_time
+        phys_last_sample_time = self.data[label].last_sample_time
+        is_fail, EPS = lpu.calc_sample_series_eps( self.data[label].samp_delt )
+        if is_fail :
+            return False
 
         print("++ ({}) Start time physio : {:0.6f}".format(label, start_time))
         print("++ ({}) End times of physio and MRI:".format(label))
-        print("   physio end time      : {:0.6f}".format(phys_end_time))
+        print("   physio last sample   : {:0.6f}".format(phys_last_sample_time))
         print("   final MRI slice time : {:0.6f}".format(mri_end_time))
 
-        if phys_end_time < mri_end_time :
+        # check about how many EPI slices are missing from physio coverage
+        slice_times = np.unique(self.vol_slice_times)
+        epi_times = np.arange(self.vol_nv)[:, None]*self.vol_tr + slice_times
+        n_missing = np.count_nonzero(epi_times - phys_last_sample_time > EPS)
+        if n_missing > 1 and not(self.do_pad_phys2epi) :
             ab.EP1(" -- Final duration problem ({}) -- ".format(label))
+            ab.EP1("{} distinct slice acquisition times lack {} physio; "
+                   "use '-do_pad_phys2epi Yes' to pad to EPI duration"
+                   "".format(n_missing, label))
             return False
+
+        tsobj = self.data[label]
+        if self.do_pad_phys2epi :
+            # end_time is the recording boundary, not the last sample time.
+            n_intervals = (self.duration_vol-tsobj.start_time)/tsobj.samp_delt
+            nt = int(np.ceil(np.nextafter(n_intervals, -np.inf)))
+        elif n_missing == 1 :
+            n_intervals = (mri_end_time-tsobj.start_time)/tsobj.samp_delt
+            nt = int(np.ceil(np.nextafter(n_intervals, -np.inf))) + 1
         else:
             return True
+
+        if self.pad_phys_time_series(label, nt) :
+            return False
+        if mri_end_time - tsobj.last_sample_time > EPS :
+            ab.EP1("{} physio grid at the EPI end cannot match the final slice "
+                   "within the sampling tolerance".format(label))
+            return False
+        return True
+
+    def pad_phys_time_series(self, label, nt):
+        """Extend a physio recording by repeating its final sample value.
+
+        Parameters
+        ----------
+        label : str
+            Physio input to extend: 'card' or 'resp'.
+        nt : int
+            Required total number of samples on the existing physio grid.
+            Recordings that are already this long are left unchanged.
+
+        Returns
+        -------
+        is_fail : int
+            0 for success or no extension, nonzero for an empty recording
+            that has no final sample value to repeat.
+
+        Notes
+        -----
+        Intended only for short tail extensions. Existing samples and the
+        sampling interval are preserved. Update ts_orig, tvalues and
+        indices_vol, and warn with the added duration and sample count.
+        No peaks or troughs are estimated or changed. Their normal processing
+        remains later in the pipeline. start_time is unchanged; end_time,
+        last_sample_time and duration_ts_orig reflect the added samples.
+        """
+
+        tsobj = self.data[label]
+        n_orig = tsobj.n_ts_orig
+        if nt <= n_orig :
+            return 0
+        if n_orig == 0 :
+            ab.EP1("cannot pad empty {} physio data".format(label))
+            return 1
+
+        tsobj.ts_orig = np.pad(tsobj.ts_orig, (0, nt-n_orig), mode='edge')
+        tsobj.tvalues = tsobj.start_time + np.arange(nt)*tsobj.samp_delt
+        tsobj.indices_vol = tsobj.get_indices_vol_duration()
+        ab.WP("({}) Padded physio by {:.6f} s ({} samples), repeating the final value"
+              "".format(label, (nt-n_orig)*tsobj.samp_delt, nt-n_orig))
+        return 0
 
     def have_label(self, label):
         """Do we appear to have a 'label' data obj?"""
@@ -1146,7 +1254,7 @@ arr_bad : np.ndarray (1D)
 
     # 1) find nans
 
-    arr_bad = np.isnan(x)
+    arr_bad = np.logical_not(np.isfinite(x))
 
     if verb:
         nbadnan = np.sum(arr_bad)
@@ -1436,10 +1544,10 @@ consecutive bad elements to allow before just exiting.
 
 If all values are bad, exit regardless of anything else.
 
-By default, only NaN values are bad. The user can supply a list of
-elements that will be flagged as bad (e.g., 0), or can turn on the
-ability to flag outliers as bad (based on percentiles, which can also
-be controlled).
+By default, only NaN (and now actually +inf or -inf) values are
+bad. The user can supply a list of elements that will be flagged as
+bad (e.g., 0), or can turn on the ability to flag outliers as bad
+(based on percentiles, which can also be controlled).
 
 Parameters
 ----------
@@ -1618,10 +1726,10 @@ x_fixed : np.ndarray
 def find_arr_bad_and_out(x, bad_nums=[], outliers_bad=False,
                          out_perc=DEF_outlier_perc, verb=0):
     """Provide information (not decision making) about badness in a 1D
-array x. Check for NaNs as well as any list of possibly bad (finite)
-values to report, such as 0s.  The output list of bad indices will
-point to values that might be replaced later with interpolation or
-some other procedure.
+array x. Check for NaNs (including +inf and -inf) as well as any list
+of possibly bad (finite) values to report, such as 0s.  The output
+list of bad indices will point to values that might be replaced later
+with interpolation or some other procedure.
 
 Also check for outliers (estimated from arr elements that are not NaNs
 or bad_nums).
@@ -1926,7 +2034,7 @@ dict_of_len : dict
                 if '' == xfl :
                     bad_nulllist.append([idx, row])
                     all_lenlist.append( 0 )
-                elif np.isnan(xfl) :
+                elif np.logical_not(np.isfinite(xfl)) :
                     bad_nanlist.append([idx, row])
                     all_lenlist.append( 1 )
                     last_nonempty_row = idx
@@ -1940,7 +2048,7 @@ dict_of_len : dict
                 # one row can be in multiple bad lists
                 if '' in xfllist :
                     bad_nulllist.append([idx, row])
-                if np.sum([np.isnan(x) for x in xfllist \
+                if np.sum([np.logical_not(np.isfinite(x)) for x in xfllist \
                            if isinstance(x, float)]) :
                     bad_nanlist.append([idx, row])
                 all_lenlist.append( len_rowsp )

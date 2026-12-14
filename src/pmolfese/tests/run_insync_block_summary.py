@@ -81,7 +81,8 @@ def main():
                                 gv[gi]=[correlation([data[a][v][t] for t in ts],[data[c][v][t] for t in ts],metric) for a,c in itertools.combinations(group,2)]
                             else:
                                 for a in group:
-                                    ref=[f32(statistics.mean(data[c][v][t] for c in group if c!=a)) for t in ts]
+                                    # [2026.12.10] Use full-precision LOO references in the block-summary oracle.
+                                    ref=[statistics.mean(data[c][v][t] for c in group if c!=a) for t in ts]
                                     gv[gi].append(correlation([data[a][v][t] for t in ts],ref,metric))
                     good=all(len(row)==3 and all(math.isfinite(x) for x in row) for row in gv)
                     if good: admitted.append(b); supportmaps[3*b+1][v]=1
@@ -229,7 +230,7 @@ def main():
         # Invalid options and deferred inference/weighting fail before outputs.
         for opts,error in [(['-min_blocks','0'],'integer'),(['-min_block_frac','1.1'],'[0,1]'),
             (['-min_block_frac','nan'],'[0,1]'),(['-block_summary','mean'],'median or fisher_mean'),
-            (['-block_missing','drop_pair'],'require_all or drop_common'),(['-block_weight','retained_n'],'M4a'),
+            (['-block_missing','drop_pair'],'require_all or drop_common'),(['-block_weight','retained_n'],'weight must be equal or valid'),
             (['-block_summary','median','-block_summary','median'],'twice'),
             (['-combine_blocks','pool','-min_blocks','2'],'cannot be combined'),
             (['-segment_center','mean'],'requires'),(['-edges'],'deferred'),

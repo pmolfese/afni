@@ -1,3 +1,13 @@
+/*
+PJM Wants you to know && How to read this file:
+
+Construct permutation and bootstrap draws, support permutation GLMs,
+and accumulate empirical-null results for shared inference workflows.
+
+Current program consumers: 3dRSA, 3dMVPA, 3dInSync, 3dSRM, 1dTrdm.
+Start with the types and contracts below; implementations are in thd_permute.c.
+Callers must choose valid exchangeability assumptions and correction families.
+*/
 #ifndef THD_PERMUTE_HEADER_
 #define THD_PERMUTE_HEADER_
 
@@ -371,6 +381,8 @@ extern PERM_result * THD_permute_freedman_lane(
 /*! Permutation test around a caller-supplied statistic.  Same data layout as
     THD_permute_freedman_lane(); sfunc sees each relabeled data vector. */
 
+/* 2026.12.8: an element with nonfinite observed or null statistics gets
+   stat/effect=NaN, p=1, z=0 and contributes to no max-null slots. */
 extern PERM_result * THD_permute_generic(
                         float **data, int nobs, int nelem, unsigned char *mask,
                         PERM_set *pset, PERM_statfunc sfunc, void *sdata,
@@ -388,6 +400,14 @@ extern void          THD_perm_result_free( PERM_result *pr ) ;
     own counts. */
 
 extern void THD_perm_result_finish( PERM_result *pr, unsigned char *mask ) ;
+
+/*! Finish the same permutation tests, displaying upper-tail p-values as
+    nonnegative FIZT evidence for the AFNI absolute threshold. */
+extern void THD_perm_result_finish_fizt( PERM_result *pr, unsigned char *mask ) ;
+
+/*! Nonnegative Z for an empirical p: 2*Q(Z)=p, with exact zero at p=1.
+    Invalid probabilities yield zero, matching THD_perm_signed_z. */
+extern float THD_perm_evidence_z( float pval ) ;
 
 /*! Upper-tail empirical p-value of obs against an ascending sorted null. */
 

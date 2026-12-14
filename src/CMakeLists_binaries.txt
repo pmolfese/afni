@@ -30,6 +30,7 @@ foreach(
   3dAFNIto3D
   3dAFNItoANALYZE
   3dAFNItoNIFTI
+  3dNIFTItoInfinityAndBeyond
   3dAFNItoNIML
   3dAFNItoRaw
   3dANALYZEtoAFNI
@@ -151,9 +152,11 @@ foreach(
   cat_matvec
   cdf
   count
+  count_afni
   dicom_hdr
   dicom_hinfo
   dicom_to_raw
+  dsetstat2p
   ent16
   epsim
   exx
@@ -188,6 +191,7 @@ foreach(
   niml_feedme
   nimltest
   nsize
+  p2dsetstat
   plugout_drive
   plugout_ijk
   plugout_tt
@@ -270,6 +274,7 @@ endforeach(target)
 add_afni_executable(
   3dRSA
   3dRSA.c
+  thd_progress.c
   thd_datatable.c
   thd_xmat.c
   thd_mapinfer.c
@@ -311,11 +316,13 @@ add_afni_executable(
   thd_patterns.c
   thd_permute.c
   thd_mvpa.c
+  thd_regression.c
 )
 target_link_libraries(
   3dMVPA
   PRIVATE
     AFNI::mri
+    eispack
     NIFTI::nifti2
     NIFTI::nifticdf
     $<TARGET_NAME_IF_EXISTS:OpenMP::OpenMP_C>
@@ -549,6 +556,8 @@ add_afni_executable(
   afni_history_discoraj.c
   afni_history_gangc.c
   afni_history_laurenpd.c
+  afni_history_others.c
+  afni_history_pmolfese.c
   afni_history_ptaylor.c
   afni_history_rickr.c
   afni_history_rwcox.c

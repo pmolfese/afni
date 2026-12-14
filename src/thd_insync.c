@@ -1,3 +1,32 @@
+/*
+PJM Wants you to know && How to read this file:
+
+Start at INSYNC_run: it dispatches header-only -check_table, original-time
+selections, or the static whole-input path. Then read insync_run_selections
+and the INSYNC_src storage helpers. ROI/edge writers are separate consumers.
+Follow thd_insync_select for schedules, thd_insync_stats for estimators,
+thd_insync_infer for selection resampling, and thd_insync_model for -save_pairwise.
+Static datasets use subject*ncond+condition; selection source indices come
+from source_at[condition*nsub+subject]. Never interchange these layouts.
+Work units are masked voxels or ROI means; grid indices and work indices
+differ. Samples retain original TR coordinates until an estimator packs them.
+Source-local censor/zero reasons and voxel finiteness describe availability;
+error/common estimators use the common intersection; pairwise estimation
+uses INSYNC_missing in thd_insync_stats.c on source-local support. -verb and
+-save_missing report availability; -save_counts reports component support.
+-between_groups summarizes existing cross-group pairs without new inference.
+-missing interp fills full runs after raw reports, before selection packing.
+insync_analysis_read includes fills; insync_observed_read excludes them. Carry
+observed flags with samples whenever packing, copying or resampling data.
+insync_missing_diagnostics tests source-mask fractions by subject labels and
+mask/design alignment by within-run rotations; p values are exploratory.
+Loading is budgeted before BOLD reads. Workers own numerical scratch; output
+dataset writing stays outside parallel loops; component TSV rows use ordered
+output within the work-unit loop. Dataset unloading releases
+samples while headers may remain needed for output geometry and history.
+Extend both static and selection paths, or reject unsupported combinations
+explicitly. Preserve common-mode baselines when adding missing-data modes.
+*/
 /* Dataset loading, inference, and output for the 3dInSync command. */
 #include "mrilib.h"
 #include "thd_datatable.h"
@@ -10,6 +39,7 @@
 #include "thd_phasefft.h"
 #include "thd_permute.h"
 #include "thd_simmatrix.h"
+#include "thd_niftiwrite.h"
 
 #include <float.h>
 #include <limits.h>
@@ -38,6 +68,7 @@ void INSYNC_options_default( INSYNC_options *opts )
      .memory_limit_gib=0.0,
      .step=1,
      .min_valid=3,
+     .loo_min_others=1,
      .block_summary=INSYNC_SUMMARY_MEDIAN,
      .min_blocks=1,
      .nboot=0,
@@ -119,12 +150,11 @@ static void insync_safe_token( char *dst, size_t ndst, const char *src )
    dst[jj]='\0' ;
 }
 
-/*! Convert a correlation to Fisher z after clipping exact endpoint values. */
+/*! [2026.12.10] Store an undefined Fisher value as a zero placeholder at the export boundary. */
 static float insync_fisher_z( float rr )
 {
    if( !isfinite(rr) ) return 0.0f ;
-   if( rr>=1.0f ) rr=0.999999f ; else if( rr<=-1.0f ) rr=-0.999999f ;
-   return atanhf(rr) ;
+   return (float)INSYNC_fisher_z(rr) ;
 }
 
 /*! Write the 3dISC-compatible pair-table header, including user covariates. */
@@ -281,6 +311,8 @@ typedef struct {
    int ntime_input ;           /* time points held per work unit            */
    int nwork ;                 /* voxels (or ROIs) per array                */
    int half ;                  /* 1 if stored as binary16                   */
+   const byte *keep;            /* optional source-major mask for half scaling */
+   byte **filled;             /* optional synthetic-sample flags, same shape as fst */
    float **fst ;               /* [ndset] -> nwork*ntime_input floats       */
    unsigned short **hst ;      /* [ndset] -> nwork*ntime_input halves       */
    float **hpar ;              /* [ndset] -> 2*nwork: mean, SD per work unit */
@@ -298,6 +330,25 @@ static inline float insync_store_get( const INSYNC_src *s, int dd, int w, int ot
    return insync_h2f(s->hst[dd][k])*s->hpar[dd][2*(size_t)w+1]+s->hpar[dd][2*(size_t)w] ;
 }
 
+/* Analysis samples may include fills; original samples never do. Keeping both
+   readers explicit prevents temporal nulls from treating synthetic values as
+   measurements. Raw reporting runs before interpolation mutates the store. */
+static float insync_analysis_read(const void *source,int subject,int unit,int time)
+{
+   const INSYNC_src *s=source;
+   if(s->filled && s->filled[subject][(size_t)unit*s->ntime_input+time])
+      return insync_store_get(s,subject,unit,time);
+   if(s->keep && !s->keep[(size_t)subject*s->ntime_input+time]) return NAN;
+   return insync_store_get(s,subject,unit,time);
+}
+/* Return only original measurements, even when a usable fill is stored. */
+static float insync_observed_read(const void *source,int subject,int unit,int time)
+{
+   const INSYNC_src *s=source;
+   if(s->filled && s->filled[subject][(size_t)unit*s->ntime_input+time]) return NAN;
+   return insync_analysis_read(source,subject,unit,time);
+}
+
 /*! One value by full-grid voxel index, from whichever representation holds
     the data.  Voxels outside the store read as zero; callers pass in-mask
     voxels only. */
@@ -308,6 +359,72 @@ static float insync_src_get( const INSYNC_src *s, int dd, int iv, int ot )
      return (w<0) ? 0.0f : insync_store_get(s,dd,w,ot) ;
    }
    return THD_get_voxel(s->dset[dd],iv,ot) ;
+}
+
+/* Per-source reasons stay on the original timeline. Finiteness is evaluated
+   at the requested voxel/ROI, avoiding a source x space x time validity cube. */
+#define INSYNC_EXCLUDE_CENSOR 1
+#define INSYNC_EXCLUDE_ZERO   2
+#define INSYNC_EXCLUDE_PAD    4
+
+/*! -verb/-save_missing: stream one coverage row per condition/group/unit/TR.
+    source_at is condition-major; reason is source-major original-time metadata.
+    ids contains grid voxel indices then ROI labels (nvoxelwork marks the split).
+    A compact store uses work indices, a dense store uses grid indices. Count
+    each subject once in NMissing even when reasons overlap. These counts are
+    not correlation eligibility: a finite constant series is still present.
+    Caller owns every input; no dense diagnostic array or worker state is kept. */
+static void insync_missing_report(const INSYNC_options *o,const INSYNC_src *src,
+   int compact,const byte *reason,int nsub,int ncond,const int *source_at,
+   int ngroup,const int *gcount,int **gmember,char **clabel,char **glabel,
+   int nvoxelwork,const int *ids,const byte *mask)
+{
+   FILE *files[2]; int nf=0,c,g,w,t,k,f;
+   if(!o->verb && !o->missing_name) return;
+   if(o->missing_name){
+      /* Exclusive creation also protects input files and other output products,
+         regardless of AFNI_DECONFLICT. Never truncate an existing report. */
+      files[nf]=fopen(o->missing_name,"wx");
+      if(!files[nf]) ERROR_exit("3dInSync: cannot create missing report %s",o->missing_name);
+      nf++;
+   }
+   if(o->verb) files[nf++]=stderr;
+   for(f=0;f<nf;f++){
+      fputs("# Source-local coverage on original time coordinates; reasons overlap; not degrees of freedom\n",files[f]);
+      fputs("Condition\tGroup\tOrigTR\tUnitKind\tUnit\tNSubj\tNValid\tNMissing\tNCensor\tNZero\tNNonfinite",files[f]);
+      fputs(INSYNC_MISSING_LOCAL(o->missing_policy)?"\tNPadded\n":"\n",files[f]);
+   }
+   for(c=0;c<ncond;c++) for(g=0;g<ngroup;g++) for(w=0;w<src->nwork;w++){
+      int id=ids?ids[w]:w;
+      if(w<nvoxelwork && mask && !mask[id]) continue;
+      for(t=0;t<src->ntime_input;t++){
+         int missing=0,censored=0,zero=0,nonfinite=0,padded=0;
+         for(k=0;k<gcount[g];k++){
+            int source=source_at[c*nsub+gmember[g][k]];
+            byte why=reason[(size_t)source*src->ntime_input+t];
+            float value=compact?insync_store_get(src,source,w,t):insync_src_get(src,source,id,t);
+            int bad=!isfinite(value) && !(why&INSYNC_EXCLUDE_PAD);
+            padded+=(why&INSYNC_EXCLUDE_PAD)!=0;
+            censored+=(why&INSYNC_EXCLUDE_CENSOR)!=0;
+            zero+=(why&INSYNC_EXCLUDE_ZERO)!=0; nonfinite+=bad;
+            missing+=(why!=0 || bad);
+         }
+         for(f=0;f<nf;f++){
+            INSYNC_selection_token(files[f],clabel[c]); fputc('\t',files[f]);
+            INSYNC_selection_token(files[f],glabel[g]);
+            fprintf(files[f],"\t%d\t%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d",t,
+               w<nvoxelwork?"voxel":"ROI",id,gcount[g],gcount[g]-missing,missing,censored,zero,nonfinite);
+            if(INSYNC_MISSING_LOCAL(o->missing_policy)) fprintf(files[f],"\t%d",padded);
+            fputc('\n',files[f]);
+         }
+      }
+   }
+   for(f=0;f<nf;f++){
+      int fail=ferror(files[f]);
+      if(files[f]!=stderr){ if(fclose(files[f])) fail=1; }
+      else if(fflush(files[f])) fail=1;
+      if(fail) ERROR_exit("3dInSync: cannot write missing-subject counts");
+   }
 }
 
 /*! Spread work-unit values onto the full grid.  Voxels without a work unit
@@ -375,7 +492,7 @@ static void insync_fill_one( THD_3dim_dataset *ds, int dd, INSYNC_src *s,
        for( w=0 ; w<nw ; w++ ){
          double sum=0.0 ; int bad=0, j ;
          for( j=0 ; j<rnv[w] ; j++ ){
-           float x=THD_get_voxel(ds,rvox[w][j],tt) ;
+           float x=tt<DSET_NVALS(ds)?THD_get_voxel(ds,rvox[w][j],tt):NAN ;
            if( !isfinite(x) ){ bad=1 ; break ; }
            sum+=x ;
          }
@@ -400,7 +517,7 @@ static void insync_fill_one( THD_3dim_dataset *ds, int dd, INSYNC_src *s,
 #endif
      for( tt=0 ; tt<nti ; tt++ ){
        int w ;
-       for( w=0 ; w<nw ; w++ ) dst[(size_t)w*nti+tt]=THD_get_voxel(ds,widx[w],tt) ;
+       for( w=0 ; w<nw ; w++ ) dst[(size_t)w*nti+tt]=tt<DSET_NVALS(ds)?THD_get_voxel(ds,widx[w],tt):NAN ;
      }
      return ;
    }
@@ -416,7 +533,7 @@ static void insync_fill_one( THD_3dim_dataset *ds, int dd, INSYNC_src *s,
 #endif
      for( tt=0 ; tt<nti ; tt++ ){
        int w ;
-       for( w=0 ; w<nw ; w++ ) tmp[(size_t)w*nti+tt]=THD_get_voxel(ds,widx[w],tt) ;
+       for( w=0 ; w<nw ; w++ ) tmp[(size_t)w*nti+tt]=tt<DSET_NVALS(ds)?THD_get_voxel(ds,widx[w],tt):NAN ;
      }
      /* Each voxel series becomes a z-score using its finite values; nonfinite
         entries pass through unchanged so they are still seen downstream.  A
@@ -428,14 +545,18 @@ static void insync_fill_one( THD_3dim_dataset *ds, int dd, INSYNC_src *s,
        float *row=tmp+(size_t)w*nti ;
        unsigned short *hrow=hd+(size_t)w*nti ;
        double m=0.0, ss=0.0, sd ; int nf=0, t2 ;
-       for( t2=0 ; t2<nti ; t2++ ) if( isfinite(row[t2]) ){ m+=row[t2] ; nf++ ; }
+       for( t2=0 ; t2<nti ; t2++ ) if( isfinite(row[t2]) && (!s->keep || s->keep[(size_t)dd*nti+t2]) ){ m+=row[t2] ; nf++ ; }
        if( nf>0 ) m/=nf ;
-       for( t2=0 ; t2<nti ; t2++ ) if( isfinite(row[t2]) ){ double y=(double)row[t2]-m ; ss+=y*y ; }
+       for( t2=0 ; t2<nti ; t2++ ) if( isfinite(row[t2]) && (!s->keep || s->keep[(size_t)dd*nti+t2]) ){ double y=(double)row[t2]-m ; ss+=y*y ; }
        sd=(nf>1) ? sqrt(ss/nf) : 0.0 ;
        if( !(sd>0.0) ) sd=1.0 ;
        par[2*(size_t)w]=(float)m ; par[2*(size_t)w+1]=(float)sd ;
        for( t2=0 ; t2<nti ; t2++ ){
          float x=row[t2], z=isfinite(x) ? (float)(((double)x-m)/sd) : x ;
+         /* In source-local mode, censored artifacts must not set the scale or
+            overflow half storage. Preserve nonfinite status for diagnostics;
+            finite excluded values need no amplitude because they are masked. */
+         if(s->keep && !s->keep[(size_t)dd*nti+t2] && isfinite(x)) z=0;
          hrow[t2]=insync_f2h(z) ;
          if( isfinite(x) && !isfinite(insync_h2f(hrow[t2])) ) bad16++ ;
        }
@@ -448,6 +569,31 @@ static void insync_fill_one( THD_3dim_dataset *ds, int dd, INSYNC_src *s,
    }
 }
 
+/* [2026.12.10] An undefined subject correlation invalidates just its row and column. */
+static void insync_flat_row(THD_simmat *sm,int i)
+{
+   int j;
+   for(j=0;j<sm->n;j++)
+      sm->mat[(size_t)i*sm->n+j]=sm->mat[(size_t)j*sm->n+i]=NAN;
+}
+
+/* [2026.12.10] Use the shared metric and tie handling for finite, varying series. ISC
+   omits flat rows; the shared similarity matrix uses zero for those pairs.
+   Exact equality also works for very small but genuinely varying signals. */
+static int insync_pair_matrix(THD_simmat *sm,int nt,float *data,int metric,
+                              float *rank1,float *rank2)
+{
+   int i,t;
+   if(THD_simmat_fill_from_features(sm,nt,data,metric,rank1,rank2)) return 1;
+   for(i=0;i<sm->n;i++){
+      const float *row=data+(size_t)i*nt;
+      for(t=1;t<nt && row[t]==row[0];t++);
+      if(t==nt) insync_flat_row(sm,i);
+   }
+   return 0;
+}
+
+/* [2026.12.10] ROI estimates omit flat pairs and keep LOO references in double precision. */
 /*! Average input data within each selected atlas parcel and write descriptive
     group ISC summaries plus, when requested, subject correlation matrices.
     Censoring, missing-data policy, correlation metric, and mask intersection
@@ -466,7 +612,8 @@ static void insync_write_roi_outputs(
    FILE *sfp,*mfp=NULL ; char sname[THD_MAX_NAME] ;
    int nvox,ndset=nsub*ncond,rr,cc,ss,tt,gg,aa,bb,vv,nwritten=0 ;
    size_t nedge=(size_t)nsub*(nsub-1)/2,nscratch=(nedge>(size_t)nsub)?nedge:(size_t)nsub ;
-   float *data,*ref,*values,*scratch,*rank1=NULL,*rank2=NULL ;
+   double *ref ;
+   float *data,*values,*scratch,*rank1=NULL,*rank2=NULL ;
    byte *goodtime=(missing_policy==INSYNC_MISSING_COMMON)?(byte *)malloc((size_t)ntime):NULL ;
 
    aset=THD_open_dataset((char *)atlas_name) ; CHECK_OPEN_ERROR(aset,atlas_name) ;
@@ -498,7 +645,7 @@ static void insync_write_roi_outputs(
      fprintf(mfp,"Condition ROI ROI_Label Subj1 Subj2 Group1 Group2 Correlation\n") ;
 
    data=(float *)malloc(sizeof(float)*(size_t)ndset*ntime) ;
-   ref=(float *)malloc(sizeof(float)*(size_t)ntime) ;
+   ref=malloc(sizeof(double)*(size_t)ntime) ;
    values=(float *)malloc(sizeof(float)*(size_t)nsub) ;
    scratch=(float *)malloc(sizeof(float)*nscratch) ;
    if( corr_metric==SIM_SPEARMAN ){
@@ -565,7 +712,7 @@ static void insync_write_roi_outputs(
      for( cc=0 ; cc<ncond ; cc++ ){
        float *block=data+(size_t)cc*nsub*nt ; int pair_ok=0 ;
        if( nt>=3 )
-         pair_ok=!THD_simmat_fill_from_features(sm,nt,block,corr_metric,rank1,rank2) ;
+         pair_ok=!insync_pair_matrix(sm,nt,block,corr_metric,rank1,rank2) ;
        for( gg=0 ; gg<ngroup ; gg++ ){
          float stat=NAN ; int nv=0 ;
          if( nt>=3 && method==INSYNC_METHOD_PAIRWISE && pair_ok )
@@ -690,10 +837,11 @@ static void insync_finish_bisided( PERM_result *pr, byte *valid,
 }
 
 /*----------------------------------------------------------------------------
-  Edge (cofluctuation) ISC.  Each subject's atlas-ROI series are z-scored
-  (sample SD, T-1) so the mean of the edge series z_i(t)*z_j(t) is exactly the
-  Pearson r of the pair.  The ordinary ISC estimators are then applied to the
-  edge series, to their root-sum-of-squares amplitude, and to the frames in
+  Edge (cofluctuation) ISC. [2026.12.10]  Each subject's atlas-ROI series are z-scored
+  with the sample SD over T retained time points. For two nonconstant ROIs,
+  the edge series z_i(t)*z_j(t) has mean r * (T-1)/T, where r is their
+  within-subject Pearson correlation. The ordinary ISC estimators are applied
+  to the edge series, to their root-sum-of-squares amplitude, and to the frames in
   which that amplitude is highest.
 ------------------------------------------------------------------------------*/
 
@@ -708,19 +856,23 @@ static int insync_vt_compare( const void *a, const void *b )
    return (x->t>y->t)-(x->t<y->t) ;
 }
 
+/* [2026.12.10] Keep the edge worker's LOO reference in double precision through correlation. */
 /*! Per-worker scratch for the group ISC estimators. */
 typedef struct {
    THD_simmat *sm ;
-   float *scratch,*ref,*values,*rank1,*rank2 ;
+   double *ref ;
+   float *scratch,*values,*rank1,*rank2 ;
 } INSYNC_ws ;
 
+/* Allocate private edge-analysis numerical buffers sized for subjects and
+   retained TRs. */
 static int insync_ws_init( INSYNC_ws *w, int nsub, int nt, int spearman )
 {
    size_t nedge=(size_t)nsub*(nsub-1)/2,nscratch=(nedge>(size_t)nsub)?nedge:(size_t)nsub ;
    memset(w,0,sizeof(*w)) ;
    w->sm=THD_simmat_new(nsub) ;
    w->scratch=(float *)malloc(sizeof(float)*nscratch) ;
-   w->ref=(float *)malloc(sizeof(float)*(size_t)nt) ;
+   w->ref=malloc(sizeof(double)*(size_t)nt) ;
    w->values=(float *)malloc(sizeof(float)*(size_t)nsub) ;
    if( spearman ){
      w->rank1=(float *)malloc(sizeof(float)*(size_t)nt) ;
@@ -730,6 +882,7 @@ static int insync_ws_init( INSYNC_ws *w, int nsub, int nt, int spearman )
             (!spearman || (w->rank1 && w->rank2))) ;
 }
 
+/* Release buffers owned by one edge-analysis workspace. */
 static void insync_ws_free( INSYNC_ws *w )
 {
    THD_simmat_free(w->sm) ; free(w->scratch) ; free(w->ref) ; free(w->values) ;
@@ -748,7 +901,7 @@ static void insync_block_stats( float *block, int nsub, int nt, int corr_metric,
    for( gg=0 ; gg<ngroup ; gg++ ){ stat[gg]=NAN ; nv[gg]=0 ; }
    if( nt<3 ) return ;
    if( method==INSYNC_METHOD_PAIRWISE ){
-     if( THD_simmat_fill_from_features(w->sm,nt,block,corr_metric,w->rank1,w->rank2) ) return ;
+     if( insync_pair_matrix(w->sm,nt,block,corr_metric,w->rank1,w->rank2) ) return ;
      for( gg=0 ; gg<ngroup ; gg++ )
        stat[gg]=INSYNC_pairwise_indexed(nsub,w->sm->mat,gcount[gg],gmember[gg],
                                         summary,w->scratch,&nv[gg]) ;
@@ -794,6 +947,8 @@ static void insync_edge_fname( char *dst, size_t ndst, const char *prefix,
    } else snprintf(dst,ndst,"%s_edge_%s.netcc",prefix,g) ;
 }
 
+/* Open a text product for writing, respecting the command overwrite policy;
+   failures are fatal. */
 static FILE * insync_open_text( const char *name )
 {
    FILE *fp ;
@@ -939,8 +1094,8 @@ static void insync_write_edge_outputs(
    }
    nt=ngood ; free(goodtime) ;
 
-   /* z-score with the sample SD, so mean(z_i z_j) is Pearson r.  A constant
-      series becomes all zero and gives a zero edge, never a NaN. */
+   /* [2026.12.10] With sample SD, the edge products for two nonconstant series sum to
+      (nt-1)*r over the retained frames. A constant series gives a zero edge. */
 #ifdef USE_OMP
 #pragma omp parallel for schedule(static)
 #endif
@@ -1084,7 +1239,7 @@ static void insync_write_edge_outputs(
        if( nvalid<1 ) ERROR_exit(PROGRAM_NAME ": no valid edge-null cells") ;
        for( ss=0 ; ss<eo->nnull ; ss++ )
          if( eres->max_null[ss]==-FLT_MAX ) eres->max_null[ss]=0.0f ;
-       THD_perm_result_finish(eres,evalid) ;
+       THD_perm_result_finish_fizt(eres,evalid) ;
        qval=(float *)malloc(sizeof(float)*nelem) ;
        THD_bh_fdr_masked((int)nelem,eres->p_unc,evalid,qval) ;
        if( !quiet ) INFO_message(PROGRAM_NAME ": edge-null family contains %lu valid "
@@ -1258,7 +1413,7 @@ static void insync_write_edge_outputs(
          }
        }
        if( usenull ){
-         THD_perm_result_finish(vres,vvalid) ;
+         THD_perm_result_finish_fizt(vres,vvalid) ;
          THD_bh_fdr_masked((int)nel,vres->p_unc,vvalid,v_q) ;
        }
        free(hi) ; free(vt) ;
@@ -1309,8 +1464,7 @@ static void insync_write_edge_outputs(
    THD_roilist_free(rl) ; DSET_delete(aset) ;
 }
 
-/* M3 descriptive selection driver. The source store is loaded once; one
-   selection's output maps and one persistent kernel per worker bound memory. */
+/* Allocate checked, zeroed selection workspace; failure is fatal. */
 static void *insync_select_alloc(size_t n,size_t width)
 {
    void *p;
@@ -1320,6 +1474,8 @@ static void *insync_select_alloc(size_t n,size_t width)
    return p;
 }
 
+/* Construct a selection output path and reject names that exceed AFNI path
+   capacity. */
 static void insync_select_path(char *path,size_t size,const char *prefix,int id,int oneD)
 {
    if(snprintf(path,size,"%s.sel%06d.%s",prefix,id,oneD?"1D":"nii.gz")>=(int)size)
@@ -1380,6 +1536,9 @@ static void insync_selection_children(INSYNC_schedule *s,const INSYNC_options *o
    are finite; groups never silently summarize different block sets. */
 typedef struct { float *value, *pair, *scratch, *values; unsigned char *keep; } INSYNC_block_work;
 
+/* -block_summary: estimate each block, admit common complete component sets,
+   then aggregate each dyad/LOO component and finally each group. Caller
+   supplies private worker buffers and support-map destinations. */
 static void insync_block_selection(const INSYNC_options *o,const INSYNC_schedule *s,
    const INSYNC_src *src,INSYNC_kernel *kernel,INSYNC_block_work *work,float *data,
    int voxel,int nsub,int ngroup,const int *gcount,int **gmember,const int *sources,
@@ -1397,6 +1556,10 @@ static void insync_block_selection(const INSYNC_options *o,const INSYNC_schedule
          good=1;
          if(o->missing_policy==INSYNC_MISSING_COMMON) for(si=0;si<ns;si++) if(!isfinite(insync_store_get(src,si,voxel,t))){ good=0; break; }
          if(!good) continue;
+         /* Added 2026-11-20 for Dan Handwerker: carry nominal-position
+            weights through common-sample filtering. Non-window components
+            receive unit weights so block summaries remain untapered. */
+         if(o->window_taper) INSYNC_kernel_set_weight(kernel,nkeep,INSYNC_window_weight(e->window,t-e->original_start,e->original_stop-e->original_start+1));
          for(si=0;si<nsub;si++) data[(size_t)si*nt+nkeep]=insync_store_get(src,sources[si],voxel,t);
          nkeep++;
       }
@@ -1439,6 +1602,7 @@ static void insync_block_selection(const INSYNC_options *o,const INSYNC_schedule
    }
 }
 
+/* Construct the separate block-support dataset path for a selection. */
 static void insync_support_path(char *path,size_t size,const char *prefix,int id,int oneD)
 {
    if(snprintf(path,size,"%s.sel%06d.blocks.%s",prefix,id,oneD?"1D":"nii.gz")>=(int)size) ERROR_exit("3dInSync: block support output path too long");
@@ -1454,6 +1618,8 @@ static void insync_selection_labels_check(THD_3dim_dataset *d)
          ERROR_exit("3dInSync: output brick label collision after sanitization/truncation: %s",DSET_BRICK_LABEL(d,i));
 }
 
+/* Paint appended ROI values onto their parcel voxels in each output map;
+   maps hold nvox grid entries followed by nr ROI values. */
 static void insync_selection_expand(float **maps,int nb,int nvox,int nr,THD_roilist *rl,const int *ids)
 {
    int b,r,v;
@@ -1477,17 +1643,23 @@ static void insync_selection_identity(FILE *fp,const INSYNC_schedule *s,int id,i
    INSYNC_selection_token(fp,stim && *stim?stim:"NA"); fputc('\t',fp);
 }
 
+/* Write selection metadata and original-time provenance alongside its outputs. */
 static void insync_selection_describe(FILE *bf,FILE *rf,FILE *mf,const INSYNC_schedule *s,
    int id,THD_3dim_dataset *d,const char *path,const char *kind,float **maps,
    int nr,int nvox,THD_roilist *rl,const int *ids,int nc,char **clabel,
-   const float *pairs,int ns,const int *sources,int ng)
+   const float *pairs,int ns,const int *sources,int ng,int subject_slot,int minimum_slot,int filled_slot,int cross_slot,int ncross)
 {
    int b,r,c,a,j,base=2*nc*ng,diff=ng==2?nc:0;
    for(b=0;b<DSET_NVALS(d);b++){
       fprintf(bf,"sel%06d\t%s\t",id,kind); INSYNC_selection_token(bf,path);
       fprintf(bf,"\t%d\t",b); INSYNC_selection_token(bf,DSET_BRICK_LABEL(d,b)); fputc('\n',bf);
       if(!rf) continue;
-      if(!strcmp(kind,"block_support")){
+      if(cross_slot>=0 && b>=cross_slot && b<cross_slot+6*nc*ncross) c=(b-cross_slot)/(6*ncross);
+      else if(subject_slot>=0 && b>=subject_slot && b<subject_slot+nc*ns) c=(b-subject_slot)/ns;
+      else if(minimum_slot>=0 && b>=minimum_slot && b<minimum_slot+nc*ng) c=(b-minimum_slot)/ng;
+      else if(filled_slot>=0 && b>=filled_slot && b<filled_slot+nc*ns) c=(b-filled_slot)/ns;
+      else if(subject_slot>=0 && b>=minimum_slot+nc*ng) c=(b-minimum_slot-nc*ng-(filled_slot>=0?nc*ns:0)-(cross_slot>=0?6*nc*ncross:0))%nc;
+      else if(!strcmp(kind,"block_support")){
          int off=0,i; c=0;
          for(c=0;c<nc;c++){
             for(i=0;i<s->nsegment;i++) if(s->segment[i].selection_id==id && s->segment[i].source==sources[c*ns]) off+=3;
@@ -1519,6 +1691,8 @@ static void insync_selection_describe(FILE *bf,FILE *rf,FILE *mf,const INSYNC_sc
    if(ferror(bf) || (rf && ferror(rf)) || (mf && ferror(mf))) ERROR_exit("3dInSync: failed writing selection tables");
 }
 
+/* Assign estimator/support labels to selection output sub-bricks in their
+   allocated order. */
 static void insync_selection_label_bucket(THD_3dim_dataset *out,int ncond,int ngroup,char **clabel,char **glabel,int aggregate,int nout,int vslot,int pslot,int trslot,int dslot,int dvslot)
 {
    int c,g;
@@ -1547,6 +1721,8 @@ static void insync_selection_label_bucket(THD_3dim_dataset *out,int ncond,int ng
    insync_selection_labels_check(out);
 }
 
+/* Preflight selection product names and overwrite constraints before loading
+   subject samples. */
 static void insync_selection_output_check(const char *path)
 {
    struct stat st;
@@ -1582,6 +1758,182 @@ static int insync_selection_same_path(const char *a,const char *b)
    return !strcmp(resolved[0],resolved[1]);
 }
 
+/* [2026.12.10] Each ordered condition pairing has a separate 3dISC design and mask. */
+static void insync_pair_mask_name(char *name,size_t size,const char *prefix,
+                                  int ncond,char **labels,int c,int d)
+{
+   int len;
+   if(ncond==1) len=snprintf(name,size,"%s.3dISC.mask.nii.gz",prefix);
+   else {
+      char a[64],b[64];
+      insync_safe_token(a,sizeof(a),labels[c]);
+      insync_safe_token(b,sizeof(b),labels[d]);
+      len=snprintf(name,size,"%s.%s__%s.3dISC.mask.nii.gz",prefix,a,b);
+   }
+   if(len<0 || (size_t)len>=size) ERROR_exit("3dInSync: pair mask path too long");
+}
+
+/* [2026.12.11] Count exclusions within the supplied mask while painting model support.
+   Input validity has one byte per work unit and is borrowed from the caller. */
+static void insync_write_pair_mask(char *name,THD_3dim_dataset *reference,
+                                   const byte *valid,const int *vmap,const byte *mask,int nvox,int quiet)
+{
+   int v, analyzed=0, excluded=0;
+   byte *grid=calloc((size_t)nvox,sizeof(*grid));
+   THD_3dim_dataset *out=EDIT_empty_copy(reference);
+   niftiwr_opts_t options={0,name};
+   if(!grid || !out) ERROR_exit("3dInSync: cannot allocate pair mask");
+   for(v=0;v<nvox;v++){
+      int unit=vmap?vmap[v]:v;
+      if(unit>=0 && (!mask || mask[v])){
+         grid[v]=valid[unit];
+         analyzed++;
+         if(!grid[v]) excluded++;
+      }
+   }
+   EDIT_dset_items(out,ADN_prefix,name,ADN_nvals,1,ADN_ntt,0,ADN_brick_fac,NULL,
+                   ADN_datum_all,MRI_byte,ADN_none);
+   EDIT_substitute_brick(out,0,MRI_byte,grid);
+   EDIT_BRICK_LABEL(out,0,"ModelValid"); EDIT_BRICK_TO_NOSTAT(out,0);
+   tross_Copy_History(reference,out);
+   THD_set_dataset_attributes(out);
+   if(THD_write_nifti(out,options) || !THD_is_file(name))
+      ERROR_exit("3dInSync: cannot write model mask %s",name);
+   if(!quiet) INFO_message("3dInSync: %s excluded %d of %d analyzed voxels from the pair model",
+                           name,excluded,analyzed);
+   DSET_delete(out);
+}
+
+/* -save_missing must not alias another planned product, even when AFNI
+   overwrite is enabled. Canonical parent comparison also catches ./ aliases.
+   The optional schedule supplies selection bucket names before sample reads. */
+static void insync_missing_destination(const INSYNC_options *o,const INSYNC_schedule *s)
+{
+   const char *suffix[]={"", ".nii", ".nii.gz", "+orig.HEAD", "+orig.BRIK",
+      "+orig.BRIK.gz", "+tlrc.HEAD", "+tlrc.BRIK", "+tlrc.BRIK.gz",
+      ".roi.1D", ".edge.1D", ".frames.1D", ".censor.tsv", ".common_censor.1D",
+      ".results.tsv", ".bricks.tsv", ".roi.tsv", ".block_support.tsv",
+      ".selections.tsv", ".selection_summary.txt", ".inference.tsv",
+      ".inference_draws.tsv", ".inference_roi.tsv", ".temporal_draws.tsv",
+      ".temporal_support.tsv", ".missing_subjects.tsv", ".missing_tests.tsv", ".3dISC.txt", ".3dISC.all.txt"};
+   char path[THD_MAX_NAME]; int i,p,id;
+   if(!o->missing_name) return;
+   if(o->matrix_name && insync_selection_same_path(o->missing_name,o->matrix_name))
+      ERROR_exit("3dInSync: missing report collides with matrix output");
+   for(p=0;p<2;p++){
+      const char *prefix=p?o->pair_prefix:o->prefix;
+      if(!prefix) continue;
+      for(i=0;i<(int)(sizeof(suffix)/sizeof(suffix[0]));i++){
+         if(snprintf(path,sizeof(path),"%s%s",prefix,suffix[i])>=(int)sizeof(path))
+            ERROR_exit("3dInSync: output path too long");
+         if(insync_selection_same_path(o->missing_name,path))
+            ERROR_exit("3dInSync: missing report collides with output: %s",path);
+      }
+   }
+   if(s) for(id=1;id<=s->nselection;id++){
+      const char *end[]={"1D","nii.gz","blocks.1D","blocks.nii.gz","infer.nii.gz"};
+      for(i=0;i<5;i++){
+         if(snprintf(path,sizeof(path),"%s.sel%06d.%s",o->prefix,id,end[i])>=(int)sizeof(path))
+            ERROR_exit("3dInSync: output path too long");
+         if(insync_selection_same_path(o->missing_name,path))
+            ERROR_exit("3dInSync: missing report collides with selection output");
+      }
+   }
+}
+
+/* Added 2026-11-3 for E. Myers: export pair correlations estimated on
+   their own overlaps, together with per-pair coverage. Requiring finite
+   modeled edges does not require those edges to share identical TRs. */
+/* Missing-policy model exports retain a complete modeled-edge mask, but each
+   edge is estimated on its own overlap. Support bricks carry each edge's raw
+   and used real TR counts followed by each source's own availability. interp
+   appends augmented raw/used pair counts, then source fill counts. No zero
+   placeholder is ever admitted to the generated 3dISC fit. */
+static void insync_missing_models(INSYNC_model *model,const INSYNC_options *o,
+   const INSYNC_schedule *s,const INSYNC_src *src,int id,int aggregate,
+   int nsub,int ncond,const int *sources,int nvox,int nvoxelwork,int nroi,
+   const int *widx,THD_roilist *rois,const int *roi_ids,THD_3dim_dataset *reference,int analyzed)
+{
+   int i,j,c,d,t,b,w,p,nb=0,nt=s->ntime,ns=2*nsub,nedge=nsub*(nsub-1)/2;
+   int nwork=o->roi_only?nroi:nvoxelwork,nmap=nvox+(o->roi_only?nroi:0);
+   int interp=o->missing_policy==INSYNC_MISSING_INTERP;
+   int nsupport=(2*nedge+ns)*(interp?2:1),*rows=insync_select_alloc(s->nsegment,sizeof(int));
+   int *member=insync_select_alloc(ns,sizeof(int)),*piece=insync_select_alloc(nt,sizeof(int));
+   int *own=insync_select_alloc(2*ns,sizeof(int)),count=ns,*members[1]={member};
+   size_t nc=(size_t)nsub*(nsub+1);
+   float *data=insync_select_alloc((size_t)ns*nt,sizeof(float));
+   byte *observed=insync_select_alloc((size_t)ns*nt,1);
+   INSYNC_missing *eval=INSYNC_missing_new(ns,nt),*agg=INSYNC_missing_new(nsub,nt);
+   INSYNC_options options=*o; options.method=INSYNC_METHOD_PAIRWISE;
+   if(!eval || !agg) ERROR_exit("3dInSync: cannot allocate missing model kernel");
+   for(i=0;i<ns;i++) member[i]=i;
+   for(i=0;i<s->nsegment;i++) if(s->segment[i].selection_id==id && s->segment[i].source==sources[0]) rows[nb++]=i;
+   INSYNC_component *blocks=insync_select_alloc((size_t)nb*nc,sizeof(*blocks));
+   if(!aggregate){ options.min_blocks=1; options.min_block_frac=0; }
+   for(c=0;c<ncond;c++) for(d=0;d<ncond;d++){
+      float **maps=insync_select_alloc(nedge,sizeof(float *)),**support=insync_select_alloc(nsupport,sizeof(float *));
+      float *mask=insync_select_alloc(nvox,sizeof(float)); int nvalid=0;
+      for(i=0;i<nedge;i++) maps[i]=insync_select_alloc(nmap,sizeof(float));
+      for(i=0;i<nsupport;i++) support[i]=insync_select_alloc(nmap,sizeof(float));
+      for(w=0;w<nwork;w++){
+         int unit=w,grid=o->roi_only?nvox+w:widx[w],n=0,nblock=0,good=1;
+         const INSYNC_component *result;
+         memset(own,0,2*ns*sizeof(int));
+         for(b=0;b<nb;b++){
+            const INSYNC_segment *e=s->segment+rows[b];
+            if(aggregate) n=0;
+            for(t=e->original_start;t<=e->original_stop;t++){
+               piece[n]=b;
+               /* Added 2026-11-20 for Dan Handwerker: apply window weights
+                  to missing-data pair exports before overlap compression,
+                  keeping exported dyads consistent with descriptive ISC. */
+               if(o->window_taper) INSYNC_missing_set_weight(eval,n,INSYNC_window_weight(e->window,t-e->original_start,e->original_stop-e->original_start+1));
+               for(i=0;i<ns;i++){
+                  int source=sources[(i<nsub?c:d)*nsub+i%nsub];
+                  float v=insync_analysis_read(src,source,unit,t);
+                  int real=isfinite(insync_observed_read(src,source,unit,t))!=0;
+                  data[(size_t)i*nt+n]=v; observed[(size_t)i*nt+n]=real; own[i]+=real; own[ns+i]+=isfinite(v) && !real;
+               }
+               n++;
+            }
+            if(!aggregate && b<nb-1) continue;
+            for(i=0;i<ns;i++){ memmove(data+(size_t)i*n,data+(size_t)i*nt,n*sizeof(float)); memmove(observed+(size_t)i*n,observed+(size_t)i*nt,n); }
+            count=ns; INSYNC_missing_eval_observed(eval,n,data,observed,piece,n,&options,1,&count,members);
+            result=INSYNC_missing_components(eval);
+            for(i=0;i<(int)nc;i++) blocks[(size_t)nblock*nc+i]=(INSYNC_component){.r=NAN};
+            for(i=0;i<nsub;i++) for(j=i+1;j<nsub;j++)
+               blocks[(size_t)nblock*nc+i*nsub+j]=blocks[(size_t)nblock*nc+j*nsub+i]=result[(size_t)i*ns+nsub+j];
+            nblock++;
+         }
+         count=nsub; INSYNC_missing_aggregate(agg,nblock,blocks,&options,1,&count,members);
+         result=INSYNC_missing_components(agg);
+         for(i=0,p=0;i<nsub;i++) for(j=i+1;j<nsub;j++,p++){
+            const INSYNC_component *r=result+(size_t)i*nsub+j;
+            support[2*p][grid]=r->overlap; support[2*p+1][grid]=r->used;
+            if(interp){ support[2*nedge+ns+2*p][grid]=r->samples; support[2*nedge+ns+2*p+1][grid]=r->used_samples; }
+            if(!isfinite(r->r)) good=0;
+         }
+         for(i=0;i<ns;i++){ support[2*nedge+i][grid]=own[i]; if(interp) support[4*nedge+ns+i][grid]=own[ns+i]; }
+         if(!good) continue;
+         for(i=0,p=0;i<nsub;i++) for(j=i+1;j<nsub;j++,p++) maps[p][grid]=insync_fisher_z(result[(size_t)i*nsub+j].r);
+         if(o->roi_only){
+            int roi=roi_ids[w],v; for(v=0;v<rois->vox[roi].nar;v++) mask[rois->vox[roi].ar[v]]=1;
+            nvalid+=rois->vox[roi].nar;
+         }else{ mask[grid]=1; nvalid++; }
+      }
+      if(o->roi_only){
+         insync_selection_expand(maps,nedge,nvox,nroi,rois,roi_ids);
+         insync_selection_expand(support,nsupport,nvox,nroi,rois,roi_ids);
+      }
+      INSYNC_model_job(model,id,c,d,reference,maps,mask,support,nsupport,nvalid,analyzed,rows);
+      for(i=0;i<nedge;i++) free(maps[i]);
+      for(i=0;i<nsupport;i++) free(support[i]);
+      free(maps); free(support); free(mask);
+   }
+   INSYNC_missing_free(eval); INSYNC_missing_free(agg);
+   free(rows); free(member); free(piece); free(own); free(observed); free(data); free(blocks);
+}
+
 /* Full pooled-subject pair exports use their own all-modeled-edge validity.
    They do not inherit the descriptive LOO statistic or its reference failures.
    A single job's pair/support maps is resident; source samples are never reloaded. */
@@ -1590,6 +1942,13 @@ static void insync_selection_models(INSYNC_model *model,const INSYNC_options *o,
    int nsub,int ncond,const int *sources,int nvox,int nvoxelwork,int nroi,
    const int *widx,THD_roilist *rois,const int *roi_ids,THD_3dim_dataset *reference,int nthread)
 {
+   /* ROI-only exports paint parcel estimates over the selected atlas voxels. */
+   int analyzed=nvoxelwork;
+   if(o->roi_only) for(int r=0;r<nroi;r++) analyzed+=rois->vox[roi_ids[r]].nar;
+   if(INSYNC_MISSING_LOCAL(o->missing_policy)){
+      insync_missing_models(model,o,s,src,id,aggregate,nsub,ncond,sources,nvox,nvoxelwork,nroi,widx,rois,roi_ids,reference,analyzed);
+      return;
+   }
    int i,c,d,nb=0,nt=s->ntime,nseries=2*nsub,nedge=nsub*(nsub-1)/2;
    int nwork=o->roi_only?nroi:nvoxelwork,nmap=nvox+(o->roi_only?nroi:0);
    int *rows=insync_select_alloc(s->nsegment,sizeof(int)),*members=insync_select_alloc(nseries,sizeof(int));
@@ -1629,6 +1988,10 @@ static void insync_selection_models(INSYNC_model *model,const INSYNC_options *o,
                int finite=1;
                if(o->missing_policy==INSYNC_MISSING_COMMON) for(si=0;si<s->nsource;si++) if(!isfinite(insync_store_get(src,si,unit,t))){ finite=0; break; }
                if(!finite) continue;
+               /* Added 2026-11-20 for Dan Handwerker: taper model-export
+                  correlations using the same retained original positions as
+                  the descriptive estimator, including cross-condition pairs. */
+               if(o->window_taper) INSYNC_kernel_set_weight(kernel[th],nkeep,INSYNC_window_weight(e->window,t-e->original_start,e->original_stop-e->original_start+1));
                for(si=0;si<nsub;si++){
                   data[th][(size_t)si*nt+nkeep]=insync_store_get(src,sources[c*nsub+si],unit,t);
                   data[th][(size_t)(nsub+si)*nt+nkeep]=insync_store_get(src,sources[d*nsub+si],unit,t);
@@ -1677,8 +2040,7 @@ static void insync_selection_models(INSYNC_model *model,const INSYNC_options *o,
          insync_selection_expand(mm,1,nvox,nroi,rois,roi_ids);
          insync_selection_expand(support,nsupport,nvox,nroi,rois,roi_ids);
       }
-      INSYNC_model_job(model,id,c,d,reference,maps,mask,support,nsupport,nvalid,rows);
-      if(!o->quiet) INFO_message("3dInSync: model sel%06d conditions %d/%d: %d pairs, %d/%d grid voxels valid",id,c+1,d+1,nedge,nvalid,nvox);
+      INSYNC_model_job(model,id,c,d,reference,maps,mask,support,nsupport,nvalid,analyzed,rows);
       for(i=0;i<nedge;i++) free(maps[i]);
       for(i=0;i<nsupport;i++) free(support[i]);
       free(maps); free(support); free(mask);
@@ -1687,9 +2049,222 @@ static void insync_selection_models(INSYNC_model *model,const INSYNC_options *o,
    free(kernel); free(data); free(values); free(scratch); free(kept); free(members); free(rows);
 }
 
-static float insync_inference_read(const void *source,int subject,int unit,int time)
-{ return insync_store_get((const INSYNC_src *)source,subject,unit,time); }
+/* Added 2026-11-3 for E. Myers: pack the nominal selection with each
+   source's excluded values marked missing, rather than compressing every
+   subject onto a global intersection. The kernel can then choose separate
+   pair/LOO overlaps and retain their distinct support counts. */
+/* Source-local selection evaluation: pack original nominal coordinates and
+   mark only this subject's excluded samples NaN. The numerical layer chooses
+   pair/LOO overlaps, ranks, centering, and component-specific block admission.
+   The caller owns data/piece/block buffers; no allocation occurs in workers.
+   subject_n counts real observations over the union; subject_filled counts fills.
+   observed travels with packed data; neither count depends on pair eligibility. */
+static void insync_missing_selection(const INSYNC_options *o,const INSYNC_schedule *s,
+   const INSYNC_src *src,INSYNC_missing *worker,float *data,byte *observed,int *piece,
+   INSYNC_component *blocks,int unit,int id,int aggregate,int nsub,
+   const int *sources,int ngroup,const int *gcount,int **gmember,int *subject_n,int *subject_filled)
+{
+   int i,sub,t,n=0,b=0,segment=0,nt=s->ntime;
+   size_t nc=(size_t)nsub*(nsub+1);
+   memset(subject_n,0,nsub*sizeof(int));
+   memset(subject_filled,0,nsub*sizeof(int));
+   for(i=0;i<s->nsegment;i++){
+      const INSYNC_segment *e=s->segment+i;
+      if(e->selection_id!=id || e->source!=sources[0]) continue;
+      if(aggregate) n=0;
+      segment++;
+      for(t=e->original_start;t<=e->original_stop;t++){
+         piece[n]=segment;
+         /* Added 2026-11-20 for Dan Handwerker: assign weights on the
+            nominal timeline before the kernel chooses subject-specific
+            overlaps; censoring must not recenter the window's taper. */
+         if(o->window_taper) INSYNC_missing_set_weight(worker,n,INSYNC_window_weight(e->window,t-e->original_start,e->original_stop-e->original_start+1));
+         for(sub=0;sub<nsub;sub++){
+            int source=sources[sub];
+            float x=insync_analysis_read(src,source,unit,t);
+            int real=isfinite(insync_observed_read(src,source,unit,t))!=0;
+            data[(size_t)sub*nt+n]=x; observed[(size_t)sub*nt+n]=real;
+            subject_n[sub]+=real; subject_filled[sub]+=isfinite(x) && !real;
+         }
+         n++;
+      }
+      if(aggregate){
+         for(sub=0;sub<nsub;sub++){
+            memmove(data+(size_t)sub*n,data+(size_t)sub*nt,n*sizeof(float));
+            memmove(observed+(size_t)sub*n,observed+(size_t)sub*nt,n);
+         }
+         INSYNC_missing_eval_observed(worker,n,data,observed,piece,n,o,ngroup,gcount,gmember);
+         memcpy(blocks+(size_t)b*nc,INSYNC_missing_components(worker),nc*sizeof(*blocks)); b++;
+      }
+   }
+   if(aggregate) INSYNC_missing_aggregate(worker,b,blocks,o,ngroup,gcount,gmember);
+   else{
+      for(sub=0;sub<nsub;sub++){
+         memmove(data+(size_t)sub*n,data+(size_t)sub*nt,n*sizeof(float));
+         memmove(observed+(size_t)sub*n,observed+(size_t)sub*nt,n);
+      }
+      INSYNC_missing_eval_observed(worker,n,data,observed,piece,n,o,ngroup,gcount,gmember);
+   }
+}
 
+/* -save_counts rows are emitted in ordered work-unit order after parallel
+   evaluation. Each pair includes cross-group entries; LOO stays within group.
+   Subject rows carry raw finite sample counts without correlation gates.
+   OverlapTR sums all nominal block overlaps; UsedTR counts only samples in
+   blocks used by the final finite component. Neither is independent df. */
+static void insync_component_rows(FILE *fp,const INSYNC_schedule *s,int id,
+   const char *condition,const char *kind,int unit,int ns,const int *sources,
+   int method,const INSYNC_component *component,const int *subject_n,const int *filled,int interp)
+{
+   int i,j,type;
+   for(type=0;type<3;type++){
+      if(type==2 && method!=INSYNC_METHOD_LOO) continue;
+      for(i=0;i<ns;i++) for(j=(type==1?i+1:i);j<(type==1?ns:i+1);j++){
+         const INSYNC_source *a=s->source+sources[i],*b=s->source+sources[j];
+         const INSYNC_component *x=type==0?NULL:component+(type==1?(size_t)i*ns+j:(size_t)ns*ns+i);
+         fprintf(fp,"sel%06d\t",id); INSYNC_selection_token(fp,condition);
+         fprintf(fp,"\t%s\t%d\t%s\t",kind,unit,type==0?"subject":type==1?"pair":"loo");
+         INSYNC_selection_token(fp,a->subject); fputc('\t',fp);
+         INSYNC_selection_token(fp,type==1?b->subject:"NA"); fputc('\t',fp);
+         INSYNC_selection_token(fp,a->group); fputc('\t',fp);
+         INSYNC_selection_token(fp,type==1?b->group:a->group);
+         if(x) fprintf(fp,"\t%.9g\t%d\t%d\t%d\t%d\t%d\t%d",x->r,x->overlap,x->used,x->eligible,x->blocks,x->min_others,isfinite(x->r)!=0);
+         else fprintf(fp,"\tNA\t%d\tNA\tNA\tNA\tNA\tNA",subject_n[i]);
+         if(interp){
+            if(x) fprintf(fp,"\t%d\t%d\t%d",x->samples,x->used_samples,x->samples-x->overlap);
+            else fprintf(fp,"\t%d\tNA\t%d",subject_n[i]+filled[i],filled[i]);
+         }
+         fputc('\n',fp);
+      }
+   }
+}
+
+/* Omnibus between-group dispersion of whole-subject missing fractions.
+   Subject trajectories remain intact when labels are permuted; no independent
+   Bernoulli/TR assumption enters this test. A single group has no contrast. */
+static double insync_missing_group_stat(int ns,int ng,const double *fraction,
+   const int *label,const int *perm,double *sum,int *count)
+{
+   int i,g; double mean=0,result=0;
+   memset(sum,0,ng*sizeof(double)); memset(count,0,ng*sizeof(int));
+   for(i=0;i<ns;i++){
+      g=label[perm?perm[i]:i]; sum[g]+=fraction[i]; count[g]++; mean+=fraction[i];
+   }
+   mean/=ns;
+   for(g=0;g<ng;g++) if(count[g]){ double d=sum[g]/count[g]-mean; result+=count[g]*d*d; }
+   return result;
+}
+
+/* Correlate missingness with one full Xmat column after centering within runs.
+   Null draws rotate each whole run mask, preserving its clustered censoring.
+   The null assumes circular stationarity; it cannot establish ignorable loss. */
+static double insync_missing_design_stat(const INSYNC_schedule *s,int source,
+   const float *column,int **shift,int draw)
+{
+   int r,t; double xx=0,yy=0,xy=0;
+   for(r=0;r<s->nrun;r++){
+      int start=s->runstart[r],n=(r+1<s->nrun?s->runstart[r+1]:s->ntime)-start;
+      int off=shift[r][draw]; double mx=0,my=0;
+      for(t=0;t<n;t++){ mx+=!s->keep[(size_t)source*s->ntime+start+(t+off)%n]; my+=column[start+t]; }
+      mx/=n; my/=n;
+      for(t=0;t<n;t++){
+         double x=(!s->keep[(size_t)source*s->ntime+start+(t+off)%n])-mx,y=column[start+t]-my;
+         xx+=x*x; yy+=y*y; xy+=x*y;
+      }
+   }
+   return xx>0 && yy>0?xy/sqrt(xx*yy):NAN;
+}
+
+/* -missing_diagnostics writes full-timeline source availability (not voxel
+   finiteness), omnibus label tests per condition, and per-source Xmat tests.
+   Counts are useful source covariates; -save_counts carries spatial coverage.
+   P values are exploratory and uncorrected across this diagnostic table.
+   Streams are exclusive-created after the driver's destination preflight. */
+static void insync_missing_diagnostics(const INSYNC_options *o,const INSYNC_schedule *s,
+   int ns,int ncond,int ng,const int *source_at,const int *gcount,int **gmember,char **clabel)
+{
+   FILE *fp; char path[THD_MAX_NAME]; int c,i,g,t,d;
+   int *label=insync_select_alloc(ns,sizeof(int)),*count=insync_select_alloc(ng,sizeof(int));
+   double *fraction=insync_select_alloc(ns,sizeof(double)),*sum=insync_select_alloc(ng,sizeof(double));
+   PERM_scheme *scheme=NULL; PERM_set *perms=NULL;
+   int **shifts=NULL;
+   if(!o->diagnostic_draws){ free(label); free(count); free(fraction); free(sum); return; }
+   for(g=0;g<ng;g++) for(i=0;i<gcount[g];i++) label[gmember[g][i]]=g;
+   if(ng>1){
+      scheme=THD_perm_scheme_new(ns); if(!scheme) ERROR_exit("cannot allocate missingness label scheme");
+      scheme->exchange=PERM_EE; scheme->seed=o->seed; scheme->nperm=o->diagnostic_draws;
+      THD_perm_scheme_set_eqclass(scheme,label); perms=THD_perm_set_build(scheme); THD_perm_scheme_free(scheme);
+      if(!perms) ERROR_exit("cannot allocate missingness label draws");
+   }
+   snprintf(path,sizeof(path),"%s.missing_subjects.tsv",o->prefix); fp=fopen(path,"wx");
+   if(!fp) ERROR_exit("cannot create missingness subject report");
+   fprintf(fp,"# Full original timeline; source masks only, not voxel finiteness. Tail padding counts as missing.\nSubject\tCondition\tGroup\tInputTR\tNominalTR\tValidTR\tMissingFrac\n");
+   for(c=0;c<ncond;c++) for(i=0;i<ns;i++){
+      int source=source_at[c*ns+i],n=0;
+      for(t=0;t<s->ntime;t++) n+=s->keep[(size_t)source*s->ntime+t]!=0;
+      INSYNC_selection_token(fp,s->source[source].subject); fputc('\t',fp);
+      INSYNC_selection_token(fp,clabel[c]); fputc('\t',fp); INSYNC_selection_token(fp,s->source[source].group);
+      fprintf(fp,"\t%d\t%d\t%d\t%.9g\n",s->source[source].ntime,s->ntime,n,1.-(double)n/s->ntime);
+   }
+   { int bad=ferror(fp); if(fclose(fp) || bad) ERROR_exit("failed writing missingness subjects"); }
+   snprintf(path,sizeof(path),"%s.missing_tests.tsv",o->prefix); fp=fopen(path,"wx");
+   if(!fp) ERROR_exit("cannot create missingness tests");
+   fprintf(fp,"# Exploratory uncorrected P; group labels require subject exchangeability; Xmat rotations require runwise circular stationarity. No test repairs informative missingness.\nTest\tCondition\tSubject\tColumn\tStatistic\tP\tDraws\tValid\n");
+   if(perms) for(c=0;c<ncond;c++){
+      double obs; int exceed=0;
+      for(i=0;i<ns;i++){
+         int source=source_at[c*ns+i],n=0;
+         for(t=0;t<s->ntime;t++) n+=s->keep[(size_t)source*s->ntime+t]!=0;
+         fraction[i]=1.-(double)n/s->ntime;
+      }
+      obs=insync_missing_group_stat(ns,ng,fraction,label,NULL,sum,count);
+      for(d=0;d<perms->nperm;d++) exceed+=insync_missing_group_stat(ns,ng,fraction,label,perms->perm+(size_t)d*ns,sum,count)>=obs-64*DBL_EPSILON*fmax(1.,fabs(obs));
+      fprintf(fp,"group\t"); INSYNC_selection_token(fp,clabel[c]);
+      fprintf(fp,"\tNA\tNA\t%.9g\t%.9g\t%d\t1\n",obs,(double)exceed/perms->nperm,perms->nperm);
+   }
+   if(s->full){
+      shifts=insync_select_alloc(s->nrun,sizeof(*shifts));
+      for(i=0;i<s->nrun;i++){
+         int len=(i+1<s->nrun?s->runstart[i+1]:s->ntime)-s->runstart[i];
+         long seed=(long)(((uint64_t)o->seed+1000003ULL*(i+1))%2147483647ULL);
+         uint64_t state=(uint64_t)seed;
+         shifts[i]=insync_select_alloc(o->diagnostic_draws,sizeof(int));
+         /* Uniform circular rotations include zero; identity is also draw 0.
+            SplitMix64 with rejection avoids modulo bias without global RNG. */
+         for(d=1;d<o->diagnostic_draws;d++){
+            uint64_t z,threshold=(-(uint64_t)len)%(uint64_t)len;
+            do{
+               state+=UINT64_C(0x9e3779b97f4a7c15); z=state;
+               z=(z^(z>>30))*UINT64_C(0xbf58476d1ce4e5b9);
+               z=(z^(z>>27))*UINT64_C(0x94d049bb133111eb); z^=z>>31;
+            }while(z<threshold);
+            shifts[i][d]=(int)(z%(uint64_t)len);
+         }
+      }
+      for(c=0;c<ncond;c++) for(i=0;i<ns;i++){
+         int source=source_at[c*ns+i],col; THD_xmat *xm=s->full[source];
+         for(col=0;col<xm->ncol;col++){
+            double obs=insync_missing_design_stat(s,source,xm->mat+(size_t)col*xm->nrow,shifts,0); int exceed=0;
+            for(d=0;d<o->diagnostic_draws;d++){
+               double v=insync_missing_design_stat(s,source,xm->mat+(size_t)col*xm->nrow,shifts,d);
+               /* Equivalent rotations can differ by accumulation roundoff. */
+               exceed+=!isfinite(v) || fabs(v)>=fabs(obs)-64*DBL_EPSILON;
+            }
+            fprintf(fp,"xmat\t"); INSYNC_selection_token(fp,clabel[c]); fputc('\t',fp);
+            INSYNC_selection_token(fp,s->source[source].subject); fputc('\t',fp); INSYNC_selection_token(fp,xm->collab[col]);
+            fprintf(fp,"\t%.9g\t%.9g\t%d\t%d\n",obs,isfinite(obs)?(double)exceed/o->diagnostic_draws:1.,o->diagnostic_draws,isfinite(obs)!=0);
+         }
+      }
+      for(i=0;i<s->nrun;i++) free(shifts[i]);
+      free(shifts);
+   }
+   { int bad=ferror(fp); if(fclose(fp) || bad) ERROR_exit("failed writing missingness tests"); }
+   THD_perm_set_free(perms); free(label); free(count); free(fraction); free(sum);
+}
+
+/* Run the original-time path for -window/-run_starts/-xmat_* and block
+   summaries: preflight, load once, estimate selections, infer/export, then
+   clean up. Errors use ERROR_exit. */
 static int insync_run_selections(const INSYNC_options *o,THD_datatable *tab,int argc,char **argv)
 {
    INSYNC_infer *inference=NULL;
@@ -1708,6 +2283,13 @@ static int insync_run_selections(const INSYNC_options *o,THD_datatable *tab,int 
       effective.use_half=0; o=&effective;
       if(!o->quiet) INFO_message("3dInSync: atlas selection analysis stores voxel/ROI series as float32 (ignoring -float16)");
    }
+   int pairwise=INSYNC_MISSING_LOCAL(o->missing_policy);
+   INSYNC_missing **missing_worker=NULL;
+   INSYNC_component **missing_blocks=NULL,**report_components=NULL;
+   int **missing_piece=NULL,**subject_counts=NULL,**filled_counts=NULL;
+   byte **observed=NULL;
+   FILE *countfp=NULL;
+   int subject_slot=-1,minimum_slot=-1,filled_slot=-1,cross_slot=-1,ncross=0;
    INSYNC_kernel **worker;
    INSYNC_block_work *block_worker;
    int maxblocks=1,has_aggregates=0,*is_aggregate,*block_rows,*block_count,*block_offset;
@@ -1720,7 +2302,8 @@ static int insync_run_selections(const INSYNC_options *o,THD_datatable *tab,int 
    int ngroup=0,ncond=0,nsub,nvox,nwork=0,ns,nt,nthread=1,nout,oneD;
    int i,j,c,g,t,w,id,basecount,trslot,vslot,pslot,dslot=-1,dvslot=-1;
    int *widx,*vmap,*source_at,*gcount,**gmember,*time_at,*piece_at,*nominal,*length;
-   byte *common,*used,*mask=NULL;
+   double *weight_at;
+   byte *common,*used,*mask=NULL,*source_reason;
    float **packed,**stats; int **counts,**complete;
    FILE *index;
    double estimate,limit,system,schedule_bytes=0;
@@ -1728,7 +2311,20 @@ static int insync_run_selections(const INSYNC_options *o,THD_datatable *tab,int 
    if(o->zcensor_warn_given && !o->do_zcensor) ERROR_exit("3dInSync: -zcensor_warn requires -zcensor");
    s=INSYNC_schedule_build(o,tab); /* header, schedule and censor preflight */
    insync_selection_children(s,o);
+   insync_missing_destination(o,s);
    ns=s->nsource; nt=s->ntime;
+   if(o->counts_name){
+      INSYNC_options report=*o; report.missing_name=o->counts_name;
+      insync_missing_destination(&report,s);
+   }
+   if(o->diagnostic_draws){
+      const char *suffix[]={"missing_subjects.tsv","missing_tests.tsv"};
+      for(i=0;i<2;i++){
+         if(snprintf(path,sizeof(path),"%s.%s",o->prefix,suffix[i])>=(int)sizeof(path)) ERROR_exit("3dInSync: diagnostic path too long");
+         if(THD_is_file(path)) ERROR_exit("3dInSync: diagnostic output already exists: %s",path);
+         if(o->matrix_name && insync_selection_same_path(path,o->matrix_name)) ERROR_exit("3dInSync: diagnostic output collides with matrix output");
+      }
+   }
    is_aggregate=insync_select_alloc((size_t)s->nselection+1,sizeof(int));
    for(i=0;i<s->nsegment;i++) if(s->segment[i].aggregate && !o->combine_pool) is_aggregate[s->segment[i].selection_id]=1;
    for(id=1;id<=s->nselection;id++) if(is_aggregate[id]){
@@ -1745,6 +2341,7 @@ static int insync_run_selections(const INSYNC_options *o,THD_datatable *tab,int 
       if(insync_find_group(s->source[j].condition,clabel,ncond)<0) insync_add_group(s->source[j].condition,&clabel,&ncond);
    }
    nsub=ns/ncond;
+   if(pairwise && o->pair_prefix && (double)nsub*(nsub+1.)>INT_MAX) ERROR_exit("3dInSync: too many model coverage bricks");
    if((size_t)nsub*(nsub-1)/2>INT_MAX) ERROR_exit("3dInSync: subject-pair count exceeds supported integer range");
    component_stride=o->method==INSYNC_METHOD_PAIRWISE?(size_t)nsub*nsub:(size_t)nsub;
    if(component_stride>SIZE_MAX/sizeof(float)/(size_t)maxblocks) ERROR_exit("3dInSync: block workspace size overflow");
@@ -1756,6 +2353,9 @@ static int insync_run_selections(const INSYNC_options *o,THD_datatable *tab,int 
       source_at[c*nsub+i/ncond]=i;
       if(i%ncond==0){ g=insync_find_group(s->source[i].group,glabel,ngroup); gmember[g][gcount[g]++]=i/ncond; }
    }
+   if(pairwise && o->method==INSYNC_METHOD_LOO) for(g=0;g<ngroup;g++)
+      if(o->loo_min_others>=gcount[g]) ERROR_exit("3dInSync: -loo_min_others exceeds available other subjects in group %s",glabel[g]);
+   if(pairwise && (double)ncond*(nsub+6.*ngroup+6.)>INT_MAX) ERROR_exit("3dInSync: too many coverage bricks");
    if((size_t)ncond*(5*(size_t)ngroup+6)>INT_MAX || (size_t)ncond*maxblocks>INT_MAX/3) ERROR_exit("3dInSync: too many output bricks");
    basecount=2*ncond*ngroup;
    nout=basecount;
@@ -1763,9 +2363,20 @@ static int insync_run_selections(const INSYNC_options *o,THD_datatable *tab,int 
    trslot=nout; nout+=ncond; vslot=nout; nout+=ncond*ngroup;
    pslot=nout; nout+=ncond*ngroup;
    if(ngroup==2){ dvslot=nout; nout+=ncond; }
+   if(pairwise){
+      subject_slot=nout; nout+=ncond*nsub; minimum_slot=nout; nout+=ncond*ngroup;
+      if(o->missing_policy==INSYNC_MISSING_INTERP){ filled_slot=nout; nout+=ncond*nsub; }
+   }
+   /* Append [condition][unordered group pair][six documented fields] after
+      source coverage and before any block-minimum summary bricks. */
+   if(o->between_groups){
+      double extra=6.*ncond*ngroup*(ngroup-1)/2;
+      if(extra>INT_MAX-nout-3.*ncond) ERROR_exit("3dInSync: too many cross-group bricks");
+      ncross=ngroup*(ngroup-1)/2; cross_slot=nout; nout+=(int)extra;
+   }
    first=THD_open_dataset(s->source[0].file); CHECK_OPEN_ERROR(first,s->source[0].file);
    oneD=DSET_IS_1D(first) || (DSET_NY(first)==1 && DSET_NZ(first)==1);
-   { THD_3dim_dataset *labels=EDIT_empty_copy(first);
+   if(!pairwise){ THD_3dim_dataset *labels=EDIT_empty_copy(first);
       EDIT_dset_items(labels,ADN_nvals,nout+(has_aggregates?3*ncond:0),ADN_none);
       insync_selection_label_bucket(labels,ncond,ngroup,clabel,glabel,has_aggregates,nout,vslot,pslot,trslot,dslot,dvslot);
       DSET_delete(labels);
@@ -1776,12 +2387,12 @@ static int insync_run_selections(const INSYNC_options *o,THD_datatable *tab,int 
    for(id=1;id<=s->nselection;id++){
       insync_select_path(path,sizeof(path),o->prefix,id,oneD);
       insync_selection_output_check(path);
-      if(is_aggregate[id]){
+      if(is_aggregate[id] && !pairwise){
          insync_support_path(path,sizeof(path),o->prefix,id,oneD);
          insync_selection_output_check(path);
       }
    }
-   if(has_aggregates){
+   if(has_aggregates && !pairwise){
       if(snprintf(supporttable,sizeof(supporttable),"%s.block_support.tsv",o->prefix)>=(int)sizeof(supporttable)) ERROR_exit("3dInSync: block support path too long");
       insync_selection_output_check(supporttable);
    }
@@ -1875,13 +2486,15 @@ static int insync_run_selections(const INSYNC_options *o,THD_datatable *tab,int 
         .gmember=gmember,.clabel=clabel,.glabel=glabel,.rois=rois};
      inference=INSYNC_infer_plan(o,s,&grid);
    }
+   /* [2026.12.10] Budget double LOO references and ranking workspace for each selection worker. */
    /* Include one full input while loading and one full-grid result while
       writing. Unlike per-window driver calls, input storage is shared. */
    estimate=(double)ns*nwork*(nt*(o->use_half?2.:4.)+(o->use_half?8.:0.))
             +(double)nvox*nt*16+(double)nwork*nt*4
             +(double)nout*nmap*4+(double)nvox*8
-            +(double)ns*nt+(double)ncond*nt*8
-            +(double)nthread*(8.*nsub*nt+8.*nsub*nsub+32.*nt+20.*ngroup+8.*nsub)
+            +2.*(double)ns*nt+(double)ncond*nt*16
+            +((o->verb || o->missing_name)?(double)nwork*sizeof(int):0.)
+            +(double)nthread*(8.*nsub*nt+8.*nsub*nsub+52.*nt+20.*ngroup+8.*nsub)
             +(has_aggregates?((double)nthread*maxblocks*(component_stride*sizeof(float)+1.)+12.*nmap*ncond*(maxblocks+1)):0.)
             +(double)s->nsegment*sizeof(INSYNC_segment)+(double)s->nsource*sizeof(INSYNC_source)
             +(double)nwork*(sizeof(int *)+sizeof(int))
@@ -1898,10 +2511,19 @@ static int insync_run_selections(const INSYNC_options *o,THD_datatable *tab,int 
       for(j=0;j<x->nattr;j++) schedule_bytes+=2*sizeof(char *)+strlen(x->attr_name[j])+strlen(x->attr_value[j])+2;
    }
    estimate+=schedule_bytes+INSYNC_infer_memory(inference);
+   if(o->missing_policy==INSYNC_MISSING_INTERP) estimate+=(double)ns*nwork*nt+ns*sizeof(byte *);
+   if(pairwise) estimate+=nthread*((double)nsub*nt+4.*ncond*nsub);
+   if(o->diagnostic_draws) estimate+=4.*o->diagnostic_draws*(nsub+s->nrun)+16.*nsub;
+   if(pairwise){
+      double nc=(double)nsub*(nsub+1);
+      estimate+=nthread*(96.*nt+nc*(sizeof(INSYNC_component)*(1.+(has_aggregates?maxblocks:0)+(o->counts_name?ncond:0))+24.)+4.*ncond*nsub);
+   }
    if(model){
       double pairs=(double)nsub*(nsub-1)/2;
       double paircost=4.*(nvox+(o->roi_only?nroi:0))*(pairs+1.+3.*maxblocks)
-         +nthread*(16.*nsub*nt+32.*nsub*nsub+32.*nt+maxblocks*(4.*pairs+12.));
+         +nthread*(16.*nsub*nt+32.*nsub*nsub+68.*nt+maxblocks*(4.*pairs+12.));
+      if(o->missing_policy==INSYNC_MISSING_INTERP) paircost+=2.*nsub*nt+8.*nsub+4.*(nvox+(o->roi_only?nroi:0))*(2.*pairs+2.*nsub);
+      if(pairwise) paircost+=32.*nt+8.*(2.*nsub*(2.*nsub+1)+nsub*(nsub+1.))+264.*nsub*nsub+4.*(nvox+(o->roi_only?nroi:0))*(2.*pairs+2.*nsub)+sizeof(INSYNC_component)*maxblocks*nsub*(nsub+1.);
       estimate+=paircost;
       if(!o->quiet) INFO_message("3dInSync: model export memory %.0f bytes; one selection/condition-pair job resident",paircost);
    }
@@ -1920,16 +2542,29 @@ static int insync_run_selections(const INSYNC_options *o,THD_datatable *tab,int 
    }
    if((size_t)nwork>SIZE_MAX/(size_t)nt/sizeof(float)) ERROR_exit("3dInSync: source store size overflow");
    src.ndset=ns; src.ntime_input=nt; src.nwork=nwork; src.half=o->use_half;
+   /* Added 2026-11-3 for E. Myers: retain each subject/condition's censor
+      mask in the source store. Pairwise analysis reads this local mask;
+      the common mask below remains available for complete-case paths but
+      must not discard a TR from unrelated pairs. */
+   src.keep=pairwise?s->keep:NULL;
    if(src.half){ src.hst=insync_select_alloc(ns,sizeof(*src.hst)); src.hpar=insync_select_alloc(ns,sizeof(*src.hpar)); }
    else src.fst=insync_select_alloc(ns,sizeof(*src.fst));
    common=insync_select_alloc(nt,1); used=insync_select_alloc(nt,1); memset(common,1,nt);
-   for(i=0;i<ns;i++) for(t=0;t<nt;t++) common[t]&=s->keep[(size_t)i*nt+t];
+   source_reason=insync_select_alloc(ns,(size_t)nt);
+   for(i=0;i<ns;i++) for(t=0;t<nt;t++){
+      size_t at=(size_t)i*nt+t;
+      source_reason[at]=t>=s->source[i].ntime?INSYNC_EXCLUDE_PAD:s->keep[at]?0:INSYNC_EXCLUDE_CENSOR;
+      common[t]&=s->keep[at];
+   }
    for(i=0;i<ns;i++){
       int badw,badt,nzero=0;
       d=THD_open_dataset(s->source[i].file); CHECK_OPEN_ERROR(d,s->source[i].file); DSET_load(d); CHECK_LOAD_ERROR(d);
-      if(o->do_zcensor) for(t=0;t<nt;t++){
+      if(o->do_zcensor) for(t=0;t<s->source[i].ntime;t++){
          for(w=0;w<nvox;w++) if((!mask || mask[w]) && THD_get_voxel(d,w,t)!=0) break;
-         if(w==nvox){ common[t]=0; nzero++; }
+         if(w==nvox){
+            source_reason[(size_t)i*nt+t]|=INSYNC_EXCLUDE_ZERO;
+            s->keep[(size_t)i*nt+t]=0; common[t]=0; nzero++;
+         }
       }
       if(o->do_zcensor && !o->quiet) INFO_message("3dInSync: Subj %s condition %s: %d/%d all-zero volumes",s->source[i].subject,s->source[i].condition,nzero,nt);
       if(o->do_zcensor && 100.*nzero/nt>o->zcensor_warn) WARNING_message("3dInSync: Subj %s condition %s exceeds -zcensor_warn",s->source[i].subject,s->source[i].condition);
@@ -1944,6 +2579,27 @@ static int insync_run_selections(const INSYNC_options *o,THD_datatable *tab,int 
          int begin=s->runstart[r],end=r+1<s->nrun?s->runstart[r+1]:nt;
          if(s->segment[i].original_start<end && s->segment[i].original_stop>=begin)
             for(t=begin;t<end;t++) used[t]=1;
+      }
+   }
+   if(o->verb || o->missing_name){
+      int *ids=insync_select_alloc(nwork,sizeof(int));
+      for(w=0;w<nvoxelwork;w++) ids[w]=widx[w];
+      for(w=nvoxelwork;w<nwork;w++) ids[w]=rois->val[roi_ids[w-nvoxelwork]];
+      insync_missing_report(o,&src,1,source_reason,nsub,ncond,source_at,
+         ngroup,gcount,gmember,clabel,glabel,nvoxelwork,ids,NULL);
+      free(ids);
+   }
+   if(o->diagnostic_draws) insync_missing_diagnostics(o,s,nsub,ncond,ngroup,source_at,gcount,gmember,clabel);
+   /* Preserve raw diagnostics first. Fill once on each full run, then keep
+      immutable values/flags shared by all windows and inference workers. */
+   if(o->missing_policy==INSYNC_MISSING_INTERP){
+      src.filled=insync_select_alloc(ns,sizeof(*src.filled));
+      for(i=0;i<ns;i++){
+         src.filled[i]=insync_select_alloc((size_t)nwork*nt,1);
+         for(w=0;w<nwork;w++)
+            if(INSYNC_interp_linear(nt,src.fst[i]+(size_t)w*nt,s->keep+(size_t)i*nt,
+               s->nrun,s->runstart,o->interp_maxgap,src.filled[i]+(size_t)w*nt)<0)
+               ERROR_exit("3dInSync: invalid interpolation run geometry");
       }
    }
    /* Strict missingness is checked across the requested union before any
@@ -1968,20 +2624,50 @@ static int insync_run_selections(const INSYNC_options *o,THD_datatable *tab,int 
    worker=insync_select_alloc(nthread,sizeof(*worker)); packed=insync_select_alloc(nthread,sizeof(*packed));
    stats=insync_select_alloc(nthread,sizeof(*stats)); counts=insync_select_alloc(nthread,sizeof(*counts)); complete=insync_select_alloc(nthread,sizeof(*complete));
    block_worker=insync_select_alloc(nthread,sizeof(*block_worker));
+   if(pairwise){
+      missing_worker=insync_select_alloc(nthread,sizeof(*missing_worker));
+      missing_blocks=insync_select_alloc(nthread,sizeof(*missing_blocks));
+      missing_piece=insync_select_alloc(nthread,sizeof(*missing_piece));
+      subject_counts=insync_select_alloc(nthread,sizeof(*subject_counts));
+      filled_counts=insync_select_alloc(nthread,sizeof(*filled_counts));
+      observed=insync_select_alloc(nthread,sizeof(*observed));
+      report_components=insync_select_alloc(nthread,sizeof(*report_components));
+   }
    for(i=0;i<nthread;i++){
-      if(has_aggregates){ block_worker[i].value=insync_select_alloc((size_t)maxblocks*component_stride,sizeof(float)); block_worker[i].keep=insync_select_alloc(maxblocks,1); }
-      if(o->matrix_name && has_aggregates){
+      if(has_aggregates && !pairwise){ block_worker[i].value=insync_select_alloc((size_t)maxblocks*component_stride,sizeof(float)); block_worker[i].keep=insync_select_alloc(maxblocks,1); }
+      if(o->matrix_name && has_aggregates && !pairwise){
          block_worker[i].pair=insync_select_alloc((size_t)maxblocks*nsub*nsub,sizeof(float));
          block_worker[i].scratch=insync_select_alloc(maxblocks,sizeof(float)); block_worker[i].values=insync_select_alloc(maxblocks,sizeof(float));
       }
-      worker[i]=INSYNC_kernel_new(nsub,nt); if(!worker[i]) ERROR_exit("3dInSync: cannot allocate selection kernel");
+      if(pairwise){
+         size_t nc=(size_t)nsub*(nsub+1);
+         missing_worker[i]=INSYNC_missing_new(nsub,nt);
+         if(!missing_worker[i]) ERROR_exit("3dInSync: cannot allocate missing-data kernel");
+         missing_piece[i]=insync_select_alloc(nt,sizeof(int));
+         subject_counts[i]=insync_select_alloc((size_t)ncond*nsub,sizeof(int));
+         filled_counts[i]=insync_select_alloc((size_t)ncond*nsub,sizeof(int));
+         observed[i]=insync_select_alloc((size_t)nsub*nt,1);
+         if(has_aggregates) missing_blocks[i]=insync_select_alloc((size_t)maxblocks*nc,sizeof(INSYNC_component));
+         if(o->counts_name) report_components[i]=insync_select_alloc((size_t)ncond*nc,sizeof(INSYNC_component));
+      }else{
+         worker[i]=INSYNC_kernel_new(nsub,nt); if(!worker[i]) ERROR_exit("3dInSync: cannot allocate selection kernel");
+      }
       packed[i]=insync_select_alloc((size_t)nsub*nt,sizeof(float)); stats[i]=insync_select_alloc(ngroup,sizeof(float));
       counts[i]=insync_select_alloc(ngroup,sizeof(int)); complete[i]=insync_select_alloc(ngroup,sizeof(int));
    }
+   weight_at=insync_select_alloc((size_t)ncond*nt,sizeof(double));
    time_at=insync_select_alloc((size_t)ncond*nt,sizeof(int)); piece_at=insync_select_alloc((size_t)ncond*nt,sizeof(int));
    nominal=insync_select_alloc(ncond,sizeof(int)); length=insync_select_alloc(ncond,sizeof(int));
    block_rows=insync_select_alloc((size_t)ncond*maxblocks,sizeof(int));
    block_count=insync_select_alloc(ncond,sizeof(int)); block_offset=insync_select_alloc(ncond,sizeof(int));
+   if(o->counts_name){
+      countfp=fopen(o->counts_name,"wx");
+      if(!countfp) ERROR_exit("3dInSync: cannot create component count report %s",o->counts_name);
+      fprintf(countfp,"# Coverage is not effective df; overlap precedes eligibility gates. Counts cover original selection coordinates.\n");
+      fprintf(countfp,"SelectionID\tCondition\tUnitKind\tUnit\tType\tSubj1\tSubj2\tGroup1\tGroup2\tCorrelation\tOverlapTR\tUsedTR\tBlocksEligible\tBlocksUsed\tMinOthers\tValid");
+      if(filled_slot>=0) fputs("\tSamplesTR\tUsedSamplesTR\tFilledTR",countfp);
+      fputc('\n',countfp);
+   }
    index=fopen(indexpath,"w"); if(!index) ERROR_exit("3dInSync: cannot write %s",indexpath);
    fprintf(index,"# Status: running; only a final '# Status: complete' marks a finished bundle\n");
    if(fflush(index) || ferror(index)) ERROR_exit("3dInSync: failed initializing result index");
@@ -2004,18 +2690,22 @@ static int insync_run_selections(const INSYNC_options *o,THD_datatable *tab,int 
       matrixfp=insync_open_text(o->matrix_name);
       fprintf(matrixfp,"SelectionID\tRun\tStimulus\tCondition\tROI\tROI_Label\tSubj1\tSubj2\tGroup1\tGroup2\tCorrelation\tValid\n");
    }
+   if(o->between_groups) fprintf(index,"# Cross-group outputs: descriptive pair summaries; same component admission as -save_counts, including within-group drop_common. No added inference family.\n");
+   if(o->window_taper_given) fprintf(index,"# WindowTaper: %s (window selections only)\n",o->window_taper?"hann":"boxcar");
    fprintf(index,"# Method: %s; Metric: %s; Summary: %s; Combine: %s; SegmentCenter: %s\n",o->method==INSYNC_METHOD_PAIRWISE?"pairwise":"loo",o->corr_metric==SIM_SPEARMAN?"spearman":"pearson",o->summary==INSYNC_SUMMARY_MEDIAN?"median":"fisher_mean",o->combine_pool?"pool":"block_summary",o->segment_center?"mean":"none");
    fprintf(index,"# MinValid: %d; MinValidFraction: %.17g; fraction denominator: nominal selection length\n",o->min_valid,o->min_valid_frac);
    fprintf(index,"# Valid marks a finite descriptive group estimate; PairComplete marks a complete within-group pair graph, not cross-group export eligibility\n");
-   fprintf(index,"# ValidTR reflects censoring and local common finite samples; manifest CensorKeptN excludes voxel-dependent missingness and zcensor; common_censor.1D includes zcensor\n");
-   fprintf(index,"# BlockSummary: %s; BlockMissing: %s; BlockWeight: equal; MinBlocks: %d; MinBlockFraction: %.17g\n",o->block_summary==INSYNC_SUMMARY_MEDIAN?"median":"fisher_mean",o->block_drop_common?"drop_common":"require_all",o->min_blocks,o->min_block_frac);
+   if(o->missing_policy==INSYNC_MISSING_INTERP) fprintf(index,"# Interp: bounded linear, maxgap=%d; correlations include fills, coverage gates/weights count real samples. TemporalISC excludes fills in identity and null draws. Missing reports precede interpolation.\n",o->interp_maxgap);
+   if(!pairwise) fprintf(index,"# ValidTR reflects censoring and local common finite samples; manifest CensorKeptN excludes voxel-dependent missingness and zcensor; common_censor.1D includes zcensor\n");
+   fprintf(index,"# BlockSummary: %s; BlockMissing: %s; BlockWeight: equal; MinBlocks: %d; MinBlockFraction: %.17g\n",o->block_summary==INSYNC_SUMMARY_MEDIAN?"median":"fisher_mean",o->block_drop_common==2?"drop_component":o->block_drop_common?"drop_common":"require_all",o->min_blocks,o->min_block_frac);
    fprintf(index,"# Block summaries aggregate corresponding pair-r or LOO-subject values first, then group summary. Pair export transformation is Fisher-z of the final pair aggregate; 3dISC bundles are separate from native selection inference.\n");
-   fprintf(index,"# BlocksUsed is the block count for EVERY contributing edge/LOO subject; all groups within a condition share the same support. Weights are 1/BlocksUsed on admitted blocks.\n");
+   if(!pairwise) fprintf(index,"# BlocksUsed is the block count for EVERY contributing edge/LOO subject; all groups within a condition share the same support. Weights are 1/BlocksUsed on admitted blocks.\n");
    fprintf(index,"# BrickIndex: %s; ROI table: %s; ROI matrices: %s; N counts %s\n",brickpath,roifp?roipath:"NA",o->matrix_name?o->matrix_name:"NA",o->method==INSYNC_METHOD_PAIRWISE?"finite within-group pairs":"finite LOO subjects");
    if(model){ fprintf(index,"# ModelBundle: "); INSYNC_selection_token(index,model->directory); fputc('\n',index); }
    if(inference) fprintf(index,"# Inference: %s.inference.tsv; per-row completion describes descriptive results; global inference is pending until final Status: complete.\n",o->prefix);
    fprintf(index,"SelectionID\tBucket\tStatus\tBlockSupportBucket\tInferenceBucket\n"); fflush(index);
-   if(has_aggregates){
+   if(pairwise) fprintf(index,"# Missing: pairwise; source masks stay local. MinOverlapTR is the minimum raw within-group component overlap (including failed components); subject ValidTR precedes gates. Block admission is per component except explicit drop_common. MinBlocksEligible/Used include failed components. No common block-weight bucket is emitted.\n");
+   if(has_aggregates && !pairwise){
       supportfp=insync_open_text(supporttable);
       fprintf(supportfp,"# Original-time block IDs and zero-based support brick selectors; maps are voxel-dependent. Eligible precedes aggregate gates; Weight is zero if the aggregate fails.\n");
       fprintf(supportfp,"SelectionID\tCondition\tBlockOrdinal\tSegmentID\tRun\tOriginalStartTR\tOriginalStopTR\tNominalN\tSupportFile\tRetainedTRBrick\tEligibleBrick\tWeightBrick\n");
@@ -2037,8 +2727,10 @@ static int insync_run_selections(const INSYNC_options *o,THD_datatable *tab,int 
             for(i=0;i<s->nsegment;i++) if(s->segment[i].selection_id==id && s->segment[i].source==source_at[c*nsub]) block_rows[(size_t)c*maxblocks+block_count[c]++]=i;
             nsupport+=3*block_count[c];
          }
-         support=insync_select_alloc(nsupport,sizeof(*support));
-         for(i=0;i<nsupport;i++) support[i]=insync_select_alloc(nmap,sizeof(float));
+         if(!pairwise){
+            support=insync_select_alloc(nsupport,sizeof(*support));
+            for(i=0;i<nsupport;i++) support[i]=insync_select_alloc(nmap,sizeof(float));
+         }
       }
       for(i=0;i<nbout;i++) maps[i]=insync_select_alloc(nmap,sizeof(float));
       memset(nominal,0,ncond*sizeof(int)); memset(length,0,ncond*sizeof(int));
@@ -2048,10 +2740,14 @@ static int insync_run_selections(const INSYNC_options *o,THD_datatable *tab,int 
          pieces++; nominal[c]+=e->stop-e->start+1;
          for(t=e->original_start;t<=e->original_stop;t++) if(common[t]){
             size_t pos=(size_t)c*nt+length[c]++; time_at[pos]=t; piece_at[pos]=pieces;
+            /* Added 2026-11-20 for Dan Handwerker: precompute temporal
+               weights shared across voxels. Only sliding windows receive
+               Hann weights; whole-input summaries retain unit weights. */
+            weight_at[pos]=INSYNC_window_weight(o->window_taper && e->window,t-e->original_start,e->original_stop-e->original_start+1);
          }
       }
 #ifdef USE_OMP
-#pragma omp parallel for schedule(dynamic,8)
+#pragma omp parallel for ordered schedule(dynamic,8)
 #endif
       for(w=0;w<nwork;w++){
          int thread=0,ci,gg,si,k,pos,nkeep,previous,pbegin;
@@ -2061,7 +2757,51 @@ static int insync_run_selections(const INSYNC_options *o,THD_datatable *tab,int 
          for(ci=0;ci<ncond;ci++){
             float *data=packed[thread],*st=stats[thread]; int *nv=counts[thread],*pc=complete[thread];
             float *pairout=(roipairs && w>=nvoxelwork)?roipairs+((size_t)(w-nvoxelwork)*ncond+ci)*nsub*nsub:NULL;
-            if(aggregate){
+            if(pairwise){
+               INSYNC_missing *mw=missing_worker[thread];
+               const INSYNC_component *comp;
+               size_t nc=(size_t)nsub*(nsub+1);
+               int *sn=subject_counts[thread]+ci*nsub;
+               int minimum=INT_MAX,be=INT_MAX,bu=INT_MAX;
+               insync_missing_selection(o,s,&src,mw,data,observed[thread],missing_piece[thread],missing_blocks[thread],
+                  w,id,aggregate,nsub,source_at+ci*nsub,ngroup,gcount,gmember,sn,filled_counts[thread]+ci*nsub);
+               INSYNC_missing_summary(mw,o->method,o->summary,ngroup,gcount,gmember,st,nv,pc);
+               if(cross_slot>=0){
+                  int ga,gb,pair=0,k; float cross[6];
+                  for(ga=0;ga<ngroup;ga++) for(gb=ga+1;gb<ngroup;gb++,pair++){
+                     INSYNC_missing_between(mw,gcount[ga],gmember[ga],gcount[gb],gmember[gb],o->summary,cross);
+                     for(k=0;k<6;k++) maps[cross_slot+6*(ci*ncross+pair)+k][widx[w]]=isfinite(cross[k])?cross[k]:0;
+                  }
+               }
+               comp=INSYNC_missing_components(mw);
+               if(countfp) memcpy(report_components[thread]+ci*nc,comp,nc*sizeof(*comp));
+               if(pairout){ size_t q; for(q=0;q<(size_t)nsub*nsub;q++) pairout[q]=comp[q].r; }
+               for(si=0;si<nsub;si++){
+                  maps[subject_slot+ci*nsub+si][widx[w]]=sn[si];
+                  if(filled_slot>=0) maps[filled_slot+ci*nsub+si][widx[w]]=filled_counts[thread][ci*nsub+si];
+               }
+               /* Report the least coverage among ALL planned components,
+                  including failed ones, so rejection cannot improve the map. */
+               for(gg=0;gg<ngroup;gg++){
+                  int gm=INT_MAX,a,j;
+                  for(a=0;a<gcount[gg];a++) for(j=(o->method==INSYNC_METHOD_PAIRWISE?a+1:a);j<(o->method==INSYNC_METHOD_PAIRWISE?gcount[gg]:a+1);j++){
+                     const INSYNC_component *x=comp+(o->method==INSYNC_METHOD_PAIRWISE?
+                        (size_t)gmember[gg][a]*nsub+gmember[gg][j]:(size_t)nsub*nsub+gmember[gg][a]);
+                     if(x->overlap<gm) gm=x->overlap;
+                     if(x->eligible<be) be=x->eligible;
+                     if(x->blocks<bu) bu=x->blocks;
+                  }
+                  maps[minimum_slot+ci*ngroup+gg][widx[w]]=gm==INT_MAX?0:gm;
+                  if(gm<minimum) minimum=gm;
+               }
+               nkeep=minimum==INT_MAX?0:minimum;
+               maps[trslot+ci][widx[w]]=nkeep;
+               if(aggregate){
+                  maps[nout+ci][widx[w]]=block_count[ci];
+                  maps[nout+ncond+ci][widx[w]]=be==INT_MAX?0:be;
+                  maps[nout+2*ncond+ci][widx[w]]=bu==INT_MAX?0:bu;
+               }
+            }else if(aggregate){
                int eligible,used;
                insync_block_selection(o,s,&src,worker[thread],block_worker+thread,data,w,nsub,ngroup,gcount,gmember,source_at+ci*nsub,common,block_rows+(size_t)ci*maxblocks,block_count[ci],st,nv,pc,support,block_offset[ci],widx[w],&eligible,&used,&nkeep,pairout);
                maps[nout+ci][widx[w]]=block_count[ci];
@@ -2082,6 +2822,10 @@ static int insync_run_selections(const INSYNC_options *o,THD_datatable *tab,int 
                      }
                      previous=piece; pbegin=nkeep;
                   }
+                  /* Added 2026-11-20 for Dan Handwerker: pack the weight
+                     with its retained sample after voxel-specific filtering,
+                     preserving nominal positions in each private worker. */
+                  if(o->window_taper) INSYNC_kernel_set_weight(worker[thread],nkeep,weight_at[(size_t)ci*nt+k]);
                   for(si=0;si<nsub;si++) data[(size_t)si*nt+nkeep]=insync_store_get(&src,source_at[ci*nsub+si],w,original);
                   nkeep++;
                }
@@ -2104,9 +2848,20 @@ static int insync_run_selections(const INSYNC_options *o,THD_datatable *tab,int 
                maps[dslot+ci][widx[w]]=st[0]-st[1]; maps[dvslot+ci][widx[w]]=1;
             }
          }
+         if(countfp){
+#ifdef USE_OMP
+#pragma omp ordered
+#endif
+            {
+               for(ci=0;ci<ncond;ci++) insync_component_rows(countfp,s,id,clabel[ci],
+                  w<nvoxelwork?"voxel":"ROI",w<nvoxelwork?widx[w]:rois->val[roi_ids[w-nvoxelwork]],
+                  nsub,source_at+ci*nsub,o->method,report_components[thread]+(size_t)ci*nsub*(nsub+1),
+                  subject_counts[thread]+ci*nsub,filled_counts[thread]+ci*nsub,filled_slot>=0);
+            }
+         }
          insync_progress_advance(&selection_progress);
       }
-      if(aggregate && !o->quiet) for(c=0;c<ncond;c++){
+      if(aggregate && !pairwise && !o->quiet) for(c=0;c<ncond;c++){
          int elo=INT_MAX,ehi=0,ulo=INT_MAX,uhi=0;
          for(w=0;w<nwork;w++){
             int eligible=(int)maps[nout+ncond+c][widx[w]],used=(int)maps[nout+2*ncond+c][widx[w]];
@@ -2115,7 +2870,7 @@ static int insync_run_selections(const INSYNC_options *o,THD_datatable *tab,int 
             if(used<ulo) ulo=used;
             if(used>uhi) uhi=used;
          }
-         INFO_message("3dInSync: sel%06d condition %s: %d nominal blocks; eligible %d..%d, used %d..%d across in-mask voxels (%s; equal weights)",id,clabel[c],block_count[c],elo,ehi,ulo,uhi,o->block_drop_common?"drop_common":"require_all");
+         INFO_message("3dInSync: sel%06d condition %s: %d nominal blocks; eligible %d..%d, used %d..%d across in-mask voxels (%s; equal weights)",id,clabel[c],block_count[c],elo,ehi,ulo,uhi,o->block_drop_common==2?"drop_component":o->block_drop_common?"drop_common":"require_all");
       }
       insync_select_path(path,sizeof(path),o->prefix,id,oneD);
       out=EDIT_empty_copy(first);
@@ -2125,12 +2880,43 @@ static int insync_run_selections(const INSYNC_options *o,THD_datatable *tab,int 
       tross_Copy_History(first,out); tross_Make_History(PROGRAM_NAME,argc,argv,out);
       for(i=0;i<nbout;i++){ EDIT_substitute_brick(out,i,MRI_float,maps[i]); EDIT_BRICK_TO_NOSTAT(out,i); }
       insync_selection_label_bucket(out,ncond,ngroup,clabel,glabel,aggregate,nout,vslot,pslot,trslot,dslot,dvslot);
+      if(pairwise){
+         for(c=0;c<ncond;c++){
+            char label[256];
+            snprintf(label,sizeof(label),"MinOverlapTR_%s",clabel[c]); EDIT_BRICK_LABEL(out,trslot+c,label);
+            for(i=0;i<nsub;i++){
+               snprintf(label,sizeof(label),"%s_%s",clabel[c],s->source[source_at[c*nsub+i]].subject);
+               { char safe[256]; insync_brick_label(safe,sizeof(safe),"ValidTR",label); EDIT_BRICK_LABEL(out,subject_slot+c*nsub+i,safe);
+                 if(filled_slot>=0){ insync_brick_label(safe,sizeof(safe),"FilledTR",label); EDIT_BRICK_LABEL(out,filled_slot+c*nsub+i,safe); } }
+            }
+            for(g=0;g<ngroup;g++){
+               snprintf(label,sizeof(label),"%s_%s",clabel[c],glabel[g]);
+               { char safe[256]; insync_brick_label(safe,sizeof(safe),o->method==INSYNC_METHOD_PAIRWISE?"MinPairTR":"MinLOOTR",label); EDIT_BRICK_LABEL(out,minimum_slot+c*ngroup+g,safe); }
+            }
+            if(aggregate){
+               snprintf(label,sizeof(label),"MinBlocksEligible_%s",clabel[c]); EDIT_BRICK_LABEL(out,nout+ncond+c,label);
+               snprintf(label,sizeof(label),"MinBlocksUsed_%s",clabel[c]); EDIT_BRICK_LABEL(out,nout+2*ncond+c,label);
+            }
+         }
+      }
+      if(cross_slot>=0){
+         const char *names[]={"CrossISC","CrossN","CrossValid","CrossComplete","CrossMinTR","CrossMinUsedTR"};
+         int ga,gb,pair,k;
+         for(c=0;c<ncond;c++) for(ga=0,pair=0;ga<ngroup;ga++) for(gb=ga+1;gb<ngroup;gb++,pair++){
+            char suffix[768],label[1024];
+            snprintf(suffix,sizeof(suffix),"%s_%s_%s",clabel[c],glabel[ga],glabel[gb]);
+            for(k=0;k<6;k++){
+               insync_brick_label(label,sizeof(label),names[k],suffix);
+               EDIT_BRICK_LABEL(out,cross_slot+6*(c*ncross+pair)+k,label);
+            }
+         }
+      }
       insync_selection_labels_check(out);
-      insync_selection_describe(brickfp,roifp,matrixfp,s,id,out,path,"result",maps,nroi,nvox,rois,roi_ids,ncond,clabel,roipairs,nsub,source_at,ngroup);
+      insync_selection_describe(brickfp,roifp,matrixfp,s,id,out,path,"result",maps,nroi,nvox,rois,roi_ids,ncond,clabel,roipairs,nsub,source_at,ngroup,subject_slot,minimum_slot,filled_slot,cross_slot,ncross);
       if(o->roi_only) insync_selection_expand(maps,nbout,nvox,nroi,rois,roi_ids);
       if(!DSET_write(out)) ERROR_exit("3dInSync: failed writing selection %d",id);
       if(!THD_is_file(path)) ERROR_exit("3dInSync: failed writing selection %d: %s",id,path);
-      if(aggregate){
+      if(aggregate && !pairwise){
          THD_3dim_dataset *supportset=EDIT_empty_copy(out);
          insync_support_path(supportpath,sizeof(supportpath),o->prefix,id,oneD);
          EDIT_dset_items(supportset,ADN_prefix,supportpath,ADN_nvals,nsupport,ADN_ntt,0,ADN_brick_fac,NULL,ADN_datum_all,MRI_float,ADN_none);
@@ -2144,17 +2930,17 @@ static int insync_run_selections(const INSYNC_options *o,THD_datatable *tab,int 
             fprintf(supportfp,"\t%d\t%d\t%d\t%d\t",e->run,e->original_start,e->original_stop,e->stop-e->start+1); INSYNC_selection_token(supportfp,supportpath);
             fprintf(supportfp,"\t%d\t%d\t%d\n",offset,offset+1,offset+2);
          }
-         insync_selection_describe(brickfp,roifp,NULL,s,id,supportset,supportpath,"block_support",support,nroi,nvox,rois,roi_ids,ncond,clabel,NULL,nsub,source_at,ngroup);
+         insync_selection_describe(brickfp,roifp,NULL,s,id,supportset,supportpath,"block_support",support,nroi,nvox,rois,roi_ids,ncond,clabel,NULL,nsub,source_at,ngroup,-1,-1,-1,-1,0);
          if(o->roi_only) insync_selection_expand(support,nsupport,nvox,nroi,rois,roi_ids);
          if(!DSET_write(supportset) || !THD_is_file(supportpath)) ERROR_exit("3dInSync: failed writing block support for selection %d",id);
          DSET_delete(supportset); free(support);
          fflush(supportfp); if(ferror(supportfp)) ERROR_exit("3dInSync: failed writing block support table");
       }
-      fprintf(index,"sel%06d\t",id); INSYNC_selection_token(index,path); fprintf(index,"\tcomplete\t"); INSYNC_selection_token(index,aggregate?supportpath:"NA"); fputc('\t',index);
+      fprintf(index,"sel%06d\t",id); INSYNC_selection_token(index,path); fprintf(index,"\tcomplete\t"); INSYNC_selection_token(index,aggregate && !pairwise?supportpath:"NA"); fputc('\t',index);
       if(inference){ char inferpath[THD_MAX_NAME]; snprintf(inferpath,sizeof(inferpath),"%s.sel%06d.infer.nii.gz",o->prefix,id); INSYNC_selection_token(index,inferpath); } else fputs("NA",index);
       fputc('\n',index); fflush(index);
       if(ferror(index)) ERROR_exit("3dInSync: failed writing result index");
-      if(!o->quiet) for(c=0;c<ncond;c++){
+      if(!o->quiet && !pairwise) for(c=0;c<ncond;c++){
          float lo=FLT_MAX,hi=0;
          for(w=0;w<nwork;w++){
             float value=maps[trslot+c][widx[w]];
@@ -2163,7 +2949,7 @@ static int insync_run_selections(const INSYNC_options *o,THD_datatable *tab,int 
          }
          INFO_message("3dInSync: sel%06d condition %s: nominal %d TRs, common-censor retained %d TRs, final ValidTR %.0f..%.0f; work %lld/%lld",id,clabel[c],nominal[c],length[c],lo,hi,(long long)id*nwork*ncond,(long long)s->nselection*nwork*ncond);
       }
-      if(inference) INSYNC_infer_selection(inference,id,aggregate,&src,insync_inference_read,common,out);
+      if(inference) INSYNC_infer_selection(inference,id,aggregate,&src,insync_analysis_read,insync_observed_read,common,out);
       if(model){
          THD_3dim_dataset *reference=EDIT_empty_copy(out); tross_Copy_History(out,reference);
          DSET_delete(out); free(maps); free(roipairs);
@@ -2172,6 +2958,7 @@ static int insync_run_selections(const INSYNC_options *o,THD_datatable *tab,int 
       } else { DSET_delete(out); free(maps); free(roipairs); }
       if(!o->quiet) INFO_message("3dInSync: selection %d/%d wrote %s",id,s->nselection,path);
    }
+   if(countfp){ int failed=ferror(countfp); if(fclose(countfp)) failed=1; if(failed) ERROR_exit("3dInSync: failed writing component counts"); }
    if(supportfp){ int failed=ferror(supportfp); if(fclose(supportfp)) failed=1; if(failed) ERROR_exit("3dInSync: failed closing block support table"); }
    if(inference) INSYNC_infer_finish(inference,brickfp);
    { FILE *fp[3]={brickfp,roifp,matrixfp}; int k;
@@ -2182,10 +2969,15 @@ static int insync_run_selections(const INSYNC_options *o,THD_datatable *tab,int 
    { int failed=ferror(index); if(fclose(index)) failed=1; if(failed) ERROR_exit("3dInSync: failed closing result index"); }
    for(i=0;i<nthread;i++){ free(block_worker[i].value); free(block_worker[i].keep); free(block_worker[i].pair); free(block_worker[i].scratch); free(block_worker[i].values); INSYNC_kernel_free(worker[i]); free(packed[i]); free(stats[i]); free(counts[i]); free(complete[i]); }
    for(g=0;g<ngroup;g++){ free(gmember[g]); free(glabel[g]); } for(c=0;c<ncond;c++) free(clabel[c]);
+   if(pairwise){
+      for(i=0;i<nthread;i++){ INSYNC_missing_free(missing_worker[i]); free(missing_blocks[i]); free(missing_piece[i]); free(subject_counts[i]); free(filled_counts[i]); free(observed[i]); free(report_components[i]); }
+      free(missing_worker); free(missing_blocks); free(missing_piece); free(subject_counts); free(filled_counts); free(observed); free(report_components);
+   }
    free(block_worker); free(block_rows); free(block_count); free(block_offset); free(is_aggregate);
    free(worker); free(packed); free(stats); free(counts); free(complete); free(gmember); free(gcount); free(glabel); free(clabel);
-   free(time_at); free(piece_at); free(nominal); free(length); free(source_at); free(common); free(used); free(mask); free(vmap); free(widx);
-   free(workvox); free(worknv); free(roi_ids); if(rois) THD_roilist_free(rois);
+   free(weight_at); free(time_at); free(piece_at); free(nominal); free(length); free(source_at); free(common); free(used); free(mask); free(vmap); free(widx);
+   free(source_reason); free(workvox); free(worknv); free(roi_ids); if(rois) THD_roilist_free(rois);
+   if(src.filled){ for(i=0;i<ns;i++) free(src.filled[i]); free(src.filled); }
    insync_free_store(&src); DSET_delete(first); INSYNC_schedule_free(s); return 0;
 }
 
@@ -2259,6 +3051,7 @@ int INSYNC_run( const INSYNC_options *opts, THD_datatable *tab,
    int *rowmap=NULL ;
    int *time_index=NULL ;
    byte *censor_keep=NULL ;
+   byte *source_reason=NULL ;
 
    /* Subject, condition, and group organization. */
    int *group=NULL ;
@@ -2310,6 +3103,8 @@ int INSYNC_run( const INSYNC_options *opts, THD_datatable *tab,
    float *temporal_qval=NULL ;
    float *condition_qval=NULL ;
    float *pairval=NULL ;
+   /* [2026.12.10] Track complete pair-map support separately for each ordered condition pair. */
+   byte *pair_valid=NULL ;   /* [ordered condition pair][work unit] */
    size_t npairmap=0 ;
 
    /* Shared loop indices, progress state, and diagnostic counters. */
@@ -2332,7 +3127,7 @@ int INSYNC_run( const INSYNC_options *opts, THD_datatable *tab,
    int *roi_nv=NULL ;
    int *roi_val=NULL ;
    char **roi_lab=NULL ;
-   INSYNC_src src ;
+   INSYNC_src src={0} ;
    int out_view=-1 ;                     /* view of the output, see below */
    char out_space[THD_MAX_NAME] ;
    int *nzero=NULL ;
@@ -2343,6 +3138,30 @@ int INSYNC_run( const INSYNC_options *opts, THD_datatable *tab,
    long long condition_invalid_total=0 ;
    long long bad_data=LLONG_MAX ;
    INSYNC_progress progress ;
+
+   if(opts->between_groups && !INSYNC_MISSING_LOCAL(opts->missing_policy))
+      ERROR_exit("3dInSync: -between_groups requires -missing pairwise or interp");
+   if(opts->missing_policy==INSYNC_MISSING_INTERP){
+      if(opts->interp_maxgap<1) ERROR_exit("3dInSync: -missing interp requires -interp_maxgap K (positive integer)");
+      if(opts->use_half) ERROR_exit("3dInSync: -missing interp requires float32; omit -float16");
+   }else if(opts->interp_maxgap) ERROR_exit("3dInSync: -interp_maxgap requires -missing interp");
+   if(opts->loo_min_others_given && (!INSYNC_MISSING_LOCAL(opts->missing_policy) || opts->method!=INSYNC_METHOD_LOO))
+      ERROR_exit("3dInSync: -loo_min_others requires -missing pairwise or interp -isc_method loo");
+   if(opts->counts_name){
+      INSYNC_options report=*opts;
+      if(!INSYNC_MISSING_LOCAL(opts->missing_policy) || opts->check_table)
+         ERROR_exit("3dInSync: -save_counts requires -missing pairwise or interp estimation");
+      if(THD_is_file(opts->counts_name)) ERROR_exit("3dInSync: component count report already exists");
+      if(opts->missing_name && insync_selection_same_path(opts->counts_name,opts->missing_name))
+         ERROR_exit("3dInSync: count and missing reports must use separate files");
+      report.missing_name=opts->counts_name; insync_missing_destination(&report,NULL);
+   }
+   if(opts->check_table && (opts->verb || opts->missing_name))
+      ERROR_exit("3dInSync: -verb/-save_missing require sample reads; omit -check_table");
+   if(opts->missing_name && THD_is_file(opts->missing_name))
+      ERROR_exit("3dInSync: missing report already exists: %s",opts->missing_name);
+
+   insync_missing_destination(opts,NULL);
 
    /* Selection requests are never silently passed to static estimation. */
    if( opts->check_table ) return INSYNC_check_table(opts,tab) ;
@@ -2451,6 +3270,21 @@ int INSYNC_run( const INSYNC_options *opts, THD_datatable *tab,
      if( contrast_c0<0 || contrast_c1<0 || contrast_c0==contrast_c1 )
        ERROR_exit(PROGRAM_NAME ": condition contrast '%s' vs '%s' does not name two table levels",
                   contrast_name0,contrast_name1) ;
+   }
+   /* [2026.12.10] Check each planned model-mask path before writing any pair maps. */
+   if(pair_prefix) for(cc=0;cc<ncond;cc++) for(jj=0;jj<ncond;jj++){
+     char name[THD_MAX_NAME];
+     insync_pair_mask_name(name,sizeof(name),pair_prefix,ncond,clabel,cc,jj);
+     if(!THD_ok_overwrite() && THD_is_file(name))
+       ERROR_exit("3dInSync: model mask already exists: %s",name);
+     if(insync_selection_same_path(name,prefix) ||
+        (opts->missing_name && insync_selection_same_path(name,opts->missing_name)) ||
+        (matrix_name && insync_selection_same_path(name,matrix_name)) ||
+        (maskname && insync_selection_same_path(name,maskname)) ||
+        (atlas_name && insync_selection_same_path(name,atlas_name)))
+       ERROR_exit("3dInSync: model mask path collision: %s",name);
+     for(ii=0;ii<tab->nrow;ii++) if(insync_selection_same_path(name,tab->fname[ii]))
+       ERROR_exit("3dInSync: model mask would overwrite input: %s",name);
    }
    /* Text outputs are not protected by DSET_write(), so fail early under
       AFNI's normal no-overwrite policy before doing expensive computation. */
@@ -2580,13 +3414,19 @@ int INSYNC_run( const INSYNC_options *opts, THD_datatable *tab,
      ERROR_exit(PROGRAM_NAME ": cannot allocate common-censor index") ;
    memset(censor_keep,1,ntime_input);
    if(censor_name) INSYNC_apply_censor(censor_keep,ntime_input,censor_name);
+   source_reason=insync_select_alloc(ndset,(size_t)ntime_input);
+   for(ii=0;ii<ndset;ii++) for(tt=0;tt<ntime_input;tt++)
+      source_reason[(size_t)ii*ntime_input+tt]=censor_keep[tt]?0:INSYNC_EXCLUDE_CENSOR;
    if(icol_censor>=0){
       byte *keep=insync_select_alloc(ntime_input,1);
       source_censor_count=insync_select_alloc(ndset,sizeof(int));
       for(ii=0;ii<ndset;ii++){
          memset(keep,1,ntime_input);
          INSYNC_apply_censor(keep,ntime_input,DT_CELL(tab,rowmap[ii],icol_censor));
-         for(tt=0;tt<ntime_input;tt++){ source_censor_count[ii]+=keep[tt]; censor_keep[tt]&=keep[tt]; }
+         for(tt=0;tt<ntime_input;tt++){
+            source_censor_count[ii]+=keep[tt]; censor_keep[tt]&=keep[tt];
+            if(!keep[tt]) source_reason[(size_t)ii*ntime_input+tt]|=INSYNC_EXCLUDE_CENSOR;
+         }
          if(!quiet) INFO_message("3dInSync: Subj %s condition %s censor retains %d/%d (%.1f%%)",tab->subj[rowmap[ii]],clabel[ii%ncond],source_censor_count[ii],ntime_input,100.*source_censor_count[ii]/ntime_input);
       }
       free(keep);
@@ -2748,6 +3588,7 @@ int INSYNC_run( const INSYNC_options *opts, THD_datatable *tab,
      THD_memory_plan me ;
      double warn ;
 
+     /* [2026.12.10] Include pair-mask storage, double LOO references, and bootstrap scores in the estimate. */
      /* Refuse an unsafe allocation plan before loading the large subject
         datasets.  Per-worker scratch is multiplied by the OpenMP thread cap. */
      memset(&me,0,sizeof(me)) ;
@@ -2764,17 +3605,22 @@ int INSYNC_run( const INSYNC_options *opts, THD_datatable *tab,
      if( vmap!=NULL ) me.geometry+=(double)nvox*sizeof(int)+(widx?(double)nwork*sizeof(int):0.0) ;
      if( atlas_name!=NULL ){
        me.geometry+=(double)nvox*FS ;
-       me.shared+=FS*((double)ndset*ntime+nsub*nsub+2.0*nsub+3.0*ntime) ;
+       me.shared+=FS*((double)ndset*ntime+nsub*nsub+2.0*nsub+4.0*ntime) ;
      }
+     me.shared+=(double)ndset*ntime_input; /* source-local exclusion reasons */
+     if(opts->verb || opts->missing_name) me.shared+=(double)ndset*sizeof(int);
      me.shared+=(double)nsub*((bset?bset->nresample:0)*sizeof(int)
               +(pset?pset->nperm:0)*(sizeof(int)+sizeof(signed char))
               +(cset?cset->nperm:0)*(sizeof(int)+sizeof(signed char))) ;
      if( pset!=NULL && tail==INSYNC_TAIL_BI )
        me.shared+=FS*pset->nperm ;
      me.output=((double)nout+(double)npairmap)*((double)nwork+(vmap!=NULL?(double)nvox:0.0))*FS ;
+     if(pair_prefix) me.output+=(double)ncond*ncond*nwork+nvox;
      me.per_thread=FS*((double)ndset*ntime+2.0*nsub*nsub+
-                       2.0*nsub*ntime+2.0*nsub+2.0*ntime+
+                       2.0*nsub*ntime+2.0*nsub+3.0*ntime+
                        (double)nedge*ntime) ;
+     if( corr_metric==SIM_SPEARMAN && method==INSYNC_METHOD_LOO ) me.per_thread+=16.*ntime ;
+     if( nboot && method==INSYNC_METHOD_LOO ) me.per_thread+=FS*nsub ;
      if( pset ) me.per_thread+=FS*(2.0+(tail==INSYNC_TAIL_BI))*pset->nperm ;
      if( cset ) me.per_thread+=FS*((double)neffect*cset->nperm+cset->nperm) ;
      if( tset || phset ) me.per_thread+=FS*((double)ngroup*nnull+nnull+
@@ -2856,7 +3702,10 @@ int INSYNC_run( const INSYNC_options *opts, THD_datatable *tab,
          }
          zflag[tt]=(byte)!nonzero ;
        }
-       for( tt=0 ; tt<ntime_input ; tt++ ) if( zflag[tt] ){ nzero[ii]++ ; zero_time[tt]=1 ; }
+       for( tt=0 ; tt<ntime_input ; tt++ ) if( zflag[tt] ){
+         nzero[ii]++ ; zero_time[tt]=1 ;
+         source_reason[(size_t)ii*ntime_input+tt]|=INSYNC_EXCLUDE_ZERO ;
+       }
        free(zflag) ;
      }
 
@@ -2914,6 +3763,14 @@ int INSYNC_run( const INSYNC_options *opts, THD_datatable *tab,
       free(source_censor_count);
    }
 
+   if(opts->verb || opts->missing_name){
+      int *sources=insync_select_alloc(ndset,sizeof(int));
+      for(ci=0;ci<ncond;ci++) for(si=0;si<nsub;si++) sources[ci*nsub+si]=si*ncond+ci;
+      insync_missing_report(opts,&src,use_store,source_reason,nsub,ncond,sources,
+         ngroup,gcount,gmember,clabel,glabel,roi_only?0:nwork,roi_only?roi_val:widx,mask);
+      free(sources);
+   }
+
    /* Allocate shared output maps and empirical-null accumulators. */
    outval=(float **)calloc((size_t)nout,sizeof(float *)) ;
    for( kk=0 ; kk<nout ; kk++ ){
@@ -2952,7 +3809,8 @@ int INSYNC_run( const INSYNC_options *opts, THD_datatable *tab,
      if( npairmap>(size_t)INT_MAX ) ERROR_exit(PROGRAM_NAME ": too many pair-map bricks") ;
      if( npairmap>0 && (size_t)nwork>((size_t)-1)/npairmap ) ERROR_exit(PROGRAM_NAME ": pair-map array is too large") ;
      total=npairmap*(size_t)nwork ; pairval=(float *)calloc(total,sizeof(float)) ;
-     if( pairval==NULL ) ERROR_exit(PROGRAM_NAME ": cannot allocate %lu pair-map values",(unsigned long)total) ;
+     pair_valid=calloc((size_t)ncond*ncond*nwork,sizeof(*pair_valid));
+     if( pairval==NULL || pair_valid==NULL ) ERROR_exit(PROGRAM_NAME ": cannot allocate %lu pair-map values",(unsigned long)total) ;
    }
    insync_progress_init(&progress,progress_mode,quiet,use_store?nwork:nmask,"inference","voxels") ;
 
@@ -2969,7 +3827,7 @@ int INSYNC_run( const INSYNC_options *opts, THD_datatable *tab,
      size_t nscratch=(nedge>(size_t)nsub)?nedge:(size_t)nsub ;
      float *data=(float *)malloc(sizeof(float)*(size_t)ndset*ntime) ;
      float *scratch=(float *)malloc(sizeof(float)*nscratch) ;
-     float *ref=(float *)malloc(sizeof(float)*(size_t)ntime) ;
+     double *ref=malloc(sizeof(double)*(size_t)ntime) ;
      float *values=(float *)malloc(sizeof(float)*(size_t)nsub) ;
      float *rank1=(corr_metric==SIM_SPEARMAN)?(float *)malloc(sizeof(float)*(size_t)ntime):NULL ;
      float *rank2=(corr_metric==SIM_SPEARMAN)?(float *)malloc(sizeof(float)*(size_t)ntime):NULL ;
@@ -2977,6 +3835,9 @@ int INSYNC_run( const INSYNC_options *opts, THD_datatable *tab,
      int *sel0=(int *)malloc(sizeof(int)*(size_t)nsub) ;
      int *sel1=(int *)malloc(sizeof(int)*(size_t)nsub) ;
      byte *goodtime=(missing_policy==INSYNC_MISSING_COMMON)?(byte *)malloc((size_t)ntime):NULL ;
+     /* [2026.12.10] Cache observed LOO scores per worker so duplicate draws reuse the original reference. */
+     int score_boot=(nboot>0 && method==INSYNC_METHOD_LOO) ;
+     float *scores=score_boot ? malloc(sizeof(float)*(size_t)nsub) : NULL ;
      float *bootdraw=(nboot>0)?(float *)malloc(sizeof(float)*(size_t)nboot):NULL ;
      float *permnull=(pset!=NULL)?(float *)malloc(sizeof(float)*(size_t)pset->nperm):NULL ;
      float *my_max=(pset!=NULL)?(float *)malloc(sizeof(float)*(size_t)pset->nperm):NULL ;
@@ -3001,7 +3862,7 @@ int INSYNC_run( const INSYNC_options *opts, THD_datatable *tab,
      THD_simmat *pairsm=(pairval!=NULL)?THD_simmat_new(ndset):NULL ;
 
      if( data==NULL || scratch==NULL || ref==NULL || values==NULL || sample==NULL ||
-         sel0==NULL || sel1==NULL || sm==NULL || (nboot>0 && bootdraw==NULL) ||
+         (score_boot && !scores) || sel0==NULL || sel1==NULL || sm==NULL || (nboot>0 && bootdraw==NULL) ||
          (corr_metric==SIM_SPEARMAN && (rank1==NULL || rank2==NULL)) ||
          (missing_policy==INSYNC_MISSING_COMMON && goodtime==NULL) ||
          (pset!=NULL && (permnull==NULL || my_max==NULL ||
@@ -3074,16 +3935,27 @@ int INSYNC_run( const INSYNC_options *opts, THD_datatable *tab,
          continue ;
        }
 
-       if( pairval!=NULL && !THD_simmat_fill_from_features(pairsm,nt,data,corr_metric,rank1,rank2) ){
+       if( pairval!=NULL && !insync_pair_matrix(pairsm,nt,data,corr_metric,rank1,rank2) ){
          int aa ;
          int bb ;
-         int pair=0 ;
-         for( aa=0 ; aa<nsub ; aa++ ) for( bb=aa+1 ; bb<nsub ; bb++,pair++ )
-           for( ci=0 ; ci<ncond ; ci++ ) for( cc=0 ; cc<ncond ; cc++ ){
-             size_t pm=((size_t)ci*ncond+cc)*nedge+pair ;
-             float rr=pairsm->mat[((size_t)ci*nsub+aa)*ndset+(size_t)cc*nsub+bb] ;
-             pairval[pm*(size_t)nwork+vv]=insync_fisher_z(rr) ;
+         for( ci=0 ; ci<ncond ; ci++ ) for( cc=0 ; cc<ncond ; cc++ ){
+           size_t model=(size_t)ci*ncond+cc;
+           size_t pm=model*nedge;
+           int valid=1;
+           /* [2026.12.10] A is always the first member of an ordered dyad (A < B).
+              The last row in ci and first row in cc are never modeled. */
+           for(aa=0;aa<nsub-1 && valid;aa++){
+             size_t left=(size_t)ci*nsub+aa, right=(size_t)cc*nsub+aa+1;
+             valid=isfinite(pairsm->mat[left*ndset+left]) &&
+                   isfinite(pairsm->mat[right*ndset+right]);
            }
+           if(!valid) continue; /* leave every model input zero outside support */
+           pair_valid[model*nwork+vv]=1;
+           for(aa=0;aa<nsub;aa++) for(bb=aa+1;bb<nsub;bb++,pm++){
+             float rr=pairsm->mat[((size_t)ci*nsub+aa)*ndset+(size_t)cc*nsub+bb];
+             pairval[pm*nwork+vv]=insync_fisher_z(rr);
+           }
+         }
        }
 
        for( ci=0 ; ci<ncond ; ci++ ){
@@ -3091,15 +3963,15 @@ int INSYNC_run( const INSYNC_options *opts, THD_datatable *tab,
          float gstat[2]={NAN,NAN} ;
          int pair_ok=1 ;
          if( (method==INSYNC_METHOD_PAIRWISE || pairval!=NULL) &&
-             THD_simmat_fill_from_features(sm,nt,cblock,corr_metric,rank1,rank2) ) pair_ok=0 ;
+             insync_pair_matrix(sm,nt,cblock,corr_metric,rank1,rank2) ) pair_ok=0 ;
          for( gg=0 ; gg<ngroup ; gg++ ){
            float stat ;
            int nv=0 ;
            int bs=2*(ci*ngroup+gg) ;
            if( method==INSYNC_METHOD_PAIRWISE && pair_ok ) stat=INSYNC_pairwise_indexed(nsub,sm->mat,gcount[gg],gmember[gg],summary,scratch,&nv) ;
            else if( method==INSYNC_METHOD_PAIRWISE ) stat=NAN ;
-           else stat=INSYNC_loo_indexed_metric(nsub,nt,cblock,gcount[gg],gmember[gg],
-                     summary,corr_metric,ref,values,rank1,rank2,&nv) ;
+           else stat=INSYNC_loo_indexed_scores(nsub,nt,cblock,gcount[gg],gmember[gg],
+                     summary,corr_metric,ref,values,rank1,rank2,&nv,scores) ;
            if( isfinite(stat) ) outval[bs][vv]=stat ; else invalid_total++ ;
            outval[bs+1][vv]=(float)nv ; if( tresult!=NULL ) tnull[(size_t)gg*nnull]=stat ;
            if( gg<2 ) gstat[gg]=stat ;
@@ -3121,14 +3993,17 @@ int INSYNC_run( const INSYNC_options *opts, THD_datatable *tab,
              /* Pairwise bootstrap samples may repeat subjects.  Count unique
                 identities and never create a subject's self-edge. */
              for( aa=0 ; aa<nm ; aa++ ) sample[aa]=ix[gmember[gg][aa]] ;
-             for( aa=0 ; aa<nm ; aa++ ){
-               for( bb2=0 ; bb2<aa ; bb2++ ) if( sample[bb2]==sample[aa] ) break ;
-               if( bb2==aa ) nu++ ;
+             /* [2026.12.10] Repeated subject IDs reuse their observed LOO scores across bootstrap draws. */
+             if( score_boot ){
+               st=INSYNC_loo_score_summary(nm,scores,sample,summary,scratch) ;
+             } else {
+               for( aa=0 ; aa<nm ; aa++ ){
+                 for( bb2=0 ; bb2<aa ; bb2++ ) if( sample[bb2]==sample[aa] ) break ;
+                 if( bb2==aa ) nu++ ;
+               }
+               if( nu<2 ) continue ;
+               st=INSYNC_pairwise_indexed(nsub,sm->mat,nm,sample,summary,scratch,NULL) ;
              }
-             if( nu<2 ) continue ;
-             if( method==INSYNC_METHOD_PAIRWISE ) st=INSYNC_pairwise_indexed(nsub,sm->mat,nm,sample,summary,scratch,NULL) ;
-             else st=INSYNC_loo_indexed_metric(nsub,nt,cblock,nm,sample,summary,
-                      corr_metric,ref,values,rank1,rank2,NULL) ;
              if( isfinite(st) ) bootdraw[ndraw++]=st ;
            }
            if( ndraw>=10 ){
@@ -3155,8 +4030,12 @@ int INSYNC_run( const INSYNC_options *opts, THD_datatable *tab,
                } else insync_shift_draw(nsub,nt,cblock,off,surrogate) ;
              } else {
                if( insync_phase_draw(phset,ss,phspec,phwork,surrogate) ){ prep_good=0 ; break ; }
-               if( method==INSYNC_METHOD_PAIRWISE && THD_simmat_fill_from_features(nullsm,nt,surrogate,corr_metric,rank1,rank2) ){ prep_good=0 ; break ; }
+               if( method==INSYNC_METHOD_PAIRWISE && insync_pair_matrix(nullsm,nt,surrogate,corr_metric,rank1,rank2) ){ prep_good=0 ; break ; }
              }
+             /* [2026.12.10] Rotations preserve variance. Carry observed flat rows into the
+                lag-table null and through any phase-transform roundoff. */
+             if(method==INSYNC_METHOD_PAIRWISE) for(si=0;si<nsub;si++)
+               if(!isfinite(sm->mat[(size_t)si*nsub+si])) insync_flat_row(nullsm,si);
              for( gg=0 ; gg<ngroup ; gg++ )
                tnull[(size_t)gg*nnull+ss]=(method==INSYNC_METHOD_PAIRWISE)
                  ?INSYNC_pairwise_indexed(nsub,nullsm->mat,gcount[gg],gmember[gg],summary,scratch,NULL)
@@ -3236,7 +4115,7 @@ int INSYNC_run( const INSYNC_options *opts, THD_datatable *tab,
          for( e=0 ; e<neffect ; e++ ) ceffect[e]=NAN ;
          memcpy(cdata,data+(size_t)contrast_c0*nsub*nt,sizeof(float)*(size_t)nsub*nt) ;
          memcpy(cdata+(size_t)nsub*nt,data+(size_t)contrast_c1*nsub*nt,sizeof(float)*(size_t)nsub*nt) ;
-         if( method!=INSYNC_METHOD_PAIRWISE || !THD_simmat_fill_from_features(csm,nt,cdata,corr_metric,rank1,rank2) ){
+         if( method!=INSYNC_METHOD_PAIRWISE || !insync_pair_matrix(csm,nt,cdata,corr_metric,rank1,rank2) ){
            for( gg=0 ; gg<ngroup ; gg++ ){
              int mm=gcount[gg] ;
              float a ;
@@ -3331,7 +4210,7 @@ int INSYNC_run( const INSYNC_options *opts, THD_datatable *tab,
 #endif
        { for( si=0 ; si<cset->nperm ; si++ ) if( c_mymax[si]>cresult->max_null[si] ) cresult->max_null[si]=c_mymax[si] ; }
      }
-     free(data); free(scratch); free(ref); free(values); free(rank1); free(rank2);
+     free(scores); free(data); free(scratch); free(ref); free(values); free(rank1); free(rank2);
      free(sample); free(sel0); free(sel1); free(goodtime);
      free(bootdraw); free(permnull); free(my_max); free(my_max_neg);
      free(tnull); free(t_mymax); free(surrogate);
@@ -3374,7 +4253,7 @@ int INSYNC_run( const INSYNC_options *opts, THD_datatable *tab,
        for( ii=0 ; ii<pset->nperm ; ii++ )
          if( group_max_neg[ii]==-FLT_MAX ) group_max_neg[ii]=0.0f ;
        insync_finish_bisided(presult,infer_valid,group_max_neg) ;
-     } else THD_perm_result_finish(presult,infer_valid) ;
+     } else THD_perm_result_finish_fizt(presult,infer_valid) ;
      qval=(float *)malloc(sizeof(float)*(size_t)nelem) ;
      THD_bh_fdr_masked(nelem,presult->p_unc,infer_valid,qval) ;
      for( cc=0 ; cc<ncond ; cc++ ){
@@ -3393,7 +4272,7 @@ int INSYNC_run( const INSYNC_options *opts, THD_datatable *tab,
      for( ii=0 ; ii<nelem ; ii++ ) if( temporal_valid[ii] ) nvalid++ ;
      if( nvalid<1 ) ERROR_exit(PROGRAM_NAME ": no valid temporal-null cells") ;
      for( ii=0 ; ii<nnull ; ii++ ) if( tresult->max_null[ii]==-FLT_MAX ) tresult->max_null[ii]=0.0f ;
-     THD_perm_result_finish(tresult,temporal_valid) ; temporal_qval=(float *)malloc(sizeof(float)*(size_t)nelem) ;
+     THD_perm_result_finish_fizt(tresult,temporal_valid) ; temporal_qval=(float *)malloc(sizeof(float)*(size_t)nelem) ;
      THD_bh_fdr_masked(nelem,tresult->p_unc,temporal_valid,temporal_qval) ;
      for( cc=0 ; cc<ncond ; cc++ ) for( kk=0 ; kk<ngroup ; kk++ ){
        size_t off=(size_t)(cc*ngroup+kk)*nwork ;
@@ -3411,7 +4290,7 @@ int INSYNC_run( const INSYNC_options *opts, THD_datatable *tab,
      for( ii=0 ; ii<nelem ; ii++ ) if( condition_valid[ii] ) nvalid++ ;
      if( nvalid<1 ) ERROR_exit(PROGRAM_NAME ": no valid condition-swap cells") ;
      for( ii=0 ; ii<cset->nperm ; ii++ ) if( cresult->max_null[ii]==-FLT_MAX ) cresult->max_null[ii]=0.0f ;
-     THD_perm_result_finish(cresult,condition_valid) ; condition_qval=(float *)malloc(sizeof(float)*(size_t)nelem) ;
+     THD_perm_result_finish_fizt(cresult,condition_valid) ; condition_qval=(float *)malloc(sizeof(float)*(size_t)nelem) ;
      THD_bh_fdr_masked(nelem,cresult->p_unc,condition_valid,condition_qval) ;
      for( kk=0 ; kk<neffect ; kk++ ){
        size_t off=(size_t)kk*nwork ;
@@ -3454,6 +4333,7 @@ int INSYNC_run( const INSYNC_options *opts, THD_datatable *tab,
    EDIT_dset_items(out,ADN_prefix,prefix,ADN_nvals,nout,ADN_ntt,0,ADN_brick_fac,NULL,
                    ADN_type,HEAD_FUNC_TYPE,ADN_func_type,FUNC_BUCK_TYPE,ADN_datum_all,MRI_float,ADN_none) ;
    tross_Copy_History(first,out) ; tross_Make_History(PROGRAM_NAME,argc,argv,out) ;
+   if( nboot && method==INSYNC_METHOD_LOO ) tross_Append_History(out,INSYNC_LOO_CI_NOTE) ;
    for( cc=0 ; cc<ncond ; cc++ ) for( kk=0 ; kk<ngroup ; kk++ ){
      char who[256] ;
      char label[64] ;
@@ -3521,6 +4401,13 @@ int INSYNC_run( const INSYNC_options *opts, THD_datatable *tab,
      char dataset_name[THD_MAX_NAME] ;
      size_t pm=0 ;
 
+     for(cc=0;cc<ncond;cc++) for(jj=0;jj<ncond;jj++){
+       char name[THD_MAX_NAME];
+       insync_pair_mask_name(name,sizeof(name),pair_prefix,ncond,clabel,cc,jj);
+       /* [2026.12.10] Write the support mask for the corresponding ordered 3dISC table. */
+       insync_write_pair_mask(name,out,pair_valid+((size_t)cc*ncond+jj)*nwork,vmap,mask,nvox,quiet);
+     }
+     free(pair_valid);
      if( vmap!=NULL ){
        /* Paint each pair map onto the full grid, one brick at a time. */
        float *pfull=(float *)calloc(npairmap*(size_t)nvox,sizeof(float)) ;
@@ -3645,6 +4532,7 @@ int INSYNC_run( const INSYNC_options *opts, THD_datatable *tab,
 
    if( store_needed_late ) insync_free_store(&src) ;
 
+   free(source_reason);
    if( !quiet ) INFO_message(PROGRAM_NAME ": estimator=%s correlation=%s "
                 "summary=%s, %d subjects, %d condition%s, %d retained time points",
                 (method==INSYNC_METHOD_PAIRWISE)?"pairwise":"loo",

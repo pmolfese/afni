@@ -1,3 +1,13 @@
+/*
+PJM Wants you to know && How to read this file:
+
+Build ROI/searchlight units and extract spatial patterns from datasets;
+also organize condition, trial, and runwise inputs for pattern analyses.
+
+Current program consumers: 3dRSA, 3dMVPA, 3dInSync.
+Start with the types and contracts below; implementations are in thd_patterns.c.
+Keep dataset rows, voxel or node IDs, and analysis-unit indices distinct.
+*/
 #ifndef _THD_PATTERNS_HEADER_
 #define _THD_PATTERNS_HEADER_
 
@@ -105,6 +115,12 @@ extern void THD_roi_mean_ts( THD_3dim_dataset *dset , intvec *vox ,
 extern void THD_roi_mean_ts_zmask( THD_3dim_dataset *dset , intvec *vox ,
                                    int polort , float *out ,
                                    unsigned char *keep ) ;
+
+/*! 2026.12.12: Gather one scaled brick into out[vox->nar] in voxel-list
+    order. Voxel indices must be in range. Returns 0 on an unsupported
+    brick or a load failure. */
+extern int THD_roi_brick_pattern( THD_3dim_dataset *dset, int brick,
+                                  const intvec *vox, float *out ) ;
 
 /*! The ROI's voxel patterns for every sub-brick: out[nvals*nvox], laid out
     as [sub-brick][voxel].  That single layout serves both readings --

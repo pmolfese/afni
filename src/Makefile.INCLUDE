@@ -133,7 +133,7 @@ PROGS_2  = 3dTshift 3dDetrend 1dfft 1dcat 3drename 1dnorm afni_vcheck 3ddot   \
            3dEntropy 3ddelay 3dRowFillin 1dgrayplot 3dToutcount 1dsum         \
            3dExtrema qhull strblast 3dConvolve 3dZcutup 3dZcat 3dTqual        \
            3dGetrow 3dTcorrelate 3dcopy Vecwarp 3dCM fdrval                   \
-           3dAFNItoANALYZE 3dAFNItoNIFTI                                      \
+           3dAFNItoANALYZE 3dAFNItoNIFTI 3dNIFTItoInfinityAndBeyond                   \
            3dAutoTcorrelate 3dFDR rtfeedme 3dAutomask 3dBrickStat             \
            3dThreetoRGB 3dresample 3dAutobox 3dLRflip                         \
            dicom_hdr 3dDespike dicom_to_raw file_tool rotcom 1ddot 1dsvd 2dcat
@@ -195,7 +195,7 @@ PROGRAMS_NOPLUG =                                                             \
         3dUndump cat_matvec 3dOverlap 3dClipLevel 3dZregrid 3dEntropy         \
         3dRowFillin 1dgrayplot 3dToutcount 1dsum 3dExtrema strblast           \
         3dConvolve 3dZcutup 3dZcat 3dTqual 3dTcorrelate Vecwarp               \
-        3dAFNItoANALYZE 3dAFNItoNIFTI 3dAutoTcorrelate 3dFDR 3dAutomask       \
+        3dAFNItoANALYZE 3dAFNItoNIFTI 3dNIFTItoInfinityAndBeyond 3dAutoTcorrelate 3dFDR 3dAutomask       \
         3dThreetoRGB 3dresample 3dAutobox 3dLRflip dicom_hdr 3dDespike        \
         dicom_to_raw file_tool rotcom 3dWarp nicat 3dSpatNorm 3dWarpDrive     \
         3dretroicor 3dTnorm 3dAFNItoRaw DTIStudioFibertoSegments im2niml      \
@@ -236,7 +236,7 @@ PROGRAMS_EXE =                                                                \
         cat_matvec 3dOverlap 3dClipLevel 3dZregrid 3dEntropy 3ddelay          \
         3dRowFillin 1dgrayplot 3dToutcount 1dsum 3dExtrema qhull.exe strblast \
         3dConvolve 3dZcutup 3dZcat 3dTqual 3dTcorrelate 3dcopy Vecwarp        \
-        3dAFNItoNIFTI 3dAFNItoANALYZE 1dsvd 3dAutoTcorrelate 3dFDR 3dAutomask \
+        3dAFNItoNIFTI 3dNIFTItoInfinityAndBeyond 3dAFNItoANALYZE 1dsvd 3dAutoTcorrelate 3dFDR 3dAutomask \
         3dThreetoRGB 3dAutobox 3dLRflip dicom_hdr 3dDespike nicat             \
         dicom_to_raw rotcom 3dWarp 3dWarpDrive file_tool 3dresample           \
         serial_helper im2niml 3dUpsample nifti_tool 3dAFNItoRaw               \
@@ -1790,12 +1790,13 @@ sparse_array.o:sparse_array.c sparse_array.h
 	$(RM) $@
 	$(CCOMP) -o 3dMSE 3dMSE.o $(LFLAGS) $(LLIBS)
 
-RSA_OBJS = 3dRSA.o thd_datatable.o thd_xmat.o thd_mapinfer.o thd_patterns.o thd_permute.o \
+RSA_OBJS = 3dRSA.o thd_progress.o thd_datatable.o thd_xmat.o thd_mapinfer.o thd_patterns.o thd_permute.o \
            thd_simmatrix.o thd_rsa.o thd_phasefft.o
 RSA_HDRS = thd_datatable.h thd_xmat.h thd_mapinfer.h thd_patterns.h thd_permute.h \
            thd_simmatrix.h thd_rsa.h thd_phasefft.h niml.h AFNI_version.h
 
-3dRSA.o: 3dRSA.c
+3dRSA.o: 3dRSA.c thd_progress.h
+thd_progress.o: thd_progress.c thd_progress.h debugtrace.h
 thd_rsa.o: thd_rsa.c
 
 $(filter-out thd_xmat.o,$(RSA_OBJS)): $(RSA_HDRS)
@@ -1807,11 +1808,11 @@ $(filter-out thd_xmat.o,$(RSA_OBJS)): $(RSA_HDRS)
 	$(CCOMP) -o 3dRSA $(RSA_OBJS) $(LFLAGS) $(LLIBS)
 
 MVPA_OBJS = 3dMVPA.o thd_datatable.o thd_xmat.o thd_sampleset.o \
-            thd_crossval.o thd_mapinfer.o thd_patterns.o thd_permute.o thd_mvpa.o
-MVPA_NEW_OBJS = 3dMVPA.o thd_sampleset.o thd_crossval.o thd_mvpa.o
+            thd_crossval.o thd_mapinfer.o thd_patterns.o thd_permute.o thd_mvpa.o thd_regression.o
+MVPA_NEW_OBJS = 3dMVPA.o thd_sampleset.o thd_crossval.o thd_mvpa.o thd_regression.o
 MVPA_SHARED_OBJS = thd_datatable.o thd_mapinfer.o thd_patterns.o thd_permute.o
 MVPA_HDRS = thd_datatable.h thd_xmat.h thd_sampleset.h thd_crossval.h \
-            thd_mapinfer.h thd_patterns.h thd_permute.h thd_mvpa.h \
+            thd_mapinfer.h thd_patterns.h thd_permute.h thd_mvpa.h thd_regression.h thd_regression_internal.h \
             niml.h AFNI_version.h
 
 $(MVPA_NEW_OBJS): %.o: %.c $(MVPA_HDRS)
@@ -1823,6 +1824,9 @@ $(MVPA_SHARED_OBJS): %.o: %.c
 	$(RM) $@
 	$(CCOMP) -o 3dMVPA $(MVPA_OBJS) $(LFLAGS) $(LLIBS)
 
+# Shared regression uses the MVPA compilation rule above.
+thd_regression.o: eispack.h f2c/f2c.h
+
 INSYNC_OBJS = 3dInSync.o thd_insync.o thd_insync_stats.o thd_insync_select.o thd_insync_model.o thd_insync_infer.o thd_datatable.o thd_xmat.o thd_simmatrix.o \
               thd_permute.o thd_mapinfer.o thd_phasefft.o thd_patterns.o
 
@@ -1831,7 +1835,8 @@ INSYNC_OBJS = 3dInSync.o thd_insync.o thd_insync_stats.o thd_insync_select.o thd
 	$(RM) $@
 	$(CCOMP) -c 3dInSync.c $(INFLAGS)
 
-thd_insync.o: thd_insync.c thd_insync_infer.h thd_insync_model.h thd_insync_select.h thd_insync.h thd_datatable.h thd_simmatrix.h \
+# [2026.12.10] Track the NIfTI writer header used to export the pairwise model mask.
+thd_insync.o: thd_insync.c thd_niftiwrite.h thd_xmat.h thd_insync_infer.h thd_insync_model.h thd_insync_select.h thd_insync.h thd_datatable.h thd_simmatrix.h \
               thd_permute.h thd_mapinfer.h thd_phasefft.h thd_patterns.h \
               niml.h AFNI_version.h
 	$(RM) $@
@@ -3599,7 +3604,7 @@ AFNI_HIST_FILES  = afni_history.c                                            \
         afni_history_bpittman.c afni_history_christip.c afni_history_dglen.c \
         afni_history_gangc.c afni_history_rickr.c afni_history_rwcox.c       \
         afni_history_ziad.c afni_history_ptaylor.c afni_history_discoraj.c   \
-        afni_history_laurenpd.c
+        afni_history_laurenpd.c afni_history_pmolfese.c afni_history_others.c
 
 afni_history: $(AFNI_HIST_FILES)
 	$(RM) $@
@@ -3804,6 +3809,9 @@ galler:galler.o
 3dAFNItoNIFTI:3dAFNItoNIFTI.o nifti2_io.o znzlib.o
 	$(RM) $@
 	$(CC) -o 3dAFNItoNIFTI 3dAFNItoNIFTI.o nifti2_io.o znzlib.o $(LFLAGS) $(LLIBS)
+
+3dNIFTItoInfinityAndBeyond:3dNIFTItoInfinityAndBeyond.o nifti2_io.o znzlib.o
+	$(CC) -o $@ $^ $(LFLAGS) $(LLIBS)
 
 nifti1_io.o:nifti/niftilib/nifti1_io.c nifti/niftilib/nifti1_io.h
 	$(RM) $@
