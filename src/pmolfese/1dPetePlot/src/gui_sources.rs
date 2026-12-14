@@ -105,7 +105,7 @@ pub fn prepare(
     let mut state = state.clone();
     state.presentation.apply(&mut figure)?;
     if !keep_views {
-        state.views = figure.plots.iter().map(|p| p.bounds).collect();
+        state.views = figure.full_views();
     }
     state.height = state
         .height
@@ -137,6 +137,7 @@ fn observations(p: &crate::model::Plot) -> usize {
         Content::Lines(s) | Content::Scatter(s) => s.iter().map(|s| s.points.len()).sum(),
         Content::Histogram { series, .. } => series.iter().map(|s| s.points.len()).sum(),
         Content::Intervals { rows, .. } => rows.len(),
+        Content::Timeline { intervals, .. } => intervals.len(),
         Content::Heat { matrix, .. } => matrix.iter().map(Vec::len).sum(),
     }
 }

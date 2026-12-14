@@ -4,9 +4,40 @@ use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 
 pub const PALETTES: [&str; 3] = ["viridis", "Reds_and_Blues", "Reds_and_Blues_Inv"];
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Marker {
+    Circle,
+    Square,
+    Diamond,
+}
+
+/// Contiguous groups in source matrix order; the row origin is at the top.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct MatrixStyle {
+    pub groups: Vec<(String, usize)>,
+    pub labels: Vec<String>,
+    pub cell_values: bool,
+    pub highlight_row: Option<usize>,
+    pub colorbar_label: String,
+}
+
+/// Optional decorations use plot coordinates and preserve the source samples.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct AxesStyle {
+    pub x_ticks: Vec<(f64, String)>,
+    pub hlines: Vec<(f64, String)>,
+    pub matrix: MatrixStyle,
+}
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct SeriesStyle {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub marker: Option<Marker>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub dashed: bool,
     pub color: Option<String>,
     pub label: Option<String>,
     pub line_width: Option<f64>,
@@ -15,6 +46,8 @@ pub struct SeriesStyle {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct PlotStyle {
+    #[serde(skip_serializing_if = "AxesStyle::is_empty")]
+    pub axes: AxesStyle,
     pub series: Vec<SeriesStyle>,
     pub line_width: Option<f64>,
     pub marker_radius: Option<f64>,
@@ -69,7 +102,17 @@ impl PlotStyle {
                 "marker radius must be between 0.5 and 20"
             );
         }
+        self.axes.validate(plot)?;
         for s in &self.series {
+            ensure!(
+                !s.dashed || matches!(plot.content, Content::Lines(_)),
+                "dash pattern needs lines"
+            );
+            ensure!(
+                s.marker.is_none()
+                    || matches!(plot.content, Content::Lines(_) | Content::Scatter(_)),
+                "marker shape needs lines or scatter"
+            );
             if let Some(c) = &s.color {
                 // Store canonical colors so renderer interpolation is always safe.
                 ensure!(
@@ -132,7 +175,65 @@ impl Plot {
                 .map(|s| (s.label.as_str(), s.color.as_str()))
                 .collect(),
             Content::Intervals { color, .. } => vec![("Estimates and confidence intervals", color)],
-            Content::Heat { .. } => vec![],
+            Content::Heat { .. } | Content::Timeline { .. } => vec![],
         }
+    }
+}
+
+impl AxesStyle {
+    pub fn is_empty(&self) -> bool {
+        self == &Self::default()
+    }
+    /// Check labels and block sizes against the actual loaded matrix before rendering.
+    fn validate(&self, p: &Plot) -> Result<()> {
+        for (value, label) in self.x_ticks.iter().chain(&self.hlines) {
+            ensure!(
+                value.is_finite() && label.len() <= 1024,
+                "invalid axis annotation"
+            );
+        }
+        if let Content::Heat { matrix, labels, .. } = &p.content {
+            ensure!(
+                self.x_ticks.is_empty() && self.hlines.is_empty(),
+                "use matrix groups for heatmap axes"
+            );
+            let m = &self.matrix;
+            ensure!(
+                m.colorbar_label.len() <= 1024 && m.highlight_row.is_none_or(|r| r < matrix.len()),
+                "invalid matrix annotation"
+            );
+            ensure!(
+                m.labels.is_empty()
+                    || (m.labels.len() == matrix.len()
+                        && m.labels.len() == labels.len()
+                        && m.labels
+                            .iter()
+                            .all(|name| !name.is_empty() && name.len() <= 1024)),
+                "matrix labels must name every row and column"
+            );
+            if !m.groups.is_empty() {
+                let mut count = 0;
+                for (label, size) in &m.groups {
+                    ensure!(
+                        !label.is_empty()
+                            && label.len() <= 1024
+                            && *size > 0
+                            && *size <= matrix.len() - count,
+                        "invalid matrix group"
+                    );
+                    count += size;
+                }
+                ensure!(
+                    count == matrix.len() && count == labels.len(),
+                    "matrix groups must cover both axes"
+                );
+            }
+        } else {
+            ensure!(
+                self.matrix == MatrixStyle::default(),
+                "matrix styling needs a heatmap"
+            );
+        }
+        Ok(())
     }
 }

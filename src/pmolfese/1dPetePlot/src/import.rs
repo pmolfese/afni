@@ -309,22 +309,25 @@ pub fn inspect(path: &Path, cancel: impl Fn() -> bool) -> Result<Table> {
 pub enum Kind {
     Line,
     Histogram,
+    Timeline,
     Scatter,
     Heat,
     Intervals,
     Rdm,
 }
 impl Kind {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Line,
         Self::Histogram,
         Self::Scatter,
         Self::Heat,
         Self::Intervals,
         Self::Rdm,
+        Self::Timeline,
     ];
     pub fn name(self) -> &'static str {
         match self {
+            Self::Timeline => "Timeline",
             Self::Line => "Lines",
             Self::Histogram => "Distribution",
             Self::Scatter => "Scatter",
@@ -335,6 +338,9 @@ impl Kind {
     }
     pub fn explanation(self) -> &'static str {
         match self {
+            Self::Timeline => {
+                "Select three numeric columns in order: start, exclusive end, and zero-based lane."
+            }
             Self::Line => "Numeric columns as curves; choose x or use row index.",
             Self::Histogram => {
                 "Distribution of selected values; counts use all finite observations."
@@ -414,6 +420,7 @@ impl Mapping {
                 n.into_iter().take(1).collect()
             } else {
                 match kind {
+                    Kind::Timeline => n.into_iter().take(3).collect(),
                     Kind::Heat | Kind::Rdm => n,
                     Kind::Scatter => n.into_iter().skip(1).take(1).collect(),
                     _ => n.into_iter().take(1).collect(),
@@ -890,10 +897,11 @@ impl Mapping {
             Kind::Line => {}
             Kind::Histogram => args.push("-histogram".into()),
             Kind::Scatter => args.push("-scatter".into()),
+            Kind::Timeline => args.push("-timeline".into()),
             Kind::Heat => args.push("-heat".into()),
             Kind::Intervals | Kind::Rdm => unreachable!(),
         }
-        if self.kind != Kind::Heat {
+        if !matches!(self.kind, Kind::Heat | Kind::Timeline) {
             args.extend(["-one".into(), "-legend_on".into(), "-legend_labels".into()]);
             // CLI list values starting with '-' need a harmless display prefix.
             args.extend(self.y.iter().map(|&c| label(&table.columns[c].name)));
@@ -1161,6 +1169,23 @@ mod tests {
         assert!(mapping.arguments(&table).is_err());
     }
     #[test]
+    fn timeline_import_checks_endpoints_lanes_and_preserves_overlaps() {
+        let d = tempfile::tempdir().unwrap();
+        let path = data(
+            d.path(),
+            "schedule.tsv",
+            "start\tend\tlane\n0\t120\t1\n60\t180\t0\n",
+        );
+        let table = inspect(&path, || false).unwrap();
+        let mapping = Mapping::for_kind(&table, Kind::Timeline);
+        let preview = prepare(&table, &mapping, || false).unwrap();
+        let p = &preview.figure.plots[0];
+        assert_eq!(p.bounds.x, [0., 180.]);
+        assert!(p.hover(119.5, 1.).contains("[0, 120)"));
+        assert!(p.hover(120., 1.).is_empty());
+        assert!(p.hover(120., 0.).contains("[60, 180)"));
+    }
+    #[test]
     fn four_candidates_use_selected_full_data_and_validate_pairing() {
         let d = tempfile::tempdir().unwrap();
         let path = data(d.path(), "matrix.1D", "0 1 2\n1 0 3\n2 3 0\n");
@@ -1168,14 +1193,16 @@ mod tests {
         assert!(table.square());
         for kind in Kind::ALL
             .into_iter()
-            .filter(|k| !matches!(k, Kind::Intervals | Kind::Rdm))
+            .filter(|k| !matches!(k, Kind::Intervals | Kind::Rdm | Kind::Timeline))
         {
             let mapping = Mapping::for_kind(&table, kind);
             let p = prepare(&table, &mapping, || false).unwrap();
             assert_eq!(p.figure.plots.len(), 1);
             assert_eq!(p.size, [900, 600]);
             match &p.figure.plots[0].content {
-                model::Content::Intervals { .. } => panic!("generic data has no CI roles"),
+                model::Content::Intervals { .. } | model::Content::Timeline { .. } => {
+                    panic!("expected ordinary XY, distribution, or matrix data")
+                }
                 model::Content::Histogram { series, .. } => {
                     assert_eq!(series[0].points.iter().map(|p| p[1]).sum::<f64>(), 3.)
                 }

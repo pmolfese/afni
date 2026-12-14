@@ -275,6 +275,7 @@ pub fn figure(o: &Options) -> Result<Figure> {
             caption: String::new(),
             columns: 2.min(plots.len()),
             plots,
+            grid: None,
             synthetic: false,
         },
         o,

@@ -700,6 +700,7 @@ pub fn figure(o: &Options, t: &Table, l: &LongTable) -> Result<Figure> {
             caption: String::new(),
             columns: 1,
             plots,
+            grid: None,
             synthetic: false,
         },
         o,

@@ -47,6 +47,64 @@ is `target/1dPetePlot.app`. It is a local development bundle, not a signed or
 notarized distribution. Opening it starts an empty import workspace; `-demo` still opens the synthetic gallery. The ordinary
 `target/release/1dPetePlot` binary accepts data files and works from the shell.
 
+## Recreate the AFNI ISC chapter figures
+
+From this directory, build the native or headless binary and run the example
+with a **completed** chapter `isc_demo` directory. The preparation step uses
+Python with NumPy and NiBabel, and AFNI's `3dinfo` on PATH to identify fitted
+coefficient bricks by name. All drawing and image export run in 1dPetePlot.
+
+```sh
+make
+python examples/isc/plot_isc.py /path/to/isc_demo figures --plotter ./target/release/1dPetePlot
+./target/release/1dPetePlot -recipe figures/isc_windows.peteplot.json
+./target/release/1dPetePlot -recipe figures/isc_groups.peteplot.json -prefix groups.svg
+```
+
+The example writes three PNGs, the numeric TSVs and three editable projects
+into the output directory. Rerunning it refreshes those files. Keep each project
+with its TSVs when moving it. The reader verifies the input fingerprints.
+
+- **isc_groups** orders the pair matrix by listener group and places one jittered
+  dot per finite pair beside it. Diamonds show the HH, HL and LL coefficients
+  after one inverse Fisher transform. The group sizes, counts and labels come
+  from the subject and pair tables.
+- **isc_windows** reads each run's full length, inclusive selection bounds and TR.
+  Each interval covers `[start × TR, (stop + 1) × TR)`. The marker lies at the
+  midpoint of the first and last sample times. The two curves use the descriptive
+  median r bricks. The lower row uses the fitted HHminusLL coefficient and its
+  whole-story reference in Fisher z.
+- **isc_pairs** shows samples 60–139 in whole-story SD units for the first four
+  listeners. The annotated cells use each pair's entire series at the same voxel.
+
+### Use the plotting features with other data
+
+`-timeline` reads three numeric columns in the order **start, exclusive end,
+lane**. Coordinates use the units of your x axis. Lanes are nonnegative integers
+and can overlap in time. Use a column selector for a wider table. The native
+import workspace also offers **Timeline** for ordinary numeric tables.
+
+```sh
+./target/release/1dPetePlot -timeline 'figures/run1_windows.tsv[start_s,end_s,lane]' \
+    -xaxis 0:526 -shade 480:526 -xlabel 'Time in run (s)' -prefix schedule.svg
+```
+
+In **Style graph** choose a per-series circle, square or diamond. Selecting a
+shape on a line marks each finite sample. Enable **Dashed line** on individual
+series. **Axes and annotations** edits categorical ticks, signed horizontal
+references and their legend labels. Heatmaps support contiguous named groups
+on both axes, source-order listener labels, numeric cells, a highlighted row,
+and colorbar units. A highlighted-row matrix uses categorical tint and cell
+values can convey the numbers. An ordinary heatmap retains its numeric palette.
+
+**Titles & arrangement → Edit weighted grid** controls row and column weights,
+panel spans, and axis links. With linked x axes, panning or zooming one panel
+updates panels in the same column span. Linked y axes work across the same row
+span. Adding a graph to a weighted grid gives it a new full-width row. Choosing
+a regular column count restores uniform layout. Projects with these features use
+version 5. Older projects continue to open and ordinary projects still save as
+version 4.
+
 ## Open / Drop → Preview → Add
 
 Launch with no arguments for an empty workspace, or import into an existing figure.
@@ -76,7 +134,7 @@ discarded. Fingerprints are checked before/after reading and again before Add.
 
 Add Graph is undoable, including returning to an empty figure. Sources and original
 column indices have stable identities through reordering and Undo/Redo. Save Project
-writes version 4 recipes with independent source recipes, explicit column roles,
+writes recipes with independent sources, explicit column roles,
 style overrides, and duplicate identities; versions 1–3 still open.
 Saving after Undo excludes undone imports. PNG/SVG replay of a mixed figure works in a headless build. Adding graphs grows the export
 height when needed; that export preference remains separate from presentation Undo.
@@ -504,9 +562,8 @@ Cancel when necessary.
 fixed **Apply / Cancel** footer. Choose **This graph** for series colors, legend
 names, line widths, marker radii, series-legend visibility, or heatmap palettes.
 Expand each series to edit it independently. Unchecked settings retain the original
-plot defaults; **Restore original graph styling** resets the draft. Line markers
-represent isolated observations; changing their radius does not add markers along
-continuous curves. Histograms expose series colors/names; confidence intervals
+plot defaults; **Restore original graph styling** resets the draft. With the default shape, lines mark isolated observations.
+Choosing an explicit shape marks every finite observation. Histograms expose series colors/names; confidence intervals
 expose color, whisker width, and estimate radius. Sizes are logical drawing units
 that scale with export resolution. Heatmap palette changes retain color limits.
 
@@ -528,8 +585,9 @@ a multi-graph figure. The session limit remains 64 retained graphs including Und
 
 **Save Project…** writes a versioned `.peteplot.json` recipe containing the original
 plot options, edits, panel identities/order, all panels' view bounds, export size,
-style overrides, copy identities, and Current view/Full plot preference. Version 4
-is written; versions 1–3 remain readable with their original styling.
+style overrides, copy identities, and Current view/Full plot preference. The reader
+accepts versions 1–5. The writer uses version 5 for weighted grids, timelines and
+custom axes or symbols.
 **Open Project…** reconstructs the figure.
 Selecting a single graph in the sidebar does not remove the other graphs from
 the saved project. **Save Image…** remains a separate operation.

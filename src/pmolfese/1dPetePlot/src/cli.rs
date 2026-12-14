@@ -16,6 +16,7 @@ Input:     -infiles/-yfiles FILE ...   (or positional files; '-' / -stdin for st
            -missing error|gap|mean    strict default; gaps or column-mean imputation
 Plots:     -scatter [-diagonal]       points; identity line with equal scaling
            -histogram [-histbin N | -histwidth W] [-density]
+           -timeline                 rows of start, exclusive end, zero-based lane
            -heat [-reorder FILE] [-zerocenter] [-cbar NAME]
            -one_graph/-one | -sep     overlay or separate panels (default separate)
            -sepscl                    independent y ranges
@@ -49,7 +50,9 @@ RDM:       -rdm MATRIX.1D ...         1..8 saved square symmetric matrices
            Labels must match exactly; negatives/diagonal preserved, no conversion.
            Open/drop a numeric .1D matrix, choose RDM / named matrix, attach labels.
 Project:   -recipe FILE.peteplot.json [-prefix FILE.png|FILE.svg] [-show]
-           Replay saved edits, panel order, views, and dimensions.
+           Replay saved edits, weighted panel grids, linked axes, and dimensions.
+           Projects support matrix groups/values, labeled ticks/references and
+           per-series circles, squares, diamonds and dashed curves. See examples/isc.
 Drawing:   -caption TEXT -panel-caption N TEXT (repeatable; 1-based)
            -title/-plabel TEXT -xlabel TEXT -ylabels TEXT ...
            -panel-title N TEXT        title of original panel N (repeatable; 1-based)
@@ -310,7 +313,7 @@ pub fn parse(args: &[String]) -> Result<Options> {
                     o.demo = Some(v.clone());
                 }
             }
-            "-scatter" | "-heat" | "-histogram" => {
+            "-scatter" | "-heat" | "-histogram" | "-timeline" => {
                 ensure!(!kind_set, "choose only one plot type");
                 kind_set = true;
                 o.kind = flag[1..].into();
@@ -843,6 +846,20 @@ pub fn parse(args: &[String]) -> Result<Options> {
         o.shade_design.file.is_none() || (o.demo.is_none() && o.kind == "line"),
         "shade-xmat requires data-driven line plots"
     );
+    if o.kind == "timeline" {
+        ensure!(
+            o.files.len() == 1
+                && o.xfile.is_none()
+                && !o.one
+                && o.missing == crate::input::Missing::Error
+                && o.ylabels.len() <= 1
+                && o.legends.is_empty()
+                && !o.legend_on
+                && o.dx == 1.
+                && o.xzero == 0.,
+            "timeline needs one complete start/end/lane table; x and lane come from that table"
+        );
+    }
     let mut qc_drawing = o.qc.clone();
     qc_drawing.ylimits.clear();
     ensure!(

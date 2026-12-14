@@ -1,4 +1,5 @@
 use crate::model::{Bounds, Content, Figure, Plot};
+use crate::style::Marker;
 use anyhow::{Context, Result, bail, ensure};
 use resvg::{tiny_skia, usvg};
 use std::{fmt::Write as _, io::Write, path::Path};
@@ -113,8 +114,17 @@ impl Renderer {
         let bottom = 37. + caption_height;
         let pw = (1200. - margin * 2. - gap * (columns - 1) as f64) / columns as f64;
         let ph = (h - top - bottom - gap * (rows - 1) as f64) / rows as f64;
+        let tracks = if let Some(grid) = &fig.grid {
+            grid.validate(fig.plots.len(), columns)?;
+            Some((
+                crate::layout::Grid::tracks(&grid.columns, 1200. - 2. * margin, gap, 100.)?,
+                crate::layout::Grid::tracks(&grid.rows, h - top - bottom, gap, 90.)?,
+            ))
+        } else {
+            None
+        };
         ensure!(
-            ph >= 210.,
+            tracks.is_some() || ph >= 210.,
             "figure is too short for {} panels; increase -height or reduce -width",
             fig.plots.len()
         );
@@ -166,25 +176,45 @@ impl Renderer {
         }
         let mut areas = vec![];
         for (i, (p, b)) in fig.plots.iter().zip(views).enumerate() {
-            let x = margin + (i % columns) as f64 * (pw + gap);
-            let y = top + (i / columns) as f64 * (ph + gap);
+            let (x, y, pw, ph) = if let (Some(grid), Some((xs, ys))) = (&fig.grid, &tracks) {
+                let cell = grid.cells[i];
+                let left = xs[cell.column][0];
+                let upper = ys[cell.row][0];
+                (
+                    margin + left,
+                    top + upper,
+                    xs[cell.column + cell.columns - 1][1] - left,
+                    ys[cell.row + cell.rows - 1][1] - upper,
+                )
+            } else {
+                (
+                    margin + (i % columns) as f64 * (pw + gap),
+                    top + (i / columns) as f64 * (ph + gap),
+                    pw,
+                    ph,
+                )
+            };
+            let compact = tracks.is_some();
             rect(&mut svg, x, y, pw, ph, "#ffffff", Some("#dee7eb"), 9.);
-            text(
-                &mut svg,
-                x + 20.,
-                y + 26.,
-                10.,
-                "#147d92",
-                &format!("{:02}  /  {}", i + 1, p.kind()),
-                "start",
-            );
+            if !compact {
+                text(
+                    &mut svg,
+                    x + 20.,
+                    y + 26.,
+                    10.,
+                    "#147d92",
+                    &format!("{:02}  /  {}", i + 1, p.kind()),
+                    "start",
+                );
+            }
+            let title_y = if compact { 24. } else { 52. };
             let titles = wrap(&p.title, pw - 40., 19.);
             let title_extra = titles.len().saturating_sub(1) as f64 * 24.;
             for (line, title) in titles.iter().enumerate() {
                 text(
                     &mut svg,
                     x + 20.,
-                    y + 52. + line as f64 * 24.,
+                    y + title_y + line as f64 * 24.,
                     19.,
                     INK,
                     title,
@@ -194,7 +224,7 @@ impl Renderer {
             text(
                 &mut svg,
                 x + 20.,
-                y + 73. + title_extra,
+                y + title_y + 21. + title_extra,
                 11.,
                 MUTED,
                 &short(&p.note, ((pw - 40.) / 5.4) as usize),
@@ -208,7 +238,7 @@ impl Renderer {
             };
             text_regions.push(TextRegion {
                 target: TextTarget::PanelTitle(i),
-                rect: [x + 20., y + 33., pw - 40., 24. + title_extra],
+                rect: [x + 20., y + title_y - 19., pw - 40., 24. + title_extra],
             });
             if !p.caption.is_empty() {
                 text_regions.push(TextRegion {
@@ -243,6 +273,18 @@ impl Renderer {
                 }
             );
             let intervals = matches!(p.content, Content::Intervals { .. });
+            // The weighted layout reserves room for only the header elements actually drawn.
+            let header = if compact {
+                12. + if p.title.is_empty() { 0. } else { 24. }
+                    + if p.note.is_empty() { 0. } else { 20. }
+                    + if legend_entries(p).is_empty() {
+                        0.
+                    } else {
+                        22.
+                    }
+            } else {
+                103.
+            };
             let mut a = Area {
                 x: x + if named {
                     150.
@@ -253,7 +295,7 @@ impl Renderer {
                 } else {
                     73.
                 },
-                y: y + 103. + title_extra,
+                y: y + header + title_extra,
                 w: pw
                     - if named {
                         230.
@@ -264,7 +306,7 @@ impl Renderer {
                     } else {
                         100.
                     },
-                h: ph
+                h: ph + (103. - header)
                     - if named {
                         245.
                     } else if heat {
@@ -290,14 +332,7 @@ impl Renderer {
                     a.w > 30. && a.h > 30.,
                     "plot area is too small for labels; increase height or reduce columns"
                 );
-                if matches!(
-                    p.content,
-                    Content::Heat {
-                        square_cells: true,
-                        ..
-                    }
-                ) || p.diagonal
-                {
+                if p.has_fixed_aspect() {
                     let ratio = (b.x[1] - b.x[0]) / (b.y[1] - b.y[0]);
                     let w = a.w.min(a.h * ratio);
                     let ht = w / ratio;
@@ -313,6 +348,47 @@ impl Renderer {
                 }
                 rows = needed;
             }
+            areas.push(a);
+        }
+        if let Some(grid) = &fig.grid {
+            // Legends, captions and wrapped titles can consume different amounts of
+            // space. Intersect the inner Cartesian rectangles of each linked track.
+            let slots = areas.clone();
+            for (i, a) in areas.iter_mut().enumerate() {
+                if fig.plots[i].has_fixed_aspect() {
+                    continue;
+                }
+                let cell = grid.cells[i];
+                for ((peer, other), plot) in grid.cells.iter().zip(&slots).zip(&fig.plots) {
+                    if plot.has_fixed_aspect() {
+                        continue;
+                    }
+                    if grid.link_y_by_row && (cell.row, cell.rows) == (peer.row, peer.rows) {
+                        let bottom = (a.y + a.h).min(other.y + other.h);
+                        a.y = a.y.max(other.y);
+                        a.h = bottom - a.y;
+                    }
+                    if grid.link_x_by_column
+                        && (cell.column, cell.columns) == (peer.column, peer.columns)
+                    {
+                        let right = (a.x + a.w).min(other.x + other.w);
+                        a.x = a.x.max(other.x);
+                        a.w = right - a.x;
+                    }
+                }
+                ensure!(a.w > 30. && a.h > 30., "linked axes need more space");
+            }
+        }
+        for (i, (p, a)) in fig.plots.iter().zip(&areas).enumerate() {
+            let heat = matches!(p.content, Content::Heat { .. });
+            let named = matches!(
+                p.content,
+                Content::Heat {
+                    named_conditions: true,
+                    ..
+                }
+            );
+            let intervals = matches!(p.content, Content::Intervals { .. });
             if let Content::Heat {
                 matrix,
                 square_cells: false,
@@ -361,9 +437,8 @@ impl Renderer {
                     a.h,
                 ],
             });
-            draw_plot(&mut svg, p, &a, i);
-            draw_boxes(&mut svg, p, &a, i);
-            areas.push(a);
+            draw_plot(&mut svg, p, a, i);
+            draw_boxes(&mut svg, p, a, i);
         }
         text(
             &mut svg,
@@ -599,6 +674,49 @@ fn line(s: &mut String, p: [f64; 2], q: [f64; 2], color: &str, width: f64, dash:
         }
     );
 }
+/// A short dotted stroke identifies a labeled reference in the panel and its legend.
+fn dotted_reference(svg: &mut String, start: [f64; 2], end: [f64; 2]) {
+    let _ = write!(
+        svg,
+        r##"<path d="M {:.3} {:.3} L {:.3} {:.3}" fill="none" stroke="#846c94" stroke-width="1.8" stroke-dasharray="2 4"/>"##,
+        start[0], start[1], end[0], end[1]
+    );
+}
+/// Draw an identically shaped symbol in data space and in its legend sample.
+fn marker(
+    svg: &mut String,
+    [x, y]: [f64; 2],
+    r: f64,
+    shape: Marker,
+    color: &str,
+    attributes: &str,
+) {
+    match shape {
+        Marker::Circle => {
+            let _ = write!(
+                svg,
+                r#"<circle cx="{x:.3}" cy="{y:.3}" r="{r}" fill="{color}"{attributes}/>"#
+            );
+        }
+        Marker::Square => {
+            let _ = write!(
+                svg,
+                r#"<rect x="{}" y="{}" width="{}" height="{}" fill="{color}"{attributes}/>"#,
+                x - r,
+                y - r,
+                2. * r,
+                2. * r
+            );
+        }
+        Marker::Diamond => {
+            let _ = write!(
+                svg,
+                r#"<path d="M {x} {} l {r} {r} l -{r} {r} l -{r} -{r} Z" fill="{color}"{attributes}/>"#,
+                y - r
+            );
+        }
+    }
+}
 fn ticks(range: [f64; 2]) -> Vec<f64> {
     let raw = (range[1] - range[0]) / 4.;
     let power = 10f64.powf(raw.log10().floor());
@@ -709,41 +827,83 @@ fn draw_plot(svg: &mut String, p: &Plot, a: &Area, id: usize) {
     }
     svg.push_str("</g>");
     if !heat {
-        for t in ticks(a.bounds.y).into_iter().filter(|_| !intervals) {
+        for t in ticks(a.bounds.y)
+            .into_iter()
+            .filter(|_| !intervals && !matches!(p.content, Content::Timeline { .. }))
+        {
             let q = a.point(a.bounds.x[0], t);
             line(svg, q, [a.x + a.w, q[1]], GRID, 1., false);
             if !p.qc.margin_off {
                 text(svg, a.x - 11., q[1] + 4., 11., MUTED, &num(t), "end");
             }
         }
-        let xticks: Vec<_> =
+        let xticks: Vec<_> = if !p.style.axes.x_ticks.is_empty() {
+            p.style.axes.x_ticks.clone()
+        } else {
             p.qc.xticks
                 .clone()
-                .unwrap_or_else(|| ticks(a.bounds.x).into_iter().map(|t| (t, num(t))).collect());
+                .unwrap_or_else(|| ticks(a.bounds.x).into_iter().map(|t| (t, num(t))).collect())
+        };
         let visible: Vec<_> = xticks
             .iter()
             .filter(|(t, _)| *t >= a.bounds.x[0] && *t <= a.bounds.x[1])
             .collect();
-        let stride = if p.qc.xticks.is_some() {
+        let stride = if p.style.axes.x_ticks.is_empty() && p.qc.xticks.is_some() {
             visible.len().div_ceil((a.w / 100.).max(1.) as usize).max(1)
         } else {
             1
         };
-        for (t, label) in visible.into_iter().step_by(stride) {
-            let q = a.point(*t, a.bounds.y[0]);
+        for &(t, ref label) in visible.iter().copied().step_by(stride) {
+            let q = a.point(t, a.bounds.y[0]);
             line(svg, q, [q[0], a.y], GRID, 1., false);
             if !p.qc.margin_off {
-                let short = if label.chars().count() > 15 {
-                    format!("{}…", label.chars().take(14).collect::<String>())
+                if p.style.axes.x_ticks.is_empty() {
+                    text(
+                        svg,
+                        q[0],
+                        a.y + a.h + 20.,
+                        11.,
+                        MUTED,
+                        &short(label, 15),
+                        "middle",
+                    );
                 } else {
-                    label.clone()
-                };
-                text(svg, q[0], a.y + a.h + 20., 11., MUTED, &short, "middle");
+                    let slot_width = a.w / visible.len().max(1) as f64;
+                    for (row, part) in label.lines().take(2).enumerate() {
+                        let size = 11f64.min(11. * slot_width / text_width(part, 11.).max(1.));
+                        text(
+                            svg,
+                            q[0],
+                            a.y + a.h + 15. + row as f64 * 12.,
+                            size,
+                            MUTED,
+                            part,
+                            "middle",
+                        );
+                    }
+                }
             }
         }
     }
     let _ = write!(svg, r#"<g clip-path="url(#plot{id})">"#);
     match &p.content {
+        Content::Timeline { intervals, colors } => {
+            for interval in intervals {
+                let lane = f64::from(interval.lane);
+                let [x, y] = a.point(interval.start, lane + 0.39);
+                let [right, bottom] = a.point(interval.end, lane - 0.39);
+                rect(
+                    svg,
+                    x,
+                    y,
+                    right - x,
+                    bottom - y,
+                    &colors[interval.lane as usize % colors.len()],
+                    Some("white"),
+                    0.,
+                );
+            }
+        }
         Content::Intervals { rows, color, .. } => {
             let color = p.style.color(0, color);
             for (i, row) in rows.iter().enumerate() {
@@ -789,6 +949,13 @@ fn draw_plot(svg: &mut String, p: &Plot, a: &Area, id: usize) {
         Content::Lines(series) | Content::Scatter(series) => {
             for (si, s) in series.iter().enumerate() {
                 let color = p.style.color(si, &s.color);
+                let series_style = p.style.series.get(si);
+                let shape = series_style.and_then(|s| s.marker);
+                let dash = if series_style.is_some_and(|s| s.dashed) {
+                    r#" stroke-dasharray="6 4""#
+                } else {
+                    ""
+                };
                 if let Some(band) = &s.band {
                     let mut start = 0;
                     while start < s.points.len() {
@@ -846,37 +1013,33 @@ fn draw_plot(svg: &mut String, p: &Plot, a: &Area, id: usize) {
                     }
                     let _ = write!(
                         svg,
-                        r#"<path d="{path}" fill="none" stroke="{}" stroke-width="{}" stroke-linejoin="round" stroke-linecap="round"/>"#,
+                        r#"<path d="{path}" fill="none" stroke="{}" stroke-width="{}" stroke-linejoin="round" stroke-linecap="round"{dash}/>"#,
                         color,
                         p.style.width(si, 2.1)
                     );
                     for (i, pt) in s.points.iter().enumerate() {
-                        if !pt[1].is_finite()
-                            || (i > 0 && s.points[i - 1][1].is_finite())
-                            || (i + 1 < s.points.len() && s.points[i + 1][1].is_finite())
-                        {
-                            continue;
+                        let isolated = (i == 0 || !s.points[i - 1][1].is_finite())
+                            && (i + 1 == s.points.len() || !s.points[i + 1][1].is_finite());
+                        if pt[1].is_finite() && (shape.is_some() || isolated) {
+                            marker(
+                                svg,
+                                a.point(pt[0], pt[1]),
+                                p.style.radius(si, 3.),
+                                shape.unwrap_or(Marker::Circle),
+                                color,
+                                "",
+                            );
                         }
-                        let q = a.point(pt[0], pt[1]);
-                        let _ = write!(
-                            svg,
-                            r#"<circle cx="{}" cy="{}" r="{}" fill="{}"/>"#,
-                            q[0],
-                            q[1],
-                            p.style.radius(si, 3.),
-                            color
-                        );
                     }
                 } else {
                     for pt in s.points.iter().filter(|pt| pt[1].is_finite()) {
-                        let q = a.point(pt[0], pt[1]);
-                        let _ = write!(
+                        marker(
                             svg,
-                            r#"<circle cx="{:.3}" cy="{:.3}" r="{}" fill="{}" fill-opacity="0.72" stroke="white" stroke-width="0.7"/>"#,
-                            q[0],
-                            q[1],
+                            a.point(pt[0], pt[1]),
                             p.style.radius(si, 3.4),
-                            color
+                            shape.unwrap_or(Marker::Circle),
+                            color,
+                            r#" fill-opacity="0.72" stroke="white" stroke-width="0.7""#,
                         );
                     }
                 }
@@ -908,22 +1071,86 @@ fn draw_plot(svg: &mut String, p: &Plot, a: &Area, id: usize) {
                     let q = a.point(c as f64, (n - r) as f64);
                     let w = a.w / (a.bounds.x[1] - a.bounds.x[0]);
                     let h = a.h / (a.bounds.y[1] - a.bounds.y[0]);
-                    rect(
-                        svg,
-                        q[0],
-                        q[1],
-                        w + 0.05,
-                        h + 0.05,
-                        &if v.is_finite() {
-                            palette((v - clim[0]) / (clim[1] - clim[0]), p.style.cmap(cmap))
+                    let options = &p.style.axes.matrix;
+                    let fill = if !v.is_finite() {
+                        "#dce3e8".into()
+                    } else if let Some(highlight) = options.highlight_row {
+                        if r == highlight {
+                            "#b9e2dc".into()
                         } else {
-                            "#dce3e8".into()
-                        },
-                        None,
-                        0.,
-                    );
+                            "#edf0f2".into()
+                        }
+                    } else {
+                        palette((v - clim[0]) / (clim[1] - clim[0]), p.style.cmap(cmap))
+                    };
+                    rect(svg, q[0], q[1], w + 0.05, h + 0.05, &fill, None, 0.);
+                    if options.cell_values && v.is_finite() && w >= 16. && h >= 10. {
+                        let light = |i| u8::from_str_radix(&fill[i..i + 2], 16).unwrap_or(0) as f64;
+                        let ink =
+                            if 0.2126 * light(1) + 0.7152 * light(3) + 0.0722 * light(5) > 140. {
+                                INK
+                            } else {
+                                "white"
+                            };
+                        let label = format!("{v:.2}");
+                        let size = 15f64
+                            .min(h * 0.64)
+                            .min(15. * w * 0.9 / text_width(&label, 15.).max(1.));
+                        text(
+                            svg,
+                            q[0] + w / 2.,
+                            q[1] + h / 2. + size / 3.,
+                            size,
+                            ink,
+                            &label,
+                            "middle",
+                        );
+                    }
                 }
             }
+        }
+    }
+    if let Content::Heat { matrix, .. } = &p.content {
+        let mut boundary = 0;
+        for (_, size) in p
+            .style
+            .axes
+            .matrix
+            .groups
+            .iter()
+            .take(p.style.axes.matrix.groups.len().saturating_sub(1))
+        {
+            boundary += size;
+            let x = boundary as f64;
+            let y = (matrix.len() - boundary) as f64;
+            line(
+                svg,
+                a.point(x, a.bounds.y[0]),
+                a.point(x, a.bounds.y[1]),
+                MUTED,
+                1.,
+                false,
+            );
+            line(
+                svg,
+                a.point(a.bounds.x[0], y),
+                a.point(a.bounds.x[1], y),
+                MUTED,
+                1.,
+                false,
+            );
+        }
+    }
+    for (y, label) in &p.style.axes.hlines {
+        if *y < a.bounds.y[0] || *y > a.bounds.y[1] {
+            continue;
+        }
+        let start = a.point(a.bounds.x[0], *y);
+        let end = a.point(a.bounds.x[1], *y);
+        if label.is_empty() {
+            line(svg, start, end, MUTED, 1., false);
+        } else {
+            dotted_reference(svg, start, end);
         }
     }
     for &h in &p.qc.hlines {
@@ -986,79 +1213,122 @@ fn draw_plot(svg: &mut String, p: &Plot, a: &Area, id: usize) {
     } = &p.content
     {
         let n = matrix.len();
-        let skip = if named {
-            ((a.bounds.x[1] - a.bounds.x[0]) * 16. / a.w).ceil().max(1.) as usize
+        let names = &p.style.axes.matrix.labels;
+        let (row_labels, labels) = if names.is_empty() {
+            (row_labels, labels)
         } else {
-            labels.len().div_ceil(12)
+            (names, names)
         };
-        for i in (0..labels.len()).step_by(skip) {
-            let q = a.point(i as f64 + 0.5, 0.);
-            if q[0] >= a.x && q[0] <= a.x + a.w {
+        let groups = &p.style.axes.matrix.groups;
+        if !groups.is_empty() {
+            let mut start = 0;
+            for (label, size) in groups {
+                let center = start as f64 + *size as f64 / 2.;
+                let [x, y] = a.point(center, n as f64 - center);
+                if (a.x..=a.x + a.w).contains(&x) {
+                    text(svg, x, a.y + a.h + 16., 11., MUTED, label, "middle");
+                }
+                if (a.y..=a.y + a.h).contains(&y) {
+                    text(svg, a.x - 8., y + 4., 11., MUTED, label, "end");
+                }
+                start += size;
+            }
+        } else {
+            let skip = if named {
+                ((a.bounds.x[1] - a.bounds.x[0]) * 16. / a.w).ceil().max(1.) as usize
+            } else {
+                labels.len().div_ceil(12)
+            };
+            for i in (0..labels.len()).step_by(skip) {
+                let q = a.point(i as f64 + 0.5, 0.);
+                if q[0] >= a.x && q[0] <= a.x + a.w {
+                    let _ = write!(
+                        svg,
+                        r#"<g transform="translate({:.3} {:.3}) rotate({})">"#,
+                        q[0],
+                        a.y + a.h + 15.,
+                        if named { -50 } else { -40 }
+                    );
+                    text(
+                        svg,
+                        0.,
+                        0.,
+                        9.5,
+                        MUTED,
+                        &if named {
+                            condition_label(&labels[i], 105.)
+                        } else {
+                            short(&labels[i], 16)
+                        },
+                        "end",
+                    );
+                    svg.push_str("</g>");
+                }
+            }
+            let skip = if named {
+                ((a.bounds.y[1] - a.bounds.y[0]) * 14. / a.h).ceil().max(1.) as usize
+            } else if *square_cells {
+                n.div_ceil(12)
+            } else {
+                1
+            };
+            for i in (0..n).step_by(skip) {
+                let q = a.point(0., (n - i) as f64 - 0.5);
+                if q[1] >= a.y && q[1] <= a.y + a.h {
+                    text(
+                        svg,
+                        a.x - 9.,
+                        q[1] + 3.,
+                        9.5,
+                        MUTED,
+                        &if named {
+                            condition_label(&row_labels[i], 120.)
+                        } else {
+                            short(&row_labels[i], 16)
+                        },
+                        "end",
+                    );
+                }
+            }
+        }
+        if p.style.axes.matrix.highlight_row.is_none() {
+            let bx = a.x + a.w + 19.;
+            for i in 0..100 {
+                let t = i as f64 / 99.;
+                rect(
+                    svg,
+                    bx,
+                    a.y + a.h * (1. - t),
+                    9.,
+                    a.h / 99. + 0.1,
+                    &palette(t, p.style.cmap(cmap)),
+                    None,
+                    0.,
+                );
+            }
+            for v in [clim[0], (clim[0] + clim[1]) / 2., clim[1]] {
+                let y = a.y + a.h * (1. - (v - clim[0]) / (clim[1] - clim[0]));
+                text(svg, bx + 15., y + 3., 10., MUTED, &num(v), "start");
+            }
+            let label = &p.style.axes.matrix.colorbar_label;
+            if !label.is_empty() {
                 let _ = write!(
                     svg,
-                    r#"<g transform="translate({:.3} {:.3}) rotate({})">"#,
-                    q[0],
-                    a.y + a.h + 15.,
-                    if named { -50 } else { -40 }
+                    r#"<g transform="translate({} {}) rotate(-90)">"#,
+                    bx + 52.,
+                    a.y + a.h / 2.
                 );
                 text(
                     svg,
                     0.,
                     0.,
-                    9.5,
-                    MUTED,
-                    &if named {
-                        condition_label(&labels[i], 105.)
-                    } else {
-                        short(&labels[i], 16)
-                    },
-                    "end",
+                    11f64.min(11. * a.h / text_width(label, 11.).max(1.)),
+                    INK,
+                    label,
+                    "middle",
                 );
                 svg.push_str("</g>");
             }
-        }
-        let skip = if named {
-            ((a.bounds.y[1] - a.bounds.y[0]) * 14. / a.h).ceil().max(1.) as usize
-        } else if *square_cells {
-            n.div_ceil(12)
-        } else {
-            1
-        };
-        for i in (0..n).step_by(skip) {
-            let q = a.point(0., (n - i) as f64 - 0.5);
-            if q[1] >= a.y && q[1] <= a.y + a.h {
-                text(
-                    svg,
-                    a.x - 9.,
-                    q[1] + 3.,
-                    9.5,
-                    MUTED,
-                    &if named {
-                        condition_label(&row_labels[i], 120.)
-                    } else {
-                        short(&row_labels[i], 16)
-                    },
-                    "end",
-                );
-            }
-        }
-        let bx = a.x + a.w + 19.;
-        for i in 0..100 {
-            let t = i as f64 / 99.;
-            rect(
-                svg,
-                bx,
-                a.y + a.h * (1. - t),
-                9.,
-                a.h / 99. + 0.1,
-                &palette(t, p.style.cmap(cmap)),
-                None,
-                0.,
-            );
-        }
-        for v in [clim[0], (clim[0] + clim[1]) / 2., clim[1]] {
-            let y = a.y + a.h * (1. - (v - clim[0]) / (clim[1] - clim[0]));
-            text(svg, bx + 15., y + 3., 10., MUTED, &num(v), "start");
         }
     } else {
         line(
@@ -1123,24 +1393,50 @@ fn draw_plot(svg: &mut String, p: &Plot, a: &Area, id: usize) {
     svg.push_str("</g>");
     let mut lx = a.x;
     let mut ly = a.y - 15. - legend_rows(p, a.w).saturating_sub(1) as f64 * 16.;
-    for (c, l) in legend_entries(p) {
+    for (c, l, key) in legend_entries(p) {
         let label = short(l, ((a.w - 33.) / 5.5).clamp(1., 24.) as usize);
         let w = label.chars().count() as f64 * 5.5 + 33.;
         if lx > a.x && lx + w > a.x + a.w {
             lx = a.x;
             ly += 16.;
         }
-        line(svg, [lx, ly], [lx + 15., ly], c, 2.5, false);
+        let style = if let LegendKey::Series(i) = key {
+            p.style.series.get(i)
+        } else {
+            None
+        };
+        let shape = style.and_then(|s| s.marker);
+        if key == LegendKey::Horizontal {
+            dotted_reference(svg, [lx, ly], [lx + 15., ly]);
+        } else if shape.is_none() || !matches!(p.content, Content::Scatter(_)) {
+            line(
+                svg,
+                [lx, ly],
+                [lx + 15., ly],
+                c,
+                2.5,
+                style.is_some_and(|s| s.dashed),
+            );
+        }
+        if let Some(shape) = shape {
+            marker(svg, [lx + 7.5, ly], 3.5, shape, c, "");
+        }
         text(svg, lx + 21., ly + 4., 10., MUTED, &label, "start");
         lx += w;
     }
 }
 
-fn legend_entries(p: &Plot) -> Vec<(&str, &str)> {
+#[derive(PartialEq, Clone, Copy, Debug)]
+enum LegendKey {
+    Swatch,
+    Series(usize),
+    Horizontal,
+}
+fn legend_entries(p: &Plot) -> Vec<(&str, &str, LegendKey)> {
     let mut legend = vec![];
     for span in &p.qc.annotations {
         if let Some(label) = &span.label {
-            let entry = (span.color.as_str(), label.as_str());
+            let entry = (span.color.as_str(), label.as_str(), LegendKey::Swatch);
             if !legend.contains(&entry) {
                 legend.push(entry);
             }
@@ -1150,7 +1446,11 @@ fn legend_entries(p: &Plot) -> Vec<(&str, &str)> {
         match &p.content {
             Content::Lines(s) | Content::Scatter(s) | Content::Histogram { series: s, .. } => {
                 for (i, v) in s.iter().enumerate() {
-                    legend.push((p.style.color(i, &v.color), p.style.label(i, &v.label)));
+                    legend.push((
+                        p.style.color(i, &v.color),
+                        p.style.label(i, &v.label),
+                        LegendKey::Series(i),
+                    ));
                 }
             }
             _ => {}
@@ -1158,7 +1458,12 @@ fn legend_entries(p: &Plot) -> Vec<(&str, &str)> {
     }
     for (_, l) in &p.refs {
         if let Some(l) = l {
-            legend.push(("#c45b53", l));
+            legend.push(("#c45b53", l, LegendKey::Swatch));
+        }
+    }
+    for (_, label) in &p.style.axes.hlines {
+        if !label.is_empty() {
+            legend.push(("#846c94", label, LegendKey::Horizontal));
         }
     }
     legend
@@ -1166,7 +1471,7 @@ fn legend_entries(p: &Plot) -> Vec<(&str, &str)> {
 fn legend_rows(p: &Plot, width: f64) -> usize {
     let mut rows = 1;
     let mut used = 0.;
-    for (_, label) in legend_entries(p) {
+    for (_, label, _) in legend_entries(p) {
         let label = short(label, ((width - 33.) / 5.5).clamp(1., 24.) as usize);
         let w = label.chars().count() as f64 * 5.5 + 33.;
         if used > 0. && used + w > width {
@@ -1243,6 +1548,97 @@ fn draw_boxes(svg: &mut String, p: &Plot, a: &Area, id: usize) {
 mod tests {
     use super::*;
     use crate::model;
+    #[test]
+    fn matrix_groups_labels_and_missing_values_follow_source_row_order() {
+        let opts = crate::cli::parse(
+            &[
+                "-heat",
+                "-missing",
+                "gap",
+                "1D: NaN NaN NaN | 0 NaN NaN | -0.20 0.25 NaN",
+            ]
+            .map(str::to_string),
+        )
+        .unwrap();
+        let mut f = model::from_options(&opts).unwrap();
+        let p = &mut f.plots[0];
+        p.style.axes.matrix = crate::style::MatrixStyle {
+            groups: vec![("High".into(), 2), ("Low".into(), 1)],
+            labels: vec!["A".into(), "B".into(), "C".into()],
+            cell_values: true,
+            highlight_row: None,
+            colorbar_label: "Pearson r".into(),
+        };
+        p.style.validate(p).unwrap();
+        let mut svg = String::new();
+        draw_plot(
+            &mut svg,
+            p,
+            &Area {
+                x: 0.,
+                y: 0.,
+                w: 300.,
+                h: 300.,
+                bounds: p.bounds,
+            },
+            0,
+        );
+        assert_eq!(svg.matches(r##"fill="#dce3e8""##).count(), 6);
+        for label in [
+            ">0.00<",
+            ">-0.20<",
+            ">0.25<",
+            ">Pearson r<",
+            ">High<",
+            ">Low<",
+        ] {
+            assert!(svg.contains(label), "{label}");
+        }
+        assert!(p.hover(2.5, 2.5).contains("A × C"));
+        assert!(svg.contains("M 200.000 300.000 L 200.000 0.000"));
+        assert!(svg.contains("M 0.000 200.000 L 300.000 200.000"));
+        p.style.axes.matrix.groups[1].1 = 2;
+        assert!(p.style.validate(p).is_err());
+    }
+
+    #[test]
+    fn linked_rows_align_even_when_only_one_graph_has_a_legend() {
+        let opts =
+            crate::cli::parse(&["1D: 1 2 3 | 2 3 4", "-columns", "2"].map(str::to_string)).unwrap();
+        let mut f = model::from_options(&opts).unwrap();
+        f.grid = Some(
+            serde_json::from_str(
+                r#"{"columns":[2,1],"rows":[1],"link_y_by_row":true,
+            "cells":[{"row":0,"column":0},{"row":0,"column":1}]}"#,
+            )
+            .unwrap(),
+        );
+        f.plots[0].style.legend = Some(true);
+        f.plots[0]
+            .style
+            .axes
+            .hlines
+            .push((-0.18, "Reference".into()));
+        f.plots[0].style.series.push(crate::style::SeriesStyle {
+            marker: Some(Marker::Square),
+            dashed: true,
+            ..Default::default()
+        });
+        let views = f.full_views();
+        let scene = Renderer::new().scene(&f, &views, 1200, 700).unwrap();
+        let [left, right] = scene.areas.as_slice() else {
+            panic!()
+        };
+        assert_eq!(left.y, right.y);
+        assert_eq!(left.h, right.h);
+        assert!((left.w / right.w - 2.).abs() < 1e-12);
+        let mut svg = String::new();
+        draw_plot(&mut svg, &f.plots[0], left, 0);
+        assert!(svg.contains(r#"stroke-dasharray="6 4""#));
+        assert!(svg.contains(">Reference<"));
+        assert_eq!(svg.matches(r#"height="6" "#).count(), 3);
+    }
+
     #[test]
     fn captions_wrap_using_font_metrics_without_omitting_text_or_covering_axes() {
         let source = "WWWWWWWWWWWWWWWWWWWWWWWWW narrow words and αβγ\nA second paragraph.";
@@ -1513,12 +1909,17 @@ mod tests {
             label: Some("Styled <response>".into()),
             line_width: Some(6.),
             marker_radius: None,
+            ..Default::default()
         }];
         let mut svg = String::new();
         draw_plot(&mut svg, &fig.plots[0], &area, 0);
         assert!(svg.contains("stroke=\"#bc477b\" stroke-width=\"6\""));
         assert!(svg.contains("fill=\"#bc477b\" fill-opacity=\"0.16\""));
-        assert!(legend_entries(&fig.plots[0]).contains(&("#bc477b", "Styled <response>")));
+        assert!(legend_entries(&fig.plots[0]).contains(&(
+            "#bc477b",
+            "Styled <response>",
+            LegendKey::Series(0)
+        )));
         fig.plots[2].style.marker_radius = Some(9.);
         svg.clear();
         draw_plot(

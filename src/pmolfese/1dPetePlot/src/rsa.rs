@@ -897,6 +897,7 @@ pub(crate) fn figure_table(o: &Options, table: &Table, label: Option<&str>) -> R
             ),
             columns: 2.min(plots.len()),
             plots,
+            grid: None,
             synthetic: false,
         },
         o,

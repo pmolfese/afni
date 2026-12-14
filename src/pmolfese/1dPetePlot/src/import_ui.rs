@@ -222,9 +222,9 @@ impl ImportUi {
                     if self.edit_target.is_some() {changed |= ui.checkbox(&mut mapping.reset_style,"Reset styling for changed series roles").changed();}
                     ui.horizontal_wrapped(|ui| {
                         for kind in Kind::ALL {
-                            let enabled = if mapping.rsa_family!="effects" {match kind {Kind::Histogram|Kind::Heat=>true,Kind::Intervals=>["commonality","partial-r2"].contains(&mapping.rsa_family.as_str()),Kind::Scatter=>table.rsa.as_ref().is_some_and(|t|(0..t.columns.len()).filter(|i|crate::rsa_extra::family(t,*i)==Some(mapping.rsa_family.as_str())).count()>=2),_=>false}} else if let Some(long) = table.long() { match kind { Kind::Line | Kind::Intervals => long.time, Kind::Scatter => !long.time, Kind::Heat => true, _ => false } } else { match kind { Kind::Rdm => table.rsa.is_none() && table.square() && table.path.extension().is_some_and(|e| e.eq_ignore_ascii_case("1d")), Kind::Intervals => table.rsa.is_some(), Kind::Line if table.rsa.is_some() => false, Kind::Scatter => table.rsa.as_ref().map(|rsa| ["r", "b", "pr"].iter().any(|kind| rsa.effects.keys().filter(|(_, k)| k == kind).count() >= 2)).unwrap_or_else(|| table.numeric().len() >= 2), Kind::Heat => table.rsa.is_some() || table.square(), _ => !table.numeric().is_empty() } };
+                            let enabled = if mapping.rsa_family!="effects" {match kind {Kind::Histogram|Kind::Heat=>true,Kind::Intervals=>["commonality","partial-r2"].contains(&mapping.rsa_family.as_str()),Kind::Scatter=>table.rsa.as_ref().is_some_and(|t|(0..t.columns.len()).filter(|i|crate::rsa_extra::family(t,*i)==Some(mapping.rsa_family.as_str())).count()>=2),_=>false}} else if let Some(long) = table.long() { match kind { Kind::Line | Kind::Intervals => long.time, Kind::Scatter => !long.time, Kind::Heat => true, _ => false } } else { match kind { Kind::Rdm => table.rsa.is_none() && table.square() && table.path.extension().is_some_and(|e| e.eq_ignore_ascii_case("1d")), Kind::Timeline => table.rsa.is_none() && table.numeric().len() >= 3, Kind::Intervals => table.rsa.is_some(), Kind::Line if table.rsa.is_some() => false, Kind::Scatter => table.rsa.as_ref().map(|rsa| ["r", "b", "pr"].iter().any(|kind| rsa.effects.keys().filter(|(_, k)| k == kind).count() >= 2)).unwrap_or_else(|| table.numeric().len() >= 2), Kind::Heat => table.rsa.is_some() || table.square(), _ => !table.numeric().is_empty() } };
                             if ui.add_enabled(enabled, egui::Button::new(kind.name()).selected(mapping.kind == kind)).on_hover_text(kind.explanation()).clicked() {
-                                let missing = mapping.missing.clone(); let rois = mapping.roi_filter.clone(); let ci = mapping.ci.clone(); let rdm = mapping.rdm.clone(); let attachments = mapping.attachments.clone(); let models = mapping.rsa_models.clone(); let steps = mapping.rsa_steps.clone(); let band = mapping.rsa_band; let presentation=mapping.presentation.clone(); let reset=mapping.reset_style; let family=mapping.rsa_family.clone(); *mapping = Mapping::for_kind(table, kind); mapping.missing = missing; mapping.roi_filter = rois; mapping.ci = ci; mapping.rdm = rdm; mapping.attachments = attachments; mapping.rsa_models = models; mapping.rsa_steps = steps; mapping.rsa_band = band; mapping.presentation=presentation; mapping.reset_style=reset; if family!="effects"{mapping.set_rsa_family(table,&family);} changed = true;
+                                let missing = mapping.missing.clone(); let rois = mapping.roi_filter.clone(); let ci = mapping.ci.clone(); let rdm = mapping.rdm.clone(); let attachments = mapping.attachments.clone(); let models = mapping.rsa_models.clone(); let steps = mapping.rsa_steps.clone(); let band = mapping.rsa_band; let presentation=mapping.presentation.clone(); let reset=mapping.reset_style; let family=mapping.rsa_family.clone(); *mapping = Mapping::for_kind(table, kind); mapping.missing = if kind==Kind::Timeline { "error".into() } else { missing }; mapping.roi_filter = rois; mapping.ci = ci; mapping.rdm = rdm; mapping.attachments = attachments; mapping.rsa_models = models; mapping.rsa_steps = steps; mapping.rsa_band = band; mapping.presentation=presentation; mapping.reset_style=reset; if family!="effects"{mapping.set_rsa_family(table,&family);} changed = true;
                             }
                         }
                     });
@@ -278,6 +278,14 @@ impl ImportUi {
                                 changed |= ui.text_edit_singleline(&mut mapping.rdm.clim).changed();
                                 ui.small("Use identical fixed limits for comparable graphs. Blank scales this matrix independently; automatic shared scales across files are available with CLI -rdm-scale shared.");
                                 ui.label("The entire matrix is used; both axes follow condition identity.");
+                            } else if mapping.kind == Kind::Timeline {
+                                for (selected, role) in mapping.y.iter_mut().zip(["Start", "Exclusive end", "Lane"]) {
+                                    egui::ComboBox::from_label(role).selected_text(&table.columns[*selected].name).show_ui(ui, |ui| {
+                                        for i in table.numeric() {
+                                            changed |= ui.selectable_value(selected,i,&table.columns[i].name).changed();
+                                        }
+                                    });
+                                }
                             } else {
                             ui.label(if table.rsa.is_some() { "Y / model effect columns" } else if mapping.kind == Kind::Heat { "Matrix columns (row order retained)" } else { "Y / value columns" });
                             egui::ScrollArea::vertical().id_salt("import-columns").max_height(190.).show(ui, |ui| {
@@ -297,6 +305,7 @@ impl ImportUi {
                             egui::ComboBox::from_id_salt("import-missing").selected_text(match mapping.missing.as_str() { "gap" => "Allow gaps / omit from counts", "mean" => "Impute column mean", _ => "Reject missing values" })
                                 .width(225.).show_ui(ui, |ui| {
                                     for (value,label) in [("error","Reject missing values"),("gap","Allow gaps / omit from counts"),("mean","Impute column mean")] {
+                                        if mapping.kind==Kind::Timeline && value!="error" {continue;}
                                         if (table.rsa.is_some() || mapping.kind == Kind::Rdm || mapping.attachments.group.is_some() || matches!(mapping.attachments.uncertainty.as_str(), "widths" | "bounds" | "file")) && value == "mean" { continue; }
                                         changed |= ui.selectable_value(&mut mapping.missing, value.into(), label).changed();
                                     }

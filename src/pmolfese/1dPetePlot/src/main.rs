@@ -10,6 +10,7 @@ mod import;
 #[cfg(feature = "gui")]
 mod import_ui;
 mod input;
+mod layout;
 #[cfg(all(feature = "gui", target_os = "macos"))]
 mod menus;
 mod model;
@@ -134,12 +135,12 @@ fn run() -> Result<()> {
     let r = render::Renderer::new();
     let views = if let Some(project) = &loaded {
         if project.state.full_plot {
-            fig.plots.iter().map(|p| p.bounds).collect::<Vec<_>>()
+            fig.full_views()
         } else {
             project.state.views.clone()
         }
     } else {
-        fig.plots.iter().map(|p| p.bounds).collect::<Vec<_>>()
+        fig.full_views()
     };
     if let Some(path) = &o.output {
         r.export(

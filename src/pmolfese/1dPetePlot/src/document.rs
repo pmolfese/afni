@@ -27,6 +27,8 @@ pub struct Panel {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Presentation {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grid: Option<crate::layout::Grid>,
     pub title: String,
     #[serde(default)]
     pub subtitle: Option<String>,
@@ -37,6 +39,7 @@ pub struct Presentation {
 impl Presentation {
     pub fn capture(fig: &Figure) -> Self {
         Self {
+            grid: fig.grid.clone(),
             title: fig.title.clone(),
             subtitle: Some(fig.subtitle.clone()),
             caption: fig.caption.clone(),
@@ -60,6 +63,9 @@ impl Presentation {
             (1..=4).contains(&self.columns) && self.columns <= self.panels.len().max(1),
             "invalid project columns"
         );
+        if let Some(grid) = &self.grid {
+            grid.validate(self.panels.len(), self.columns)?;
+        }
         let mut ids: Vec<_> = self.panels.iter().map(|p| p.id).collect();
         ids.sort_unstable();
         let mut expected: Vec<_> = fig.plots.iter().map(|p| p.id).collect();
@@ -102,6 +108,7 @@ impl Presentation {
         }
         fig.title = self.title.clone();
         fig.caption = self.caption.clone();
+        fig.grid.clone_from(&self.grid);
         fig.columns = self.columns;
         Ok(())
     }
@@ -613,9 +620,19 @@ pub fn save(path: &Path, origin: &Origin, state: &Snapshot, overwrite: bool) -> 
         .unwrap_or(Path::new("."));
     let base = std::fs::canonicalize(parent)?;
     recipe.rebase(&base, true)?;
+    // Keep ordinary projects readable by prior releases when no new features are used.
+    let use_grid_or_annotations = figure.grid.is_some()
+        || figure.plots.iter().any(|p| {
+            matches!(p.content, model::Content::Timeline { .. })
+                || !p.style.axes.is_empty()
+                || p.style
+                    .series
+                    .iter()
+                    .any(|s| s.marker.is_some() || s.dashed)
+        });
     let project = Project {
         format: "1dPetePlot".into(),
-        version: 4,
+        version: if use_grid_or_annotations { 5 } else { 4 },
         origin: recipe,
         state: state.clone(),
     };
@@ -639,18 +656,21 @@ pub fn read_project(path: &Path) -> Result<(Origin, Snapshot)> {
     );
     let mut p: Project = serde_json::from_reader(file).context("reading project JSON")?;
     ensure!(
-        p.format == "1dPetePlot" && (1..=4).contains(&p.version),
-        "unsupported project format/version (expected 1dPetePlot version 1, 2, 3, or 4)"
+        p.format == "1dPetePlot" && (1..=5).contains(&p.version),
+        "unsupported project format/version (expected 1dPetePlot versions 1 through 5)"
     );
     let base = std::fs::canonicalize(path)?.parent().unwrap().to_path_buf();
     p.origin.rebase(&base, false)?;
     Ok((p.origin, p.state))
 }
 pub fn load(path: &Path) -> Result<Loaded> {
-    let (origin, state) = read_project(path)?;
+    let (origin, mut state) = read_project(path)?;
     let mut figure = origin.rebuild().context("rebuilding project data")?;
     state.presentation.apply(&mut figure)?;
     state.validate(&figure)?;
+    if let Some(grid) = &figure.grid {
+        grid.shared_ranges(&mut state.views);
+    }
     Ok(Loaded {
         figure,
         origin,
@@ -743,6 +763,49 @@ mod tests {
             full_plot: false,
         };
         (Origin::capture(&o).unwrap(), fig, state)
+    }
+    #[test]
+    fn timeline_and_annotated_series_save_reopen_with_identical_pixels() {
+        let temp = tempfile::tempdir().unwrap();
+        let args = ["-timeline", "1D: 0 2 | 4 6 | 1 0"].map(str::to_string);
+        let (mut origin, _, _) = example(&args);
+        let line = ["-one", "1D: 2 NaN 3 | 1 0 2", "-missing", "gap"].map(str::to_string);
+        let (line_origin, _, _) = example(&line);
+        origin.add(
+            1,
+            line_origin,
+            Roles {
+                columns: vec!["High".into(), "Low".into()],
+                x: None,
+                y: vec![0, 1],
+                kind: "Lines".into(),
+                missing: "gap".into(),
+            },
+        );
+        let mut f = origin.rebuild().unwrap();
+        f.grid=Some(serde_json::from_str(r#"{"rows":[1,2],"columns":[1],"cells":[{"row":0,"column":0},{"row":1,"column":0}],"link_x_by_column":true}"#).unwrap());
+        f.plots[1].style=serde_json::from_str(r#"{"series":[{"marker":"circle"},{"marker":"square","dashed":true}],"axes":{"hlines":[[-0.25,"Whole story"]],"x_ticks":[[2,"Center"]]}}"#).unwrap();
+        let state = Snapshot {
+            presentation: Presentation::capture(&f),
+            views: f.full_views(),
+            width: 900,
+            height: 850,
+            full_plot: false,
+        };
+        let file = temp.path().join("schedule.peteplot.json");
+        save(&file, &origin, &state, false).unwrap();
+        let json: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        assert_eq!(json["version"], 5);
+        let opened = load(&file).unwrap();
+        assert_eq!(opened.state, state);
+        let renderer = crate::render::Renderer::new();
+        let pixels = |f: &Figure| {
+            renderer
+                .raster(&renderer.scene(f, &state.views, 900, 850).unwrap())
+                .unwrap()
+        };
+        assert_eq!(pixels(&f).data(), pixels(&opened.figure).data());
     }
     #[test]
     fn project_roundtrip_relocates_sources_preserves_missing_values_and_pixels() {

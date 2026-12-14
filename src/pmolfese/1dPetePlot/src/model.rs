@@ -47,8 +47,19 @@ pub struct IntervalRow {
     /// Estimate, lower endpoint, upper endpoint. None means an incomplete triplet.
     pub values: Option<[f64; 3]>,
 }
+/// Half-open x interval on a zero-based horizontal lane.
+#[derive(Clone, Debug)]
+pub struct TimeInterval {
+    pub start: f64,
+    pub end: f64,
+    pub lane: u32,
+}
 #[derive(Clone, Debug)]
 pub enum Content {
+    Timeline {
+        intervals: Vec<TimeInterval>,
+        colors: Vec<String>,
+    },
     Lines(Vec<Series>),
     Scatter(Vec<Series>),
     Intervals {
@@ -90,6 +101,7 @@ pub struct Plot {
 }
 #[derive(Clone, Debug)]
 pub struct Figure {
+    pub grid: Option<crate::layout::Grid>,
     pub caption: String,
     pub title: String,
     pub subtitle: String,
@@ -98,6 +110,13 @@ pub struct Figure {
     pub synthetic: bool,
 }
 impl Figure {
+    pub fn full_views(&self) -> Vec<Bounds> {
+        let mut views = self.plots.iter().map(|p| p.bounds).collect::<Vec<_>>();
+        if let Some(grid) = &self.grid {
+            grid.shared_ranges(&mut views);
+        }
+        views
+    }
     pub fn empty() -> Self {
         Self {
             title: "My figure".into(),
@@ -105,13 +124,25 @@ impl Figure {
             subtitle: "Imported data".into(),
             plots: vec![],
             columns: 1,
+            grid: None,
             synthetic: false,
         }
     }
 }
 impl Plot {
+    pub fn has_fixed_aspect(&self) -> bool {
+        self.diagonal
+            || matches!(
+                self.content,
+                Content::Heat {
+                    square_cells: true,
+                    ..
+                }
+            )
+    }
     pub fn kind(&self) -> &str {
         match self.content {
+            Content::Timeline { .. } => "TIMELINE",
             Content::Lines(_) => "TIME SERIES",
             Content::Scatter(_) if self.qc.xticks.is_some() => "RUN SUMMARIES",
             Content::Scatter(_) => "SCATTER",
@@ -123,6 +154,12 @@ impl Plot {
     #[cfg_attr(not(feature = "gui"), allow(dead_code))]
     pub fn hover(&self, x: f64, y: f64) -> String {
         match &self.content {
+            Content::Timeline { intervals, .. } => intervals
+                .iter()
+                .filter(|v| (y - f64::from(v.lane)).abs() <= 0.4 && x >= v.start && x < v.end)
+                .map(|v| format!("Lane {} · [{}, {})", v.lane, v.start, v.end))
+                .collect::<Vec<_>>()
+                .join(" / "),
             Content::Intervals { rows, method, .. } => {
                 if y < 0. || y >= rows.len() as f64 {
                     return String::new();
@@ -148,6 +185,12 @@ impl Plot {
                 }
                 let col = x.floor() as usize;
                 let row = n - 1 - y.floor() as usize;
+                let names = &self.style.axes.matrix.labels;
+                let (row_labels, labels) = if names.is_empty() {
+                    (row_labels, labels)
+                } else {
+                    (names, names)
+                };
                 format!(
                     "{} × {}   ·   {:.5}",
                     row_labels[row], labels[col], matrix[row][col]
@@ -379,7 +422,9 @@ pub fn from_options(o: &Options) -> Result<Figure> {
         .count();
     ensure!(stdin_count <= 1, "stdin can only be consumed once");
     let mut plots = vec![];
-    if o.kind == "heat" {
+    if o.kind == "timeline" {
+        plots.push(timeline(o)?);
+    } else if o.kind == "heat" {
         ensure!(o.files.len() == 1, "heatmap needs exactly one input matrix");
         let mut m = input::read_with(&o.files[0], o.missing)?;
         let n = m.len();
@@ -749,11 +794,11 @@ pub fn from_options(o: &Options) -> Result<Figure> {
             notes.push("Grouped series · no aggregation".into());
         }
         p.note = notes.join(" · ");
-        if matches!(p.content, Content::Heat { .. }) {
+        if matches!(p.content, Content::Heat { .. } | Content::Timeline { .. }) {
             if let Some(x) = o.xlim {
                 p.bounds.x = x;
             }
-            ensure!(o.qc.ylimits.len() <= 1, "heatmap accepts one yaxis range");
+            ensure!(o.qc.ylimits.len() <= 1, "this plot accepts one yaxis range");
             if let Some(y) = o.qc.ylimits.first() {
                 p.bounds.y = [y[0].unwrap_or(p.bounds.y[0]), y[1].unwrap_or(p.bounds.y[1])];
             }
@@ -772,10 +817,56 @@ pub fn from_options(o: &Options) -> Result<Figure> {
             ),
             plots,
             columns: 1,
+            grid: None,
             synthetic: false,
         },
         o,
     )
+}
+
+/// Read start, exclusive end and integer lane from a selected numeric table.
+fn timeline(o: &Options) -> Result<Plot> {
+    let mut intervals = Vec::new();
+    let mut bounds = Bounds {
+        x: [f64::INFINITY, f64::NEG_INFINITY],
+        y: [f64::INFINITY, f64::NEG_INFINITY],
+    };
+    for row in input::read(&o.files[0])? {
+        let &[start, end, lane] = row.as_slice() else {
+            anyhow::bail!("timeline needs start, end, lane columns")
+        };
+        ensure!(
+            start < end && lane.fract() == 0. && (0. ..=u32::MAX as f64).contains(&lane),
+            "timeline needs increasing endpoints and a nonnegative integer lane"
+        );
+        intervals.push(TimeInterval {
+            start,
+            end,
+            lane: lane as u32,
+        });
+        bounds.x = [bounds.x[0].min(start), bounds.x[1].max(end)];
+        bounds.y = [bounds.y[0].min(lane - 0.5), bounds.y[1].max(lane + 0.5)];
+    }
+    let colors = if o.colors.is_empty() {
+        vec!["#537987".into(), "#90b6bf".into()]
+    } else {
+        o.colors.iter().map(|c| color(c)).collect::<Result<_>>()?
+    };
+    Ok(Plot {
+        id: 0,
+        title: "Selected intervals".into(),
+        caption: String::new(),
+        note: String::new(),
+        xlabel: o.xlabel.clone(),
+        ylabel: o.ylabels.first().cloned().unwrap_or_default(),
+        content: Content::Timeline { intervals, colors },
+        bounds,
+        style: Default::default(),
+        diagonal: false,
+        refs: o.vlines.clone(),
+        legend: false,
+        qc: Default::default(),
+    })
 }
 
 // Titles refer to original panels, before applying the display permutation.
@@ -986,6 +1077,7 @@ pub fn demo() -> Figure {
         subtitle: "RSA EXPLORER  /  Synthetic demonstration data".into(),
         plots: vec![line, hist, scatter, heat],
         columns: 2,
+        grid: None,
         synthetic: true,
     }
 }

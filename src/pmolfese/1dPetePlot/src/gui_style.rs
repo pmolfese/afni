@@ -160,7 +160,7 @@ impl App {
                 }
                 if editor.all || matches!(plot.content, Content::Lines(_) | Content::Scatter(_) | Content::Intervals { .. }) {
                     numeric(ui, "Marker radius", &mut draft.marker_radius, 3.4, 0.5..=20.);
-                    ui.small("Sizes scale with the image. Lines show markers at isolated observations only.");
+                    ui.small("Sizes scale with the image. Choose a per-series shape to mark every line sample.");
                 }
                 if editor.all || matches!(plot.content, Content::Lines(_) | Content::Scatter(_) | Content::Histogram { .. }) {
                     let mut custom = draft.legend.is_some();
@@ -180,6 +180,7 @@ impl App {
                 }
                 if !editor.all {
                     ui.separator();
+                    axis_controls(ui,plot,&mut draft.axes);
                     let series = plot.style_series();
                     for (index, (label, original)) in series.iter().enumerate() {
                         ui.push_id(index, |ui| {
@@ -199,6 +200,14 @@ impl App {
                                     if ui.checkbox(&mut custom, "Custom legend name").changed() { s.label = custom.then(|| label.to_string()); }
                                     if let Some(label) = &mut s.label { ui.add(egui::TextEdit::singleline(label).desired_width(f32::INFINITY)); }
                                 }
+                                if matches!(plot.content,Content::Lines(_) | Content::Scatter(_)) {
+                                    use crate::style::Marker;
+                                    egui::ComboBox::from_label("Marker").selected_text(s.marker.map_or("Default".to_owned(),|m|format!("{m:?}"))).show_ui(ui,|ui|{
+                                        ui.selectable_value(&mut s.marker,None,"Default");
+                                        for m in [Marker::Circle,Marker::Square,Marker::Diamond] {ui.selectable_value(&mut s.marker,Some(m),format!("{m:?}"));}
+                                    });
+                                }
+                                if matches!(plot.content,Content::Lines(_)) {ui.checkbox(&mut s.dashed,"Dashed line");}
                                 if matches!(plot.content, Content::Lines(_) | Content::Intervals { .. }) {
                                     numeric(ui, "Series line width", &mut s.line_width, draft.line_width.unwrap_or(2.1), 0.25..=12.);
                                 }
@@ -224,6 +233,7 @@ impl App {
                     let p = fig.plots.remove(editor.index);
                     fig.title = p.title.clone();
                     fig.caption.clear();
+                    fig.grid = None;
                     fig.columns = 1;
                     fig.plots = vec![p];
                     vec![self.views[editor.index]]
@@ -308,6 +318,9 @@ impl App {
         copy.title = format!("{} · copy", original.title);
         let mut figure = self.fig.clone();
         let mut views = self.views.clone();
+        if let Some(grid) = &mut figure.grid {
+            grid.add_panel(index + 1);
+        }
         figure.plots.insert(index + 1, copy);
         views.insert(index + 1, views[index]);
         let minimum = ((150. + figure.plots.len().div_ceil(figure.columns) as f64 * 290.)
@@ -346,6 +359,90 @@ impl App {
         Ok(())
     }
 }
+/// Edit display annotations separately from the data columns and their source roles.
+fn axis_controls(ui: &mut egui::Ui, plot: &crate::model::Plot, axes: &mut crate::style::AxesStyle) {
+    ui.collapsing("Axes and annotations", |ui| {
+        if let Content::Heat { matrix, .. } = &plot.content {
+            let m = &mut axes.matrix;
+            ui.checkbox(&mut m.cell_values, "Show numeric cell values");
+            let mut highlight = m.highlight_row.is_some();
+            if ui
+                .checkbox(&mut highlight, "Tint cells by highlighted row")
+                .changed()
+            {
+                m.highlight_row = highlight.then_some(0);
+            }
+            if let Some(row) = &mut m.highlight_row {
+                ui.add(egui::DragValue::new(row).range(0..=matrix.len() - 1));
+            } else {
+                ui.label("Colorbar label");
+                ui.text_edit_singleline(&mut m.colorbar_label);
+            }
+            let mut custom_labels = !m.labels.is_empty();
+            if ui
+                .checkbox(&mut custom_labels, "Name matrix rows and columns")
+                .changed()
+            {
+                m.labels = if custom_labels {
+                    (0..matrix.len()).map(|i| i.to_string()).collect()
+                } else {
+                    vec![]
+                };
+            }
+            if custom_labels {
+                ui.collapsing("Matrix labels", |ui| {
+                    for (i, name) in m.labels.iter_mut().enumerate() {
+                        ui.horizontal(|ui| {
+                            ui.label(i.to_string());
+                            ui.text_edit_singleline(name);
+                        });
+                    }
+                });
+            }
+            ui.label("Matrix groups in row and column order");
+            let mut remove = None;
+            for (i, (label, count)) in m.groups.iter_mut().enumerate() {
+                ui.horizontal(|ui| {
+                    ui.add(egui::TextEdit::singleline(label).desired_width(100.));
+                    ui.add(egui::DragValue::new(count).range(1..=matrix.len()));
+                    if ui.small_button("Remove").clicked() {
+                        remove = Some(i);
+                    }
+                });
+            }
+            if let Some(i) = remove {
+                m.groups.remove(i);
+            }
+            if ui.small_button("Add matrix group").clicked() {
+                m.groups.push((format!("Group {}", m.groups.len() + 1), 1));
+            }
+        } else {
+            for (label, values) in [
+                ("X tick", &mut axes.x_ticks),
+                ("Horizontal reference", &mut axes.hlines),
+            ] {
+                ui.label(label);
+                let mut remove = None;
+                for (i, (pos, name)) in values.iter_mut().enumerate() {
+                    ui.horizontal(|ui| {
+                        ui.add(egui::DragValue::new(pos).speed(0.01));
+                        ui.add(egui::TextEdit::singleline(name).desired_width(100.));
+                        if ui.small_button("Remove").clicked() {
+                            remove = Some(i);
+                        }
+                    });
+                }
+                if let Some(i) = remove {
+                    values.remove(i);
+                }
+                if ui.small_button(format!("Add {label}")).clicked() {
+                    values.push((0., String::new()));
+                }
+            }
+        }
+    });
+}
+
 fn numeric(
     ui: &mut egui::Ui,
     label: &str,
@@ -395,6 +492,7 @@ mod tests {
             label: Some("Custom response".into()),
             line_width: Some(5.),
             marker_radius: None,
+            ..Default::default()
         }];
         assert!(app.commit_style());
         assert_ne!(pixels(&app), original_pixels);

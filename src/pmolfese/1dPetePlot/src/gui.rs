@@ -146,6 +146,7 @@ struct App {
     history: document::History,
     editor: Option<TextEditor>,
     styling: Option<styling::Editor>,
+    grid_draft: Option<crate::layout::Grid>,
     duplicate_pending: Option<usize>,
     closing: bool,
     window_title: String,
@@ -179,7 +180,7 @@ struct App {
 }
 impl App {
     fn new(fig: Figure, o: Options, renderer: Renderer) -> Self {
-        let views: Vec<_> = fig.plots.iter().map(|p| p.bounds).collect();
+        let views: Vec<_> = fig.full_views();
         let saved = document::Snapshot {
             presentation: document::Presentation::capture(&fig),
             views: views.clone(),
@@ -213,6 +214,7 @@ impl App {
             history: Default::default(),
             editor: None,
             styling: None,
+            grid_draft: None,
             duplicate_pending: None,
             closing: false,
             window_title: String::new(),
@@ -305,6 +307,10 @@ impl App {
             .iter()
             .map(|p| self.dormant_views.remove(&p.id).unwrap_or(p.bounds))
             .collect();
+        if let Some(grid) = &self.fig.grid {
+            grid.shared_ranges(&mut self.views);
+        }
+        self.grid_draft = None;
         self.focus = focus.and_then(|id| self.fig.plots.iter().position(|p| p.id == id));
         self.edit_panel = edit
             .and_then(|id| self.fig.plots.iter().position(|p| p.id == id))
@@ -362,9 +368,12 @@ impl App {
             },
         );
     }
-    fn apply_data(&mut self, project: document::Loaded) -> Result<()> {
+    fn apply_data(&mut self, mut project: document::Loaded) -> Result<()> {
         project.origin.verify_all()?;
         project.state.validate(&project.figure)?;
+        if let Some(grid) = &project.figure.grid {
+            grid.shared_ranges(&mut project.state.views);
+        }
         self.renderer.scene(
             &project.figure,
             &project.state.views,
@@ -375,6 +384,7 @@ impl App {
         self.history
             .record_data(document::Presentation::capture(&self.fig));
         self.data_revision = self.history.revision();
+        self.grid_draft = None;
         self.fig = project.figure;
         self.origin = Some(project.origin);
         self.views = project.state.views;
@@ -644,6 +654,7 @@ impl App {
             .map(|p| p.id + 1)
             .max()
             .unwrap_or(0);
+        self.grid_draft = None;
         self.fig = project.figure;
         self.origin = Some(project.origin);
         self.origin_error.clear();
@@ -799,6 +810,9 @@ impl App {
         plot.id = self.next_id;
         let mut views = self.views.clone();
         views.push(plot.bounds);
+        if let Some(grid) = &mut figure.grid {
+            grid.add_panel(figure.plots.len());
+        }
         figure.plots.push(plot);
         figure.subtitle = "Imported data · independent graph recipes".into();
         let minimum = ((150. + figure.plots.len().div_ceil(figure.columns) as f64 * 290.)
@@ -843,7 +857,7 @@ impl App {
             return;
         }
         self.fig = crate::model::demo();
-        self.views = self.fig.plots.iter().map(|p| p.bounds).collect();
+        self.views = self.fig.full_views();
         self.origin = Some(
             document::Origin::capture(&crate::cli::parse(&["-demo".into()]).unwrap()).unwrap(),
         );
@@ -862,9 +876,12 @@ impl App {
     fn selected_figure(&self, panel: Option<usize>) -> (Figure, Vec<Bounds>) {
         if let Some(i) = panel {
             let mut f = self.fig.clone();
+            let bounds = f.full_views()[i];
             f.plots = vec![f.plots[i].clone()];
+            f.plots[0].bounds = bounds;
             f.title = f.plots[0].title.clone();
             f.caption.clear();
+            f.grid = None;
             f.columns = 1;
             (f, vec![self.views[i]])
         } else {
@@ -883,6 +900,9 @@ impl App {
         self.fig.plots.insert(to, plot);
         let view = self.views.remove(from);
         self.views.insert(to, view);
+        if let Some(grid) = &self.fig.grid {
+            grid.shared_ranges(&mut self.views);
+        }
         if let Some(i) = self.focus {
             self.focus = Some(if i == from {
                 to
@@ -1069,7 +1089,7 @@ impl App {
         let result = (|| -> Result<()> {
             let (f, mut views) = self.selected_figure(panel);
             if self.full_plot {
-                views = f.plots.iter().map(|p| p.bounds).collect();
+                views = f.full_views();
             }
             anyhow::ensure!(
                 self.export_width as u64 * self.export_height as u64 <= 32_000_000,
@@ -1211,11 +1231,101 @@ impl App {
             _ => {}
         }
     }
+    /// Edit row/column weights and spanning cells as a single validated Undo action.
+    fn grid_controls(&mut self, ui: &mut egui::Ui) {
+        if ui.button("Edit weighted grid…").clicked() {
+            self.grid_draft = Some(self.fig.grid.clone().unwrap_or_else(|| {
+                crate::layout::Grid::regular(self.fig.plots.len(), self.fig.columns)
+            }));
+        }
+        if self.fig.grid.is_some() && ui.button("Use regular grid").clicked() {
+            let before = document::Presentation::capture(&self.fig);
+            self.fig.grid = None;
+            self.grid_draft = None;
+            self.edited(before);
+        }
+        let Some(mut grid) = self.grid_draft.take() else {
+            return;
+        };
+        if grid.cells.len() != self.fig.plots.len() {
+            return;
+        }
+        for (name, weights, max) in [
+            ("Rows", &mut grid.rows, 64),
+            (
+                "Columns",
+                &mut grid.columns,
+                self.fig.plots.len().clamp(1, 4),
+            ),
+        ] {
+            let mut n = weights.len();
+            ui.horizontal(|ui| {
+                ui.label(name);
+                ui.add(egui::DragValue::new(&mut n).range(1..=max));
+            });
+            weights.resize(n, 1.);
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Weights");
+                for w in weights {
+                    ui.add(egui::DragValue::new(w).speed(0.1).range(0.001..=1e7));
+                }
+            });
+        }
+        ui.checkbox(&mut grid.link_x_by_column, "Link x within columns");
+        ui.checkbox(&mut grid.link_y_by_row, "Link y within rows");
+        ui.label("Graph placement (zero-based row and column)");
+        for (i, c) in grid.cells.iter_mut().enumerate() {
+            ui.collapsing(
+                format!("Graph {} · {}", i + 1, self.fig.plots[i].title),
+                |ui| {
+                    for (label, value, min, max) in [
+                        ("Row", &mut c.row, 0, grid.rows.len() - 1),
+                        ("Column", &mut c.column, 0, grid.columns.len() - 1),
+                        ("Row span", &mut c.rows, 1, grid.rows.len()),
+                        ("Column span", &mut c.columns, 1, grid.columns.len()),
+                    ] {
+                        ui.horizontal(|ui| {
+                            ui.label(label);
+                            ui.add(egui::DragValue::new(value).range(min..=max));
+                        });
+                    }
+                },
+            );
+        }
+        if ui.button("Apply grid").clicked() {
+            let result = grid
+                .validate(self.fig.plots.len(), grid.columns.len())
+                .and_then(|()| {
+                    let mut figure = self.fig.clone();
+                    figure.columns = grid.columns.len();
+                    figure.grid = Some(grid.clone());
+                    let mut views = self.views.clone();
+                    grid.shared_ranges(&mut views);
+                    self.renderer
+                        .scene(&figure, &views, self.export_width, self.export_height)?;
+                    let before = document::Presentation::capture(&self.fig);
+                    self.fig = figure;
+                    self.views = views;
+                    self.edited(before);
+                    Ok(())
+                });
+            match result {
+                Ok(()) => return,
+                Err(e) => {
+                    self.error = true;
+                    self.status = e.to_string();
+                }
+            }
+        }
+        if !ui.button("Cancel grid edit").clicked() {
+            self.grid_draft = Some(grid);
+        }
+    }
     fn reset(&mut self) {
         if let Some(i) = self.focus {
-            self.views[i] = self.fig.plots[i].bounds;
+            self.change_view(i, self.fig.full_views()[i]);
         } else {
-            self.views = self.fig.plots.iter().map(|p| p.bounds).collect();
+            self.views = self.fig.full_views();
         }
         self.dirty = true;
         self.status = "View reset".into();
@@ -1259,7 +1369,7 @@ impl App {
     fn save_to_path(&mut self, path: PathBuf) {
         let (f, mut views) = self.displayed();
         if self.full_plot {
-            views = f.plots.iter().map(|p| p.bounds).collect();
+            views = f.full_views();
         }
         let req = SaveRequest {
             fig: f,
@@ -1303,6 +1413,9 @@ impl App {
         let ratio = (b.x[1] - b.x[0]) / (orig.x[1] - orig.x[0]);
         if b.valid() && (1e-6..1e6).contains(&ratio) {
             self.views[index] = b;
+            if let Some(grid) = &self.fig.grid {
+                grid.link_view(&mut self.views, index);
+            }
             self.dirty = true;
         }
     }
@@ -1497,7 +1610,7 @@ impl App {
                 stroke,
             );
             if response.double_clicked() {
-                self.views[index] = self.fig.plots[index].bounds;
+                self.change_view(index, self.fig.full_views()[index]);
                 self.dirty = true;
             }
         }
@@ -1834,8 +1947,9 @@ impl eframe::App for App {
                     ui.horizontal(|ui| {
                         ui.label("Columns");
                         let before = document::Presentation::capture(&self.fig);
-                        if ui.add(egui::DragValue::new(&mut self.fig.columns).range(1..=self.fig.plots.len().min(4))).changed() { self.edited(before); }
+                        if ui.add(egui::DragValue::new(&mut self.fig.columns).range(1..=self.fig.plots.len().min(4))).changed() { self.fig.grid = None; self.edited(before); }
                     });
+                    self.grid_controls(ui);
                     egui::ComboBox::from_id_salt("edit-panel").selected_text(format!("Graph {}", self.edit_panel + 1)).show_ui(ui, |ui| {
                         for i in 0..self.fig.plots.len() { ui.selectable_value(&mut self.edit_panel, i, format!("{} · {}", i + 1, self.fig.plots[i].title)); }
                     });
@@ -1962,6 +2076,26 @@ mod tests {
     use eframe::App as _;
     fn app() -> App {
         App::new(crate::model::demo(), Options::default(), Renderer::new())
+    }
+    #[test]
+    fn linked_time_views_follow_zoom_reset_and_single_graph_export() {
+        let options = crate::cli::parse(&["1D: 2 3 4 | 5 7 4"].map(str::to_string)).unwrap();
+        let mut f = crate::model::from_options(&options).unwrap();
+        let mut grid = crate::layout::Grid::regular(2, 1);
+        grid.link_x_by_column = true;
+        f.grid = Some(grid);
+        let mut app = App::new(f, options, Renderer::new());
+        let full = app.views.clone();
+        let changed = full[0].zoom(1., 2., 0.5);
+        app.change_view(0, changed);
+        assert_eq!(app.views[1].x, changed.x);
+        assert_eq!(app.views[1].y, full[1].y);
+        let (single, views) = app.selected_figure(Some(1));
+        assert!(single.grid.is_none());
+        assert_eq!(views[0].x, changed.x);
+        app.focus = Some(0);
+        app.reset();
+        assert_eq!(app.views, full);
     }
     #[test]
     fn import_preview_add_undo_reorder_and_replay_preserve_pixels_and_sources() {

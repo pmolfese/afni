@@ -953,3 +953,37 @@ fn version_four_graph_edits_replay_headlessly_and_reject_unknown_targets() {
     );
     assert_eq!(std::fs::read(&out).unwrap(), original);
 }
+
+#[test]
+fn timeline_rejects_invalid_coordinates_and_exports_overlapping_lanes() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("schedule.svg");
+    let path = out.to_str().unwrap();
+    success(run(&[
+        "-timeline",
+        "1D: 0 60 | 120 180 | 1 0",
+        "-shade",
+        "180:200",
+        "-xaxis",
+        "0:200",
+        "-prefix",
+        path,
+    ]));
+    let before = std::fs::read(&out).unwrap();
+    for data in [
+        "1D: 0 | 0 | 1",
+        "1D: 1 | 0 | 1",
+        "1D: 0 | 1 | -1",
+        "1D: 0 | 1 | 0.5",
+        "1D: 0 | NaN | 1",
+        "1D: 0 | 1",
+    ] {
+        assert!(
+            !run(&["-timeline", data, "-overwrite", "-prefix", path])
+                .status
+                .success(),
+            "{data}"
+        );
+        assert_eq!(std::fs::read(&out).unwrap(), before);
+    }
+}
