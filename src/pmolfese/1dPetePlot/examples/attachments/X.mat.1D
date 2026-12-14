@@ -1,0 +1,12 @@
+# Synthetic design aligned to the six time points in signals.tsv.
+# ColumnLabels = "Baseline;Rest#0;Task#0"
+# ColumnGroups = "-1,1,2"
+# NRowFull = "6"
+# GoodList = "0,1,3,4"
+# StimLabels = "Rest;Task"
+# StimBots = "1,2"
+# StimTops = "1,2"
+1 1 0
+1 1 0
+1 0 1
+1 1 0
